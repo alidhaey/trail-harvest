@@ -70,18 +70,34 @@ class Pacer:
     - ``before_request``: antes de *cada* llamada a la API.
     - ``between_items``: entre una actividad y la siguiente.
     - ``batch_pause``: pausa larga tras cada lote.
+
+    **Ritmo adaptativo.** Todas las pausas se multiplican por ``factor``:
+    arranca rápido (×1), ``slow_down()`` lo dobla cuando Garmin limita (hasta
+    ``max_factor``) y ``record_success()`` lo reduce a la mitad tras
+    ``speedup_after`` descargas seguidas sin bloqueos. ``on_change`` permite
+    persistir el factor para que la siguiente ejecución no arranque a toda
+    velocidad contra un bloqueo reciente.
     """
 
-    request_delay: tuple[float, float] = (2.0, 5.0)
-    item_delay: tuple[float, float] = (8.0, 25.0)
-    batch_pause_range: tuple[float, float] = (300.0, 900.0)
+    request_delay: tuple[float, float] = (1.0, 3.0)
+    item_delay: tuple[float, float] = (2.0, 6.0)
+    batch_pause_range: tuple[float, float] = (60.0, 180.0)
     sleep: SleepFn = time.sleep
     rng: random.Random = field(default_factory=random.Random)
+    factor: float = 1.0
+    max_factor: float = 16.0
+    speedup_after: int = 50
+    success_streak: int = 0
+    rate_limits: int = 0
+    on_change: Callable[[Pacer], None] | None = None
     requests_made: int = 0
     batch_paused_total: float = 0.0
 
+    def _scaled(self, bounds: tuple[float, float]) -> tuple[float, float]:
+        return bounds[0] * self.factor, bounds[1] * self.factor
+
     def _pause(self, bounds: tuple[float, float]) -> float:
-        low, high = bounds
+        low, high = self._scaled(bounds)
         seconds = self.rng.uniform(low, high) if high > low else low
         if seconds > 0:
             self.sleep(seconds)
@@ -99,7 +115,7 @@ class Pacer:
         return seconds
 
     def batch_pause(self) -> float:
-        low, high = self.batch_pause_range
+        low, high = self._scaled(self.batch_pause_range)
         seconds = self.rng.uniform(low, high) if high > low else low
         log.info("Fin de lote: pausa larga de %s", format_duration(seconds))
         if seconds > 0:
@@ -107,23 +123,69 @@ class Pacer:
         self.batch_paused_total += seconds
         return seconds
 
+    # --- ritmo adaptativo ---------------------------------------------------
+
+    def _notify(self) -> None:
+        if self.on_change is not None:
+            self.on_change(self)
+
+    def slow_down(self, *, new_block: bool = True) -> None:
+        """Garmin está limitando: doblar todas las pausas.
+
+        ``new_block=False`` cuando es el mismo bloqueo que sigue (enfriamiento):
+        frena, pero no cuenta como un bloqueo más.
+        """
+        if new_block:
+            self.rate_limits += 1
+        self.success_streak = 0
+        previous = self.factor
+        self.factor = min(self.max_factor, self.factor * 2)
+        if self.factor != previous:
+            log.warning(
+                "Garmin está limitando las peticiones: se reduce el ritmo (pausas ×%g)",
+                self.factor,
+            )
+        self._notify()
+
+    def record_success(self) -> None:
+        """Una descarga completa sin bloqueos; tras una racha, acelerar."""
+        self.success_streak += 1
+        if self.factor > 1 and self.success_streak >= self.speedup_after:
+            self.factor = max(1.0, self.factor / 2)
+            self.success_streak = 0
+            log.info(
+                "%d descargas seguidas sin bloqueos: se recupera ritmo (pausas ×%g)",
+                self.speedup_after,
+                self.factor,
+            )
+            self._notify()
+
     def mean_item_delay(self) -> float:
-        return sum(self.item_delay) / 2
+        return sum(self.item_delay) / 2 * self.factor
 
     def mean_request_delay(self) -> float:
-        return sum(self.request_delay) / 2
+        return sum(self.request_delay) / 2 * self.factor
 
     def mean_batch_pause(self) -> float:
-        return sum(self.batch_pause_range) / 2
+        return sum(self.batch_pause_range) / 2 * self.factor
 
 
 @dataclass
 class RetryingCaller:
     """Ejecuta llamadas a la API con pausa previa y reintentos.
 
-    Los ``TransientError`` se reintentan según su categoría; si se agotan los
-    reintentos se lanza ``RetriesExhaustedError``. Cualquier otra excepción
-    se propaga sin reintentar.
+    Los ``TransientError`` se reintentan según su categoría. Ante un bloqueo
+    (``rate_limited``):
+
+    1. el primer 429 de una llamada frena el ritmo (``Pacer.slow_down``);
+    2. se reintenta con backoff exponencial;
+    3. si se agotan los reintentos y quedan ``max_cooldowns``, se hace un
+       *enfriamiento* (pausa larga), se frena otra vez y se vuelve a empezar;
+    4. si no quedan, se lanza ``RetriesExhaustedError``.
+
+    El contador de enfriamientos se reinicia con cada llamada que funciona:
+    ``max_cooldowns`` son enfriamientos *seguidos* sin avanzar.
+    Cualquier otra excepción se propaga sin reintentar.
     """
 
     pacer: Pacer
@@ -133,24 +195,34 @@ class RetryingCaller:
             "server_error": DEFAULT_SERVER_POLICY,
         }
     )
+    max_cooldowns: int = 0
+    cooldown_range: tuple[float, float] = (1800.0, 3600.0)
     retries_total: int = 0
+    cooldowns_total: int = 0
+    _cooldowns_in_a_row: int = 0
 
     def __call__(self, fn: Callable[[], T], what: str = "petición") -> T:
         attempt = 0
+        slowed = False  # una llamada frena una vez por el 1.er 429 (+1 por enfriamiento)
         while True:
             self.pacer.before_request()
             try:
-                return fn()
+                result = fn()
             except TransientError as e:
                 policy = self.policies.get(e.category, DEFAULT_SERVER_POLICY)
-                if attempt >= policy.max_retries:
+                limited = e.category == "rate_limited"
+                if limited and not slowed:
+                    self.pacer.slow_down()
+                    slowed = True
+                too_long = e.retry_after is not None and e.retry_after > policy.max_delay
+                if attempt >= policy.max_retries or too_long:
+                    if limited and self._can_cool_down(e):
+                        self._cool_down(e, what)
+                        attempt = 0
+                        continue
                     raise RetriesExhaustedError(e.category, e, attempt + 1) from e
                 delay = policy.delay(attempt, self.pacer.rng)
                 if e.retry_after is not None:
-                    if e.retry_after > policy.max_delay:
-                        # El servidor pide esperar más de lo razonable para un
-                        # proceso de cron: mejor parar y reintentar otro día.
-                        raise RetriesExhaustedError(e.category, e, attempt + 1) from e
                     delay = max(delay, e.retry_after)
                 attempt += 1
                 self.retries_total += 1
@@ -164,6 +236,31 @@ class RetryingCaller:
                     format_duration(delay),
                 )
                 self.pacer.sleep(delay)
+            else:
+                self._cooldowns_in_a_row = 0
+                return result
+
+    def _can_cool_down(self, e: TransientError) -> bool:
+        if self._cooldowns_in_a_row >= self.max_cooldowns:
+            return False
+        # Si el servidor pide esperar más que un enfriamiento, mejor parar.
+        return e.retry_after is None or e.retry_after <= self.cooldown_range[1]
+
+    def _cool_down(self, e: TransientError, what: str) -> None:
+        self._cooldowns_in_a_row += 1
+        self.cooldowns_total += 1
+        wait = max(self.pacer.rng.uniform(*self.cooldown_range), e.retry_after or 0.0)
+        self.pacer.slow_down(new_block=False)
+        log.warning(
+            "%s: Garmin sigue bloqueando. Enfriamiento %d/%d: pausa de %s y se "
+            "continúa más despacio (pausas ×%g)",
+            what,
+            self._cooldowns_in_a_row,
+            self.max_cooldowns,
+            format_duration(wait),
+            self.pacer.factor,
+        )
+        self.pacer.sleep(wait)
 
 
 def format_duration(seconds: float) -> str:

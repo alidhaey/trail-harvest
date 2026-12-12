@@ -119,22 +119,52 @@ caducada, error de disco) **no cambia su estado ni cuenta como intento**.
 
 Toda llamada a la API pasa por `RetryingCaller` (`common/pacing.py`):
 
-1. `Pacer.before_request()`: 2–5 s de pausa (salvo en la primera petición).
+1. `Pacer.before_request()`: 1–3 s de pausa × factor (salvo en la primera petición).
 2. Ejecuta la llamada.
 3. Si lanza un `TransientError`, reintenta según la política de su categoría:
 
 | Categoría | Errores | Política |
 |---|---|---|
-| `rate_limited` | 429, 427 (bloqueo del SSO) | 4 reintentos, `60 s · 2ⁿ` con jitter 50–100 %, tope 900 s |
-| `server_error` | 5xx, errores de red | 4 reintentos, `10 s · 2ⁿ` con jitter, tope 300 s |
+| `rate_limited` | 429, 427 (bloqueo del SSO) | 4 reintentos, `60 s · 2ⁿ` con jitter 50–100 %, tope 900 s; después, enfriamientos |
+| `server_error` | 5xx, errores de red | 4 reintentos, `10 s · 2ⁿ` con jitter, tope 300 s; después, parar |
 
-- Se respeta `Retry-After`. Si pide más que el tope, se para enseguida: no
-  tiene sentido que un cron espere horas.
+- Se respeta `Retry-After`.
 - Si se agotan los reintentos → `RetriesExhaustedError` → la ejecución
-  termina con código 75 y el progreso guardado.
+  termina con código 75 y el progreso guardado. En el caso del 429, antes se
+  intentan los enfriamientos.
 - Entre actividades, `--min/max-delay`. Tras cada `--batch-size`, pausa
   aleatoria entre `--batch-pause-min` y `--batch-pause-max`.
 - `sleep` y `rng` son inyectables: los tests no esperan de verdad.
+
+### Ritmo adaptativo
+
+El ritmo base es rápido (≈ 9 s por actividad) y se adapta a lo que permita
+Garmin:
+
+- **`Pacer.factor`** multiplica todas las pausas: petición, actividad y lote.
+  Empieza en ×1 y su tope es `max_factor` (16).
+- **Frenar.** `RetryingCaller` llama a `Pacer.slow_down()` en el **primer**
+  429 de cada llamada (los reintentos de esa misma llamada no vuelven a
+  frenar) y en cada enfriamiento (`new_block=False`: frena, pero no cuenta
+  como un bloqueo nuevo).
+- **Enfriamiento.** Si se agotan los reintentos de un 429 (o `Retry-After`
+  supera el tope del backoff pero no el del enfriamiento), espera 30–60 min,
+  frena y vuelve a empezar los reintentos. Como máximo `max_cooldowns`
+  enfriamientos *seguidos*: el contador se reinicia en cuanto una llamada
+  funciona. El valor por defecto de `RetryingCaller` es 0; `SyncOptions` usa 3.
+- **Acelerar.** `Pacer.record_success()` se llama tras cada actividad
+  descargada. Cada `speedup_after` (50) seguidas sin bloqueos, el factor se
+  reduce a la mitad. Un 429 reinicia la racha.
+- **Persistencia.** `sync_state` guarda `pace_factor` (en cuanto cambia, vía
+  `Pacer.on_change`) y `pace_success_streak` (al final de la ejecución). Así,
+  con cron y `--limit 10`, la racha se acumula entre ejecuciones y el factor
+  también se recupera. El dry-run lee el factor (para estimar), pero no lo
+  escribe.
+- **Por qué así.** Garmin no publica límites. Un ritmo fijo y conservador
+  (la primera versión: ~70 actividades/h) desperdicia tiempo si no hay
+  bloqueos, y uno fijo y rápido choca una y otra vez si los hay. El factor
+  adaptativo explora rápido y retrocede de forma multiplicativa, como el
+  control de congestión de TCP.
 
 ## 6. Autenticación
 
@@ -187,6 +217,7 @@ Toda llamada a la API pasa por `RetryingCaller` (`common/pacing.py`):
 | Subcomandos `login` y `api-key` separados | Ver el riesgo de relogin. Además, `api-key` valida la clave antes de guardarla. |
 | Paquetes bajo `trail_harvest/` | Evita que `common` choque con otros paquetes si se instala con pip. |
 | Cola de la más reciente a la más antigua | Lo reciente es lo que antes interesa ver. |
+| Ritmo base rápido + factor adaptativo | El ritmo fijo y conservador de la primera versión (~70 actividades/h) era demasiado lento. Ver *Ritmo adaptativo*. |
 
 ## 8. Tests
 
@@ -212,6 +243,7 @@ Piezas de `tests/conftest.py`:
 | `test_incremental.py` | Parada en la primera conocida, `--full`, reanudación por offset, `--since/--until`, `--limit 0`. |
 | `test_resume.py` | Fallo de una actividad y reintento, Ctrl+C a mitad de actividad, reutilización de ficheros, máximo de intentos. |
 | `test_backoff.py` | Backoff ante 429, `Retry-After`, parada con código 75, jitter en cada petición, pausas de lote. |
+| `test_adaptive_pace.py` | Frenar al primer 429, ritmo recordado entre ejecuciones, recuperación tras una racha (también repartida entre ejecuciones), enfriamientos, tope del factor, dry-run sin escrituras. |
 | `test_download.py` | Layout, fecha local, formatos `unavailable`, zip con varios ficheros, zip corrupto. |
 | `test_client.py` | Traducción de excepciones de `garminconnect` y adaptador. |
 | `test_personal_api.py` | Clave, caché del token, renovación, 401/403/429/5xx, sync completo sobre la Personal API, subcomando `api-key`. |
@@ -285,8 +317,8 @@ editor marca `garminconnect` como no instalado.
 
 - **Verificar con la API real** si la Personal API permite GPX/TCX, y
   ajustar la documentación según el resultado.
-- La Personal API no publica límites de uso: si aparecen 429 con las pausas
-  actuales, subir los valores por defecto.
+- La Personal API no publica límites de uso. Cuando haya datos reales
+  (bloqueos y factor en los logs), ajustar el ritmo base o `speedup_after`.
 - Fichero de configuración opcional (p. ej. `~/.config/trail-harvest/config.toml`)
   para no repetir las opciones en el cron.
 - El lock usa `fcntl`: solo Linux/macOS.

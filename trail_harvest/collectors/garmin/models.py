@@ -114,11 +114,14 @@ class SyncOptions:
     since: date | None = None
     until: date | None = None
     full: bool = False
-    min_delay: float = 8.0
-    max_delay: float = 25.0
-    batch_size: int = 20
-    batch_pause_min: float = 300.0
-    batch_pause_max: float = 900.0
+    # Ritmo base (rápido). Se multiplica por el factor adaptativo, que crece
+    # si Garmin limita las peticiones y vuelve a ×1 tras rachas sin bloqueos.
+    min_delay: float = 2.0
+    max_delay: float = 6.0
+    batch_size: int = 50
+    batch_pause_min: float = 60.0
+    batch_pause_max: float = 180.0
+    max_cooldowns: int = 3  # enfriamientos seguidos sin avanzar antes de parar
     formats: tuple[Format, ...] = (Format.ORIGINAL,)
     tokens_dir: Path = Path("~/.garminconnect")
     auth: AuthMode = AuthMode.LOGIN  # ya resuelto (nunca AUTO aquí)
@@ -126,8 +129,12 @@ class SyncOptions:
     # Valores internos (no expuestos en la CLI)
     page_size: int = 50
     max_attempts: int = 5
-    request_delay_min: float = 2.0
-    request_delay_max: float = 5.0
+    request_delay_min: float = 1.0
+    request_delay_max: float = 3.0
+    cooldown_min: float = 1800.0
+    cooldown_max: float = 3600.0
+    max_pace_factor: float = 16.0
+    speedup_after: int = 50  # descargas seguidas sin bloqueo para acelerar
 
     def args_for_log(self) -> dict[str, Any]:
         return {
@@ -140,6 +147,7 @@ class SyncOptions:
             "max_delay": self.max_delay,
             "batch_size": self.batch_size,
             "batch_pause": [self.batch_pause_min, self.batch_pause_max],
+            "max_cooldowns": self.max_cooldowns,
             "formats": [f.value for f in self.formats],
             "auth": self.auth.value,
         }
@@ -157,4 +165,7 @@ class SyncResult:
     exit_code: int = 0
     elapsed_s: float = 0.0
     estimated_remaining_s: float | None = None
+    rate_limits: int = 0  # bloqueos (429) recibidos en esta ejecución
+    cooldowns: int = 0  # enfriamientos hechos en esta ejecución
+    pace_factor: float = 1.0  # factor de ritmo al terminar
     would_sync: list[RemoteActivity] = field(default_factory=list)  # solo dry-run

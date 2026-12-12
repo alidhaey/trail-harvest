@@ -43,7 +43,7 @@ def test_persistent_429_saves_progress_and_stops_cleanly(sync, data_dir: Path) -
     source = FakeSource(ten_activities()[:3])
     source.download_errors[("109", Format.ORIGINAL)].extend(RateLimitedError("429") for _ in range(20))
 
-    result = sync(source)
+    result = sync(source, max_cooldowns=0)  # sin enfriamientos: parar enseguida
 
     assert result.exit_code == EXIT_TEMPFAIL
     assert result.stopped_reason == "rate_limited"
@@ -67,7 +67,7 @@ def test_429_during_listing_stops_without_inserting(sync, data_dir: Path) -> Non
     source = FakeSource(ten_activities())
     source.list_errors.extend(RateLimitedError("429") for _ in range(20))
 
-    result = sync(source)
+    result = sync(source, max_cooldowns=0)
 
     assert result.exit_code == EXIT_TEMPFAIL
     assert result.found == 0
@@ -127,8 +127,8 @@ def test_every_request_is_preceded_by_jitter(sync, fake_sleep: FakeSleep) -> Non
     source = FakeSource(ten_activities()[:2])
     sync(source, formats=(Format.ORIGINAL, Format.GPX), min_delay=8, max_delay=25)
 
-    # 1 listado + 2x2 descargas = 5 peticiones → 4 pausas cortas (2-5 s)
-    short = [s for s in fake_sleep.calls if 2 <= s <= 5]
+    # 1 listado + 2x2 descargas = 5 peticiones → 4 pausas cortas (1-3 s)
+    short = [s for s in fake_sleep.calls if 1 <= s <= 3]
     between = [s for s in fake_sleep.calls if 8 <= s <= 25]
     assert len(short) == 4
     assert len(between) == 1
