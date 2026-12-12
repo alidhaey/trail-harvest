@@ -1,0 +1,282 @@
+# TODO
+
+Registro de funcionalidades, ideas y bugs del proyecto: lo que se va
+decidiendo hacer, cómo evoluciona y cuándo y dónde se cerró. El diseño
+actual está en [docs/DESARROLLO.md](docs/DESARROLLO.md).
+
+## Cómo se usa este fichero
+
+**Identificadores.** `F-NNN` para funcionalidades e ideas y `B-NNN` para
+bugs. Se numeran en orden de creación y no se reutilizan.
+
+**Estados**
+
+| Estado | Significado |
+|---|---|
+| `idea` | Planteada, sin detalle. |
+| `refinada` | Con diseño suficiente para implementarla. |
+| `en espera` | Refinada, pero aparcada a propósito. |
+| `en curso` | Se está implementando (indicar la rama). |
+| `implementada` | Cerrada: hecha. Indicar fecha, rama y commit. |
+| `dividida` | Cerrada: se refinó en entradas nuevas más concretas (`→ F-…`). |
+| `descartada` | Cerrada: no se hará. Indicar el motivo. |
+
+**Reglas**
+- Una idea que se refina **no se edita hasta volverse otra cosa**: se cierra
+  como `dividida` y se crean entradas nuevas, con `Origen: F-…`.
+- Al cerrar una entrada se mueve a **Cerradas** con fecha, rama y commit.
+  No se borra nada.
+- Los bugs son concretos: síntoma, cómo reproducirlo, causa (si se conoce)
+  y, al cerrarlos, la corrección.
+- Ramas: `feature/F-NNN-descripcion-corta` y `fix/B-NNN-descripcion-corta`.
+  (Las primeras entradas se hicieron directamente en `main`, antes de
+  existir este registro.)
+
+Plantilla:
+
+```markdown
+### F-NNN · Título
+- Estado: idea · Creada: AAAA-MM-DD · Origen: (F-… / conversación / bug…)
+- Cerrada: AAAA-MM-DD · Rama: … · Commit: …      ← solo al cerrar
+
+Descripción, decisiones, tareas (- [ ]).
+```
+
+---
+
+## Abiertas
+
+### Funcionalidades e ideas
+
+#### F-006 · Base común para varios recolectores
+- Estado: refinada · Creada: 2026-12-12 · Origen: F-005
+
+Extraer a `common/` el "runner" compartido: lock, `sync_runs`,
+clasificación de la parada, códigos de salida, resumen, `RetryingCaller` y
+ritmo adaptativo. Cada recolector solo implementa su lógica (listado y
+obtención de datos).
+- [ ] Garmin no cambia de comportamiento: sus tests son la red de seguridad.
+- Prerrequisito de F-010, F-011, F-012 y F-013.
+
+#### F-007 · Fichero de configuración y `sync --all`
+- Estado: refinada · Creada: 2026-12-12 · Origen: F-005
+
+- [ ] `~/.config/trail-harvest/config.toml`, leído con `tomllib` (biblioteca
+      estándar): `data_dir`, y una sección por fuente con sus cuentas
+      (`[chess.lichess] accounts = [...]`, etc.). Los secretos van aparte,
+      con permisos 600, nunca en el TOML.
+- [ ] `python -m trail_harvest sync --all`: una única línea de cron que lanza
+      cada recolector configurado con su propio ritmo.
+
+#### F-008 · Renombrar el proyecto
+- Estado: idea · Creada: 2026-12-12 · Origen: F-005
+
+`trail-harvest` sugiere solo deporte; con el ajedrez quizá convenga un
+nombre más general. Afecta al paquete, al repo y a la BD (`trail-harvest.db`).
+
+#### F-009 · Modelo de datos de partidas de ajedrez
+- Estado: refinada · Creada: 2026-12-12 · Origen: F-005
+
+- [ ] Migración del esquema a la **v2** con la tabla `chess_games`:
+      `source (lichess|chesscom|fics), game_id, account, played_at_utc,
+      white, black, my_color, result, my_result (win|draw|loss),
+      speed/time_control, rated, variant, eco, opening, my_rating,
+      opp_rating, url, pgn, raw_json`, con PK `(source, game_id)`.
+      Comparte `sync_runs` y `sync_state`.
+- [ ] Datos en bruto en disco, tal como llegan:
+      `chess/<plataforma>/<usuario>/YYYY/MM.<ext>`.
+- [ ] Sincronización por cursor en `sync_state`, idempotente por
+      `(source, game_id)`. No hace falta la cola en dos fases: el listado ya
+      trae la partida entera.
+- [ ] Documentar `chess_games` en el contrato de datos del README.
+
+#### F-010 · Recolector de Lichess
+- Estado: refinada · Creada: 2026-12-12 · Origen: F-005 · Depende de: F-006, F-009
+
+- API: `GET /api/games/user/{usuario}` devuelve un *stream* NDJSON con
+  `since`/`until` (ms); opciones de relojes, aperturas y evaluaciones.
+- Cursor `last_game_ts`. Una petición a la vez; ante un 429, esperar 1 min.
+- [ ] Token personal (https://lichess.org/account/oauth/token):
+  - creado **sin scopes** (no hace falta para exportar las propias
+    partidas, y si se filtra no permite hacer nada);
+  - subcomando `lichess token`: lo pide sin mostrarlo, lo valida con
+    `GET /api/account` (que da también el usuario) y lo guarda con permisos
+    600 en `~/.config/trail-harvest/lichess-token`, o se toma de
+    `LICHESS_API_TOKEN`; nunca como argumento de CLI;
+  - `Authorization: Bearer`; sin token funciona en modo anónimo, más lento;
+  - token rechazado → código 3;
+  - añadir el prefijo `lip_` al filtro de redacción de logs.
+- [ ] Verificar los límites de la exportación con y sin token (del orden de
+      20 partidas/s anónimo y 60/s con token al descargar las propias).
+
+#### F-011 · Recolector de Chess.com
+- Estado: refinada · Creada: 2026-12-12 · Origen: F-005 · Depende de: F-006, F-009
+
+- API pública *Published-Data*, sin autenticación:
+  `/pub/player/{usuario}/games/archives` → meses;
+  `/pub/player/{usuario}/games/{YYYY}/{MM}` → JSON con PGN.
+- Cursor `last_archive_month`: los meses cerrados no cambian; solo se vuelve
+  a pedir el mes en curso.
+- Peticiones siempre en serie (en paralelo responde 429). User-Agent
+  genérico, sin datos personales.
+
+#### F-012 · Recolector de FICS
+- Estado: idea · Creada: 2026-12-12 · Origen: F-005
+
+No tiene API REST. El servidor solo guarda las últimas partidas (`history`
+por telnet); el histórico parece estar en ficsgames.org (PGN por jugador y
+año). **Verificar** qué permite, en qué formato y con qué límites antes de
+refinar.
+
+#### F-013 · Recolector de Strava (solo API)
+- Estado: en espera · Creada: 2026-12-12 · Origen: F-005 · Depende de: F-006, F-014
+
+Contexto: Strava se alimenta hoy de Garmin (duplicados). Antes se usaba
+Polar, cuyas actividades llegaron a Strava a través de una app de terceros,
+y puede haber actividades antiguas registradas directamente en Strava. El
+valor está en **el histórico anterior a Garmin**.
+
+Decisión: **solo API**, sin el ZIP de exportación de la cuenta.
+
+Limitaciones (la suscripción no cambia nada): la API **no da el fichero
+original**; da resumen, detalle, *streams* y vueltas. Se pierde lo exclusivo
+del FIT (R-R/HRV, dinámica de carrera…). La "exportación original" de la web
+usa la sesión del navegador: no usarla.
+
+- [ ] OAuth2: app en strava.com/settings/api y subcomando `strava auth`
+      (navegador, una vez). Refresh token con permisos 600; el token de
+      acceso (6 h) se renueva solo.
+- [ ] Listado completo (200 por página).
+- [ ] Detectar duplicados **antes** de descargar: por `external_id` (las
+      subidas desde Garmin suelen llevar su identificador) o por hora de
+      inicio (±1 min) y duración (±5 %). Las de Garmin solo se enlazan.
+- [ ] Solo para las exclusivas: detalle, *streams* y vueltas (~3 peticiones
+      cada una) → `summary.json`, `streams.json`, `laps.json`. Opcional:
+      `activity.gpx` generado a partir de los *streams*.
+- [ ] Clasificar el origen probable (garmin / polar / strava / otro).
+- [ ] Verificar límites: del orden de 100 lecturas cada 15 min y 1.000 al día
+      (≈ 300 actividades exclusivas al día con la cola y cron).
+
+#### F-014 · Enlaces entre fuentes de actividades
+- Estado: refinada · Creada: 2026-12-12 · Origen: F-005
+
+Tabla `activity_links` que empareje la misma actividad en distintas fuentes
+(Garmin ↔ Strava, Polar ↔ Strava) y detecte duplicados dentro de una misma
+fuente. Permite a la app mostrar una "línea de vida" única, priorizando el
+dato más original.
+
+#### F-015 · Importar el histórico de Polar
+- Estado: idea · Creada: 2026-12-12 · Origen: F-005
+
+Primero **revisar si la cuenta de Polar Flow sigue existiendo** y si permite
+exportar los datos. Tendría los registros originales, mejores que las copias
+que llegaron a Strava a través de terceros.
+
+#### F-016 · Verificar GPX/TCX con la Personal API de Garmin
+- Estado: idea · Creada: 2026-12-12 · Origen: F-002
+
+La Personal API solo documenta el original; GPX y TCX se intentan por las
+rutas de exportación. Comprobar con la API real y ajustar la documentación.
+(Poco urgente: los FIT ya contienen el recorrido completo; ver F-018.)
+
+#### F-017 · Ajustar el ritmo con datos reales
+- Estado: idea · Creada: 2026-12-12 · Origen: F-004
+
+Garmin no publica límites. Con logs de ejecuciones reales (bloqueos y
+factor), ajustar el ritmo base o `speedup_after`.
+
+#### F-018 · Exportar el recorrido del FIT a GeoJSON/GPX
+- Estado: idea · Creada: 2026-12-12 · Origen: conversación (FIT con GPS)
+
+Comprobado que los FIT contienen el recorrido (mensajes `record` con
+`position_lat`/`position_long`). Generar un GeoJSON/GPX local, sin pedir
+nada a Garmin, para facilitar la lectura a la app.
+
+#### F-019 · Lock portable
+- Estado: idea · Creada: 2026-12-12 · Origen: F-001
+
+El lock usa `fcntl`: solo funciona en Linux/macOS.
+
+### Bugs
+
+_(Ninguno abierto.)_
+
+---
+
+## Cerradas
+
+### Funcionalidades e ideas
+
+#### F-001 · Recolector de actividades de Garmin Connect
+- Estado: implementada · Creada: 2026-12-12 · Origen: encargo inicial
+- Cerrada: 2026-12-12 · Rama: `main` · Commit: `3805e66`
+
+CLI `sync` con dry-run, `--limit`, `--since/--until`, `--full`, pausas,
+lotes y formatos; login SSO + MFA; sync en dos fases con cola; backfill
+reanudable; índice SQLite versionado; escritura atómica; lock; tests sin red.
+
+#### F-002 · Autenticación con la clave de la Personal API de Garmin
+- Estado: implementada · Creada: 2026-12-12 · Origen: conversación
+- Cerrada: 2026-12-12 · Rama: `main` · Commit: `3805e66`
+
+Subcomando `api-key`, token de 24 h en caché (0600), `--auth auto|api-key|login`.
+
+#### F-003 · Documentación por escenarios y de desarrollo
+- Estado: implementada · Creada: 2026-12-12 · Origen: conversación
+- Cerrada: 2026-12-12 · Rama: `main` · Commit: `1b0a33c`
+
+README con la guía de uso por escenarios (primer uso, sincronización
+completa, usos siguientes) y `docs/DESARROLLO.md`.
+
+#### F-004 · Ritmo adaptativo
+- Estado: implementada · Creada: 2026-12-12 · Origen: conversación (sync completo lento)
+- Cerrada: 2026-12-12 · Rama: `main` · Commit: `a62ed99`
+
+Ritmo base más rápido (~350–400 actividades/h frente a ~70), un factor que
+se dobla ante un 429 y se recupera tras rachas sin bloqueos, enfriamientos y
+persistencia del ritmo en `sync_state`.
+
+#### F-005 · Recoger más fuentes: Strava y partidas de ajedrez
+- Estado: dividida → F-006, F-007, F-008, F-009, F-010, F-011, F-012, F-013, F-014, F-015
+- Creada: 2026-12-12 · Origen: conversación
+- Cerrada: 2026-12-12
+
+Idea original: además de Garmin, recoger las actividades de Strava y todas
+las partidas de Lichess, Chess.com y FICS.
+
+### Bugs
+
+Detectados y corregidos durante el desarrollo, antes del commit indicado.
+
+#### B-001 · El dry-run creaba ficheros `-wal`/`-shm` junto a la BD
+- Cerrada: 2026-12-12 · Rama: `main` · Commit: `3805e66`
+- Síntoma: tras un `--dry-run` aparecían `trail-harvest.db-wal` y `-shm`.
+- Causa: en modo WAL, SQLite crea esos ficheros incluso con una conexión de
+  solo lectura.
+- Corrección: abrir con `mode=ro&immutable=1` cuando no hay `-wal` (no hay
+  ningún escritor activo).
+
+#### B-002 · `--full` interrumpido informaba de 0 actividades nuevas
+- Cerrada: 2026-12-12 · Rama: `main` · Commit: `3805e66`
+- Síntoma: si el listado `--full` se cortaba, el resumen decía `Nuevas: 0`
+  aunque ya se habían guardado páginas.
+- Corrección: `result.found` se actualiza tras cada commit de página.
+
+#### B-003 · El filtro de logs no ocultaba `Authorization: ApiKey …`
+- Cerrada: 2026-12-12 · Rama: `main` · Commit: `3805e66`
+- Causa: el patrón solo contemplaba `Bearer`.
+- Corrección: redactar también `ApiKey …` y las claves `api_key=`.
+
+#### B-004 · Tracebacks de `BrokenPipeError` con `sync … | head`
+- Cerrada: 2026-12-12 · Rama: `main` · Commit: `3805e66`
+- Corrección: `logging.raiseExceptions = False`.
+
+#### B-005 · Cada enfriamiento multiplicaba las pausas por 4 en vez de por 2
+- Cerrada: 2026-12-12 · Rama: `main` · Commit: `a62ed99`
+- Causa: tras un enfriamiento, el primer 429 del nuevo ciclo volvía a frenar.
+- Corrección: cada llamada frena una vez por el primer 429, más una por
+  enfriamiento.
+
+#### B-006 · Los enfriamientos contaban como bloqueos nuevos en el resumen
+- Cerrada: 2026-12-12 · Rama: `main` · Commit: `a62ed99`
+- Corrección: `slow_down(new_block=False)` en los enfriamientos.

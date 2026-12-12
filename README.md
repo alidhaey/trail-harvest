@@ -13,6 +13,10 @@ Recolectores disponibles:
 |---|---|
 | Garmin Connect: actividades | `python -m trail_harvest.collectors.garmin` |
 
+Previstos: partidas de ajedrez de Lichess, Chess.com y FICS, y el histórico
+de Strava. Las funcionalidades, ideas y bugs previstos y cerrados se registran
+en [TODO.md](TODO.md).
+
 ---
 
 ## Instalación
