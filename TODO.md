@@ -209,19 +209,26 @@ complemento.
   que `strava auth` autoriza la cuenta correcta.
 
 #### F-023 · Ejecución automática al arrancar (timer de systemd de usuario)
-- Estado: refinada · Creada: 2026-12-12 · Origen: conversación (sustituye al cron)
+- Estado: en curso · Creada: 2026-12-12 · Origen: conversación (sustituye al cron)
+- Rama: `feature/F-023-arranque-systemd`
 
 El PC no está encendido a horas fijas: en vez de cron, ejecutar la
 sincronización una vez, 5 minutos después de arrancar.
-- [ ] `deploy/systemd/trail-harvest.service` (oneshot): Garmin y después
+- [x] `deploy/systemd/trail-harvest.service` (oneshot): Garmin y después
       Strava (para que Strava encuentre lo que acaba de traer Garmin), sin
       `--limit` y con `--max-cooldowns 0`. Cada paso con prefijo `-` para que
       un fallo de uno no impida el otro.
-- [ ] `deploy/systemd/trail-harvest.timer` con `OnStartupSec=5min`.
-- [ ] Decidir *linger* (`loginctl enable-linger`): sin él cuenta desde el
-      inicio de sesión; con él, desde el encendido.
-- [ ] Instrucciones de instalación en el README (en lugar de los ejemplos de
+- [x] `deploy/systemd/trail-harvest.timer` con `OnStartupSec=5min`.
+- [x] Decidir *linger* (`loginctl enable-linger`): sin él cuenta desde el
+      inicio de sesión; con él, desde el encendido. **Activado** (2026-12-12),
+      porque se pidió «5 minutos después del encendido».
+- [x] Instrucciones de instalación en el README (en lugar de los ejemplos de
       cron) y cómo ver el resultado (`journalctl --user -u trail-harvest`).
+- [x] Instalado (enlaces en `~/.config/systemd/user/`) y probado a mano con
+      `systemctl --user start`: Garmin y Strava terminan con código 0 sin
+      terminal (2026-12-12).
+- [ ] Comprobar tras un arranque real que se ejecuta a los 5 minutos
+      (`journalctl --user -u trail-harvest -b`).
 - [ ] Quitar la línea de cron comentada de la crontab cuando funcione.
 
 #### F-024 · Enlaces entre otras fuentes y duplicados dentro de una fuente
@@ -240,7 +247,9 @@ descargada se queda sin enlazar.
 - [ ] Subcomando (p. ej. `strava relink`) que repase las exclusivas
       descargadas contra Garmin y cree los enlaces, conservando los ficheros.
 - Caso real: los 2 tramos de la multideporte del 2019-07-21 (Strava
-  2549888466 y 2549888405 → Garmin 3866640556).
+  2549888466 y 2549888405 → Garmin 3866640556). Enlazados a mano en la BD
+  el 2026-12-12 (`external_id`, conservando sus ficheros); el subcomando
+  sigue haciendo falta para casos futuros.
 
 ### Bugs
 
@@ -322,7 +331,7 @@ usa la sesión del navegador: no usarla.
       manual) en la columna `activities.origin` (esquema v2).
 - [x] Presupuesto: leer `X-ReadRateLimit-*`, esperar a la siguiente ventana
       de 15 min y parar con `daily_limit` (código 75) al agotar el día.
-- [x] Recomprobar duplicados antes de descargar (el cron de Garmin puede
+- [x] Recomprobar duplicados antes de descargar (Garmin puede
       traer la actividad después del listado).
 - [x] Documentación por escenarios (README) y de desarrollo (DESARROLLO.md).
 - [x] Primera autorización y sincronización reales: atleta 33652708; 1200
@@ -332,6 +341,9 @@ usa la sesión del navegador: no usarla.
 - La ejecución automática pasa a F-023 (timer de systemd, no cron).
 - Pendiente de datos (no de código): enlazar los 2 tramos de la multideporte
   del 2019-07-21 que se descargaron antes de la corrección (ver F-025).
+  Hecho a mano el 2026-12-12.
+- La sincronización completa terminó el 2026-12-12: 336/336 exclusivas
+  descargadas en 1 h 37 min, sin fallos, dentro del presupuesto de un día.
 - [x] Límites verificados en la página de la app (2026-12-12):
       generales 200 peticiones/15 min y 2.000/día; **lectura 100/15 min y
       1.000/día** (todo lo que hace el recolector son lecturas). El

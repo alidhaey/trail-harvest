@@ -1,0 +1,12 @@
+# Lanza trail-harvest.service una vez, 5 minutos después del arranque.
+# Con «loginctl enable-linger» el gestor de usuario arranca con el sistema y
+# los 5 minutos cuentan desde el encendido; sin linger, desde el inicio de sesión.
+
+[Unit]
+Description=trail-harvest: sincronización 5 minutos después del arranque
+
+[Timer]
+OnStartupSec=5min
+
+[Install]
+WantedBy=timers.target
