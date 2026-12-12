@@ -155,8 +155,14 @@ usa la sesión del navegador: no usarla.
       cada una) → `summary.json`, `streams.json`, `laps.json`. Opcional:
       `activity.gpx` generado a partir de los *streams*.
 - [ ] Clasificar el origen probable (garmin / polar / strava / otro).
-- [ ] Verificar límites: del orden de 100 lecturas cada 15 min y 1.000 al día
-      (≈ 300 actividades exclusivas al día con la cola y cron).
+- [x] Límites verificados en la página de la app (2026-12-12):
+      generales 200 peticiones/15 min y 2.000/día; **lectura 100/15 min y
+      1.000/día** (todo lo que hace el recolector son lecturas). El
+      contador de 15 min se reinicia en los cuartos de hora en punto y el
+      diario a medianoche UTC. Con ~3 lecturas por actividad exclusiva salen
+      ≈ 30 actividades cada 15 min y ≈ 300 al día, menos las páginas del
+      listado (200 actividades por página). Leer las cabeceras
+      `X-ReadRateLimit-Limit/Usage` para frenar antes del 429.
 
 #### F-014 · Enlaces entre fuentes de actividades
 - Estado: refinada · Creada: 2026-12-12 · Origen: F-005
