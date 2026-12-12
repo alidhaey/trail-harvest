@@ -19,7 +19,7 @@ _REDACTIONS: list[tuple[re.Pattern[str], str]] = [
             r"""(?ix)
             (["']?(?:password|passwd|pwd|token|access_token|refresh_token|
                      di_token|di_refresh_token|authorization|cookie|
-                     api_key|apikey|personal_api_key)["']?
+                     api_key|apikey|personal_api_key|client_secret)["']?
              \s*[:=]\s*)
             (?:(?:Bearer|ApiKey)\s+)?["']?[^\s"',}]+["']?
             """

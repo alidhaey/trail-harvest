@@ -123,7 +123,14 @@ def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
-    for var in ("GARMIN_PERSONAL_API_KEY", "GARMIN_EMAIL", "GARMIN_PASSWORD", "GARMINTOKENS"):
+    for var in (
+        "GARMIN_PERSONAL_API_KEY",
+        "GARMIN_EMAIL",
+        "GARMIN_PASSWORD",
+        "GARMINTOKENS",
+        "STRAVA_CLIENT_ID",
+        "STRAVA_CLIENT_SECRET",
+    ):
         monkeypatch.delenv(var, raising=False)
     return home
 

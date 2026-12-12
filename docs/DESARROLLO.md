@@ -15,7 +15,7 @@ El uso diario está en el [README](../README.md).
 - **Formato de salida estable.** Otra app lee la carpeta de datos y la BD. El
   esquema está versionado y documentado en el README (*Contrato de datos*).
 - **Sin dependencias innecesarias.** Biblioteca estándar más `garminconnect`,
-  `curl_cffi` y `requests`.
+  `curl_cffi` y `requests`. Strava solo usa `requests`.
 
 ## 2. Arquitectura
 
@@ -36,6 +36,20 @@ El uso diario está en el [README](../README.md).
              fsutil.py (escritura atómica, lock)   logging_setup.py (redacción)
 ```
 
+Strava (`collectors/strava/`) tiene la misma forma:
+
+```
+                    cli.py  (auth / sync)
+                       │
+                    sync.py  ── listing.py (cursor `before` + duplicados de Garmin)
+                       │     ── download.py (detail, streams, laps, GPX generado)
+             StravaSource (Protocol, client.py)
+                       │
+     StravaApiSource (client.py) ── RateBudget (cabeceras de límite)
+                       │
+              StravaTokens (auth.py: OAuth2, renovación con refresh token)
+```
+
 | Módulo | Responsabilidad |
 |---|---|
 | `collectors/garmin/cli.py` | Argumentos, validación, elección del método de autenticación, códigos de salida. |
@@ -46,14 +60,22 @@ El uso diario está en el [README](../README.md).
 | `collectors/garmin/auth.py` | Login SSO + MFA (subcomando `login`) y sesión solo con tokens. |
 | `collectors/garmin/personal_api.py` | Clave de la Personal API, caché del token, cliente HTTP `PersonalApiSource`. |
 | `collectors/garmin/models.py` | `RemoteActivity`, `Format`, `AuthMode`, `SyncOptions`, `SyncResult`. |
-| `common/db.py` | Esquema, migraciones (`PRAGMA user_version`), consultas. Genérico por `source`. |
+| `collectors/strava/cli.py` | `auth` (Client Secret por `getpass`, navegador, servidor local de callback) y `sync`. |
+| `collectors/strava/auth.py` | OAuth2: URL de autorización, `parse_redirect`, intercambio del `code`, `StravaTokens` (renovación y guardado 0600). |
+| `collectors/strava/client.py` | Protocolo `StravaSource`, excepciones, `RateBudget`, cliente HTTP `StravaApiSource`. |
+| `collectors/strava/listing.py` | Listado con cursor `before`, parada incremental/`--full`/`--since`, `find_garmin_duplicate`. |
+| `collectors/strava/download.py` | Una actividad exclusiva: `activity.json`, `streams.json`, `laps.json`, `activity.gpx` desde streams. |
+| `collectors/strava/sync.py` | Igual que el de Garmin, más el reparto exclusivas/duplicados y la recomprobación antes de descargar. |
+| `collectors/strava/models.py` | `RemoteActivity` (hora local sin la `Z` falsa), `Format`, `guess_origin`, `garmin_id_from_external`. |
+| `common/db.py` | Esquema, migraciones (`PRAGMA user_version`), consultas, enlaces entre fuentes. Genérico por `source`. |
 | `common/pacing.py` | `Pacer` (pausas), `RetryingCaller` (reintentos), `TransientError`, políticas. |
 | `common/fsutil.py` | `atomic_write_bytes/json`, limpieza de temporales, `RunLock` (`flock`). |
 | `common/logging_setup.py` | Consola + fichero diario, filtro que elimina tokens, claves y contraseñas. |
 
 **Regla de dependencias:** solo `client.py` y `auth.py` importan
 `garminconnect`, y solo `personal_api.py` habla HTTP con la Personal API.
-`common/` no importa nada de `collectors/`.
+`common/` no importa nada de `collectors/`, y los recolectores no se importan
+entre sí: Strava solo conoce a Garmin a través de la BD (`source='garmin'`).
 
 ## 3. Flujo de una ejecución `sync`
 
@@ -100,6 +122,36 @@ El uso diario está en el [README](../README.md).
 Un corte que no es culpa de la actividad (Ctrl+C, 429 persistente, sesión
 caducada, error de disco) **no cambia su estado ni cuenta como intento**.
 
+### Diferencias en Strava
+
+- **Listado con cursor, no con offset.** `GET /athlete/activities` admite
+  `before` (epoch). Cada página pide `before = inicio más antiguo visto + 1 s`,
+  así que la actividad del borde se repite y se descarta (`seen`). Las
+  actividades nuevas no desplazan nada. `--full` guarda el cursor en
+  `sync_state.backfill_before`. `--until` se traduce en un cursor inicial 2
+  días después (la fecha es local) y se filtra en local. `--since` para el
+  listado al pasar de esa fecha, porque va hacia atrás.
+- **Reparto al listar** (`_store`): cada actividad nueva pasa por
+  `find_garmin_duplicate`. Las exclusivas entran `pending`; los duplicados
+  entran `done` (sin `local_path`) con una fila en `activity_links`, todo en
+  la misma transacción que el resto de la página.
+- **Recomprobación al descargar.** Antes de pedir una actividad de la cola se
+  vuelve a buscar en Garmin, por si el cron de Garmin la trajo después del
+  listado. Si aparece, se enlaza (`db.mark_linked`) sin gastar peticiones.
+- **Origen.** `guess_origin` (por `external_id` y `device_name`) se guarda
+  al listar y se recalcula con el detalle (que trae `device_name`) al descargar.
+- **Lock propio** (`.lock-strava`): Garmin y Strava pueden ejecutarse a la vez
+  sobre la misma BD. SQLite en WAL serializa las escrituras, que son
+  transacciones cortas.
+
+**Criterio de duplicado** (`listing.find_garmin_duplicate`):
+1. `external_id` = `garmin_push_<id>` o `garmin_ping_<id>` y esa actividad
+   existe en la BD → `method='external_id'`.
+2. Si no, actividades de Garmin con inicio a ±60 s cuya duración
+   (`duration_s`) coincida con `elapsed_time` o `moving_time` de Strava (±5 %,
+   mínimo ±60 s) → la de inicio más cercano, `method='start_time'`. Si falta
+   alguna duración, basta con la hora.
+
 ## 4. Garantías y cómo se consiguen
 
 | Garantía | Mecanismo |
@@ -135,6 +187,31 @@ Toda llamada a la API pasa por `RetryingCaller` (`common/pacing.py`):
 - Entre actividades, `--min/max-delay`. Tras cada `--batch-size`, pausa
   aleatoria entre `--batch-pause-min` y `--batch-pause-max`.
 - `sleep` y `rng` son inyectables: los tests no esperan de verdad.
+- `Pacer.service` solo cambia el nombre del servicio en los mensajes
+  ("Garmin está limitando…" / "Strava está limitando…").
+
+### Presupuesto de Strava
+
+Strava sí publica sus límites: por app y atleta, 100 lecturas cada 15 min y
+1.000 al día (200/2.000 en total). La ventana corta se reinicia a :00, :15,
+:30 y :45, y la diaria a medianoche UTC. `RateBudget` (`strava/client.py`):
+
+- lee `X-ReadRateLimit-Limit/Usage` (o `X-RateLimit-*` si faltan) de cada
+  respuesta;
+- antes de cada petición, si a la ventana corta le quedan `reserve` (3)
+  lecturas o menos, **duerme hasta el siguiente cuarto de hora** (+5 s);
+- si al día le quedan 3 o menos, lanza `DailyLimitError`
+  (`category='daily_limit'`). Su política tiene `max_retries=0`, así que
+  `RetryingCaller` la convierte en `RetriesExhaustedError` y la ejecución
+  para con código 75 y `stopped_reason='daily_limit'`. No llama a
+  `slow_down()`, porque no es un bloqueo;
+- un 429 lleva `retry_after` hasta la siguiente ventana (o hasta medianoche si
+  el día está agotado), así que el backoff normal ya espera lo justo;
+- al cambiar de cuarto de hora o de día sin cabeceras nuevas, pone el
+  contador a cero.
+
+El reloj de pared (`wall_clock`) y `sleep` son inyectables. La estimación del
+resumen usa como mínimo `lecturas por actividad × 900/97 s`.
 
 ### Ritmo adaptativo
 
@@ -187,6 +264,33 @@ Garmin:
 - Referencias: [documentación](https://developer.garmin.com/gc-developer-program/personal/personal-api/)
   y [cliente oficial](https://github.com/garmin/connect-personal-api-python).
 
+### Strava (OAuth2)
+
+- `auth` construye `https://www.strava.com/oauth/authorize?...&scope=read,activity:read_all&state=<aleatorio>`
+  con `redirect_uri=http://localhost:<puerto>/callback`. Strava solo exige que
+  el dominio coincida con el *Authorization Callback Domain* de la app
+  (`localhost`); el puerto puede ser cualquiera.
+- `wait_for_redirect` levanta un `http.server` en `127.0.0.1` que atiende
+  peticiones hasta recibir `/callback` (máximo 5 min) y responde con una
+  página "ya puedes cerrar". El `code` solo se loguea en DEBUG. Con
+  `--manual` no hay servidor: el usuario pega la URL.
+- `parse_redirect` comprueba `state` (CSRF) y `error`. `check_scope` exige
+  `activity:read_all`; si solo hay `activity:read`, avisa de que las privadas
+  no se verán.
+- `POST /oauth/token` con `grant_type=authorization_code` → `access_token`
+  (6 h), `refresh_token`, `expires_at` y `athlete`. Se guarda todo, con el
+  Client ID y el Client Secret (hace falta para renovar), en
+  `~/.config/strava/trail-harvest.json` (0600).
+- `StravaTokens.access_token()` renueva con `grant_type=refresh_token` si al
+  token le queda menos de 1 h, y **guarda el refresh token devuelto**, porque
+  Strava puede rotarlo. Un 400/401/403 en la renovación → `AuthRequiredError`
+  (código 3). Un 401 en una petición de datos fuerza una renovación y se
+  reintenta una vez.
+- El Client ID se acepta por `--client-id` (no es secreto), por
+  `STRAVA_CLIENT_ID` o se toma del fichero existente. El Client Secret, solo
+  por `getpass` o `STRAVA_CLIENT_SECRET`. `client_secret=` está en el filtro
+  de redacción del log.
+
 ### Login (garminconnect 0.3.x)
 
 - Desde la 0.3 ya no usa `garth`. Tokens en `<tokens-dir>/garmin_tokens.json`,
@@ -218,6 +322,14 @@ Garmin:
 | Paquetes bajo `trail_harvest/` | Evita que `common` choque con otros paquetes si se instala con pip. |
 | Cola de la más reciente a la más antigua | Lo reciente es lo que antes interesa ver. |
 | Ritmo base rápido + factor adaptativo | El ritmo fijo y conservador de la primera versión (~70 actividades/h) era demasiado lento. Ver *Ritmo adaptativo*. |
+| Strava: solo API, sin el ZIP de exportación | Decisión del usuario (F-013). El ZIP queda como complemento futuro (F-022). |
+| Strava: duplicados de Garmin se enlazan, no se descargan | El valor está en lo que no está en Garmin. Ahorra 3 lecturas por actividad del presupuesto diario. |
+| Strava: tabla `activity_links` (esquema v2) en vez de un estado nuevo | Cambiar el `CHECK` de `status` exige reconstruir la tabla en SQLite. Una tabla de enlaces sirve además para futuras fuentes (Polar, Runtastic: F-014). |
+| Strava: `origin` como columna de `activities` | Saber de dónde viene cada actividad (Polar, app de Strava…) es justo lo que se busca en el histórico de Strava. `ALTER TABLE ADD COLUMN` es barato. |
+| Strava: cursor `before` en vez de `page` | Con páginas, una actividad nueva desplaza todo y obliga a releer. Con el cursor, el listado es estable y reanudable. |
+| Strava: esperar a la siguiente ventana en vez de backoff | Strava dice exactamente cuándo se reinicia el límite; esperar a ciegas desperdiciaría tiempo o chocaría otra vez. |
+| Strava: orquestación copiada de Garmin | Extraer la base común (F-006) es más seguro con dos casos reales delante. Se hará en su propia rama. |
+| Strava: un único fichero de tokens con el Client Secret | El secreto hace falta en cada renovación. Un fichero 0600 es lo mismo que la clave de Garmin. |
 
 ## 8. Tests
 
@@ -232,10 +344,13 @@ Piezas de `tests/conftest.py`:
   todas las peticiones en `calls`.
 - `FakeSleep` y `FakeClock`: registran las pausas sin esperar.
 - `sync(source, **opciones)`: ejecuta `run_sync` con todo lo anterior.
-- `isolated_home` (autouse): `HOME` temporal y variables `GARMIN_*` borradas,
+- `isolated_home` (autouse): `HOME` temporal y variables `GARMIN_*` y `STRAVA_*` borradas,
   para que ningún test lea ni escriba la clave o los tokens reales.
 - `FakeHTTP` (en `test_personal_api.py`): sesión `requests` falsa con rutas
   y emisión de JWT.
+- `tests/strava_fakes.py`: `FakeStrava` (listado por cursor, errores por
+  clave `"detail:<id>"`, `"laps:<id>"`…, actividades sin streams),
+  `add_garmin()` para sembrar actividades de Garmin y `run_strava()`.
 
 | Fichero | Cubre |
 |---|---|
@@ -249,6 +364,8 @@ Piezas de `tests/conftest.py`:
 | `test_personal_api.py` | Clave, caché del token, renovación, 401/403/429/5xx, sync completo sobre la Personal API, subcomando `api-key`. |
 | `test_common.py` | Migraciones, BD de solo lectura, escritura atómica, lock, redacción. |
 | `test_cli.py` | Valores por defecto, validación y que no exista ningún argumento de credenciales. |
+| `test_strava_sync.py` | Strava de principio a fin con `FakeStrava`: primera sincronización y layout, duplicados por `external_id` y por hora, parada incremental, dry-run sin escrituras, `--full` reanudable por cursor, `--since/--until`, actividad manual sin streams, límite diario, 429, reanudación con ficheros ya escritos, `--formats`, locks separados, enlace al recomprobar. |
+| `test_strava_client.py` | Tokens (reutilizar, renovar y guardar el refresh token rotado, 400 → `auth`), URL de autorización, `state`, permisos, servidor local de callback, cliente HTTP (cursor, 401, 404, ids no numéricos), `RateBudget` (espera de ventana, límite diario, cambio de día, 429), modelos, GPX, migración v1→v2, redacción y CLI. |
 
 **Regla: ningún test hace peticiones reales.** Para probar contra Garmin se
 usa el escenario 1 del README.
@@ -285,21 +402,26 @@ Su API y su autenticación cambian a menudo:
 3. Nombre de fichero en `FILE_NAMES` y rama en `download_activity`.
 4. Tests en `test_download.py` y documentación del layout en el README.
 
-### Añadir un recolector (p. ej. Strava)
+### Añadir un recolector
 
-1. `trail_harvest/collectors/strava/` con su `__main__.py` y su `cli.py`
-   (`python -m trail_harvest.collectors.strava`).
-2. `SOURCE = "strava"`. Usa la **misma BD** (todas las tablas tienen
-   `source`) y su carpeta `<data-dir>/strava/activities/YYYY/MM/<id>/`.
+Strava es el ejemplo a seguir:
+
+1. `trail_harvest/collectors/<nombre>/` con su `__main__.py` y su `cli.py`
+   (`python -m trail_harvest.collectors.<nombre>`), y su script en
+   `pyproject.toml`.
+2. `SOURCE = "<nombre>"`. Usa la **misma BD** (todas las tablas tienen
+   `source`) y su carpeta `<data-dir>/<nombre>/…`. Un lock propio
+   (`.lock-<nombre>`) y su log (`setup_logging(name=...)`).
 3. Reutiliza `common/`:
    - `db` (`ActivityRecord`, `insert_pending`, `queue`, `mark_done`…);
    - `pacing` (sus errores heredan de `TransientError` con `category`);
    - `fsutil`, `logging_setup`.
 4. Un protocolo de fuente propio, igual que `GarminSource`, para testear con
    un cliente falso.
-5. `listing.py` y `sync.py` de Garmin son casi genéricos. Cuando exista el
-   segundo recolector, conviene extraer a `common/` lo que compartan de
-   verdad. No antes: hoy solo hay un caso y abstraer ahora sería adivinar.
+5. `sync.py` de Strava es una copia adaptada del de Garmin. Lo que comparten
+   (lock, `sync_runs`, `_classify`, ritmo persistido, resumen) se extraerá a
+   `common/` en F-006. Hasta entonces, un arreglo en uno suele hacer falta
+   también en el otro.
 6. Si añade tablas o columnas, sigue el procedimiento de cambio de esquema.
 
 ## 10. Entorno de desarrollo
