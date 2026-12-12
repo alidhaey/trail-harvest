@@ -105,6 +105,35 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX idx_links_target ON activity_links (linked_source, linked_activity_id);
     """,
+    # --- v3: partidas de ajedrez (F-009) ---------------------------------------
+    """
+    CREATE TABLE chess_games (
+        source         TEXT    NOT NULL,
+        game_id        TEXT    NOT NULL,
+        account        TEXT    NOT NULL,
+        played_at_utc  TEXT,
+        white          TEXT,
+        black          TEXT,
+        my_color       TEXT    CHECK (my_color IN ('white', 'black')),
+        result         TEXT,
+        my_result      TEXT    CHECK (my_result IN ('win', 'draw', 'loss')),
+        speed          TEXT,
+        time_control   TEXT,
+        rated          INTEGER CHECK (rated IN (0, 1)),
+        variant        TEXT,
+        eco            TEXT,
+        opening        TEXT,
+        my_rating      INTEGER,
+        opp_rating     INTEGER,
+        url            TEXT,
+        pgn            TEXT,
+        raw_json       TEXT    NOT NULL,
+        raw_path       TEXT,
+        fetched_at     TEXT    NOT NULL,
+        PRIMARY KEY (source, game_id)
+    );
+    CREATE INDEX idx_chess_played ON chess_games (source, account, played_at_utc);
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
@@ -189,6 +218,33 @@ class FileRecord:
     size_bytes: int | None
     sha256: str | None
     status: str  # 'done' | 'unavailable'
+
+
+@dataclass(frozen=True)
+class ChessGameRecord:
+    """Una partida de ajedrez (v3). ``common/chess.py`` ayuda a rellenarla."""
+
+    source: str  # 'lichess' | 'chesscom' | 'fics'
+    game_id: str
+    account: str  # cuenta propia con la que se descargó
+    played_at_utc: str | None
+    white: str | None
+    black: str | None
+    my_color: str | None  # 'white' | 'black'
+    result: str | None  # '1-0' | '0-1' | '1/2-1/2' | '*'
+    my_result: str | None  # 'win' | 'draw' | 'loss'; None si no terminó
+    speed: str | None  # bullet, blitz, rapid, classical, correspondence…
+    time_control: str | None  # tal cual la plataforma: '300+3', '1/86400'…
+    rated: bool | None
+    variant: str | None
+    eco: str | None
+    opening: str | None
+    my_rating: int | None
+    opp_rating: int | None
+    url: str | None
+    pgn: str | None
+    raw: dict[str, Any]
+    raw_path: str | None = None  # fichero en bruto, relativo a data-dir
 
 
 # --------------------------------------------------------------------------- #
@@ -438,6 +494,77 @@ def mark_error(
             """,
             (message[:2000], now, source, activity_id),
         )
+
+
+# --------------------------------------------------------------------------- #
+# Partidas de ajedrez (v3)
+# --------------------------------------------------------------------------- #
+
+_CHESS_COLUMNS = (
+    "source", "game_id", "account", "played_at_utc", "white", "black", "my_color",
+    "result", "my_result", "speed", "time_control", "rated", "variant", "eco",
+    "opening", "my_rating", "opp_rating", "url", "pgn", "raw_json", "raw_path",
+    "fetched_at",
+)  # fmt: skip
+
+
+def insert_chess_games(
+    conn: sqlite3.Connection, records: Iterable[ChessGameRecord], now: str | None = None
+) -> int:
+    """Registra partidas nuevas. Ignora las ya conocidas (idempotente por
+    ``(source, game_id)``): una partida terminada no cambia. No hace commit.
+    Devuelve cuántas se han insertado."""
+    now = now or utc_now_iso()
+    rows = [
+        (
+            r.source, r.game_id, r.account, r.played_at_utc, r.white, r.black,
+            r.my_color, r.result, r.my_result, r.speed, r.time_control,
+            None if r.rated is None else int(r.rated), r.variant, r.eco,
+            r.opening, r.my_rating, r.opp_rating, r.url, r.pgn,
+            json.dumps(r.raw, ensure_ascii=False, sort_keys=True), r.raw_path, now,
+        )  # fmt: skip
+        for r in records
+    ]
+    if not rows:
+        return 0
+    before = conn.total_changes
+    # ON CONFLICT y no INSERT OR IGNORE: este también descartaría en silencio
+    # las filas que no cumplen un CHECK (un error de conversión se perdería).
+    conn.executemany(
+        f"INSERT INTO chess_games ({', '.join(_CHESS_COLUMNS)}) "
+        f"VALUES ({', '.join('?' * len(_CHESS_COLUMNS))}) "
+        "ON CONFLICT (source, game_id) DO NOTHING",
+        rows,
+    )
+    return conn.total_changes - before
+
+
+def known_game_ids(conn: sqlite3.Connection, source: str, ids: Sequence[str]) -> set[str]:
+    """Subconjunto de ``ids`` que ya está en ``chess_games``."""
+    if not ids:
+        return set()
+    found: set[str] = set()
+    for i in range(0, len(ids), 500):
+        chunk = list(ids[i : i + 500])
+        marks = ", ".join("?" * len(chunk))
+        found.update(
+            row[0]
+            for row in conn.execute(
+                f"SELECT game_id FROM chess_games WHERE source = ? AND game_id IN ({marks})",
+                (source, *chunk),
+            )
+        )
+    return found
+
+
+def chess_game_count(conn: sqlite3.Connection, source: str, account: str | None = None) -> int:
+    if account is None:
+        row = conn.execute("SELECT COUNT(*) FROM chess_games WHERE source = ?", (source,)).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM chess_games WHERE source = ? AND account = ?", (source, account)
+        ).fetchone()
+    return int(row[0])
 
 
 # --------------------------------------------------------------------------- #

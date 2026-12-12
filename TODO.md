@@ -68,20 +68,25 @@ Descripción, decisiones, tareas (- [ ]).
 nombre más general. Afecta al paquete, al repo y a la BD (`trail-harvest.db`).
 
 #### F-009 · Modelo de datos de partidas de ajedrez
-- Estado: refinada · Creada: 2026-12-12 · Origen: F-005
+- Estado: en curso (`feature/F-009-esquema-ajedrez`) · Creada: 2026-12-12 · Origen: F-005
 
-- [ ] Migración del esquema a la **v3** (la v2 ya la usa Strava) con la tabla `chess_games`:
+- [x] Migración del esquema a la **v3** (la v2 ya la usa Strava) con la tabla `chess_games`:
       `source (lichess|chesscom|fics), game_id, account, played_at_utc,
       white, black, my_color, result, my_result (win|draw|loss),
       speed/time_control, rated, variant, eco, opening, my_rating,
       opp_rating, url, pgn, raw_json`, con PK `(source, game_id)`.
       Comparte `sync_runs` y `sync_state`.
-- [ ] Datos en bruto en disco, tal como llegan:
+- [x] Datos en bruto en disco, tal como llegan:
       `chess/<plataforma>/<usuario>/YYYY/MM.<ext>`.
-- [ ] Sincronización por cursor en `sync_state`, idempotente por
+- [x] Sincronización por cursor en `sync_state`, idempotente por
       `(source, game_id)`. No hace falta la cola en dos fases: el listado ya
       trae la partida entera.
-- [ ] Documentar `chess_games` en el contrato de datos del README.
+- [x] Documentar `chess_games` en el contrato de datos del README.
+- Hecho en F-009: migración v3, `db.ChessGameRecord`, `insert_chess_games`
+  (idempotente, `ON CONFLICT DO NOTHING`), `known_game_ids` y
+  `common/chess.py` (color y resultado propios, `raw_rel_path` con el mes
+  UTC, `merge_ndjson`). Añadida la columna `raw_path`. El cursor en
+  `sync_state` y la escritura en disco los usará cada recolector (F-010, F-011).
 
 #### F-010 · Recolector de Lichess
 - Estado: refinada · Creada: 2026-12-12 · Origen: F-005 · Depende de: F-006, F-009
