@@ -48,21 +48,6 @@ Descripción, decisiones, tareas (- [ ]).
 
 ### Funcionalidades e ideas
 
-#### F-006 · Base común para varios recolectores
-- Estado: en curso (`feature/F-006-base-comun`) · Creada: 2026-12-12 · Origen: F-005
-
-Extraer a `common/` el "runner" compartido: lock, `sync_runs`,
-clasificación de la parada, códigos de salida, resumen, `RetryingCaller` y
-ritmo adaptativo. Cada recolector solo implementa su lógica (listado y
-obtención de datos).
-- [ ] Garmin no cambia de comportamiento: sus tests son la red de seguridad.
-- [x] `common/runner.py`: clase `Collector` con ganchos y `run()`; Garmin y
-      Strava la usan. 117 tests sin cambios + 9 nuevos (`test_runner.py`).
-- [x] Probar con datos reales (`--dry-run` de los dos, 2026-12-12): Garmin y
-      Strava terminan con código 0, sin nada nuevo y sin escribir en la BD.
-- Prerrequisito de F-010, F-011 y F-012. F-013 (Strava) se hizo antes con una copia
-  de la orquestación de Garmin: F-006 debe unificar las dos.
-
 #### F-007 · Fichero de configuración y `sync --all`
 - Estado: refinada · Creada: 2026-12-12 · Origen: F-005
 
@@ -362,6 +347,23 @@ sincronización una vez, 5 minutos después de arrancar.
       ejecución a las 23:11:00 (systemd agrupa los timers con hasta 1 min de
       margen); Garmin y Strava terminaron con código 0.
 - [x] Quitar la línea de cron comentada de la crontab (2026-12-12).
+
+
+#### F-006 · Base común para varios recolectores
+- Estado: implementada · Creada: 2026-12-12 · Origen: F-005
+- Cerrada: 2026-12-12 · Rama: `feature/F-006-base-comun` · Commit: `7dcdc6a`
+
+Extraer a `common/` el "runner" compartido: lock, `sync_runs`,
+clasificación de la parada, códigos de salida, resumen, `RetryingCaller` y
+ritmo adaptativo. Cada recolector solo implementa su lógica (listado y
+obtención de datos).
+- [x] Garmin no cambia de comportamiento: sus tests son la red de seguridad.
+- [x] `common/runner.py`: clase `Collector` con ganchos y `run()`; Garmin y
+      Strava la usan. 117 tests sin cambios + 9 nuevos (`test_runner.py`).
+- [x] Probar con datos reales (`--dry-run` de los dos, 2026-12-12): Garmin y
+      Strava terminan con código 0, sin nada nuevo y sin escribir en la BD.
+- Prerrequisito de F-010, F-011 y F-012. F-013 (Strava) se hizo antes con una copia
+  de la orquestación de Garmin: F-006 las unifica.
 
 
 #### F-014 · Enlaces entre fuentes de actividades
