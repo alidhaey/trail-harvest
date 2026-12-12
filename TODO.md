@@ -67,27 +67,6 @@ Descripción, decisiones, tareas (- [ ]).
 `trail-harvest` sugiere solo deporte; con el ajedrez quizá convenga un
 nombre más general. Afecta al paquete, al repo y a la BD (`trail-harvest.db`).
 
-#### F-009 · Modelo de datos de partidas de ajedrez
-- Estado: en curso (`feature/F-009-esquema-ajedrez`) · Creada: 2026-12-12 · Origen: F-005
-
-- [x] Migración del esquema a la **v3** (la v2 ya la usa Strava) con la tabla `chess_games`:
-      `source (lichess|chesscom|fics), game_id, account, played_at_utc,
-      white, black, my_color, result, my_result (win|draw|loss),
-      speed/time_control, rated, variant, eco, opening, my_rating,
-      opp_rating, url, pgn, raw_json`, con PK `(source, game_id)`.
-      Comparte `sync_runs` y `sync_state`.
-- [x] Datos en bruto en disco, tal como llegan:
-      `chess/<plataforma>/<usuario>/YYYY/MM.<ext>`.
-- [x] Sincronización por cursor en `sync_state`, idempotente por
-      `(source, game_id)`. No hace falta la cola en dos fases: el listado ya
-      trae la partida entera.
-- [x] Documentar `chess_games` en el contrato de datos del README.
-- Hecho en F-009: migración v3, `db.ChessGameRecord`, `insert_chess_games`
-  (idempotente, `ON CONFLICT DO NOTHING`), `known_game_ids` y
-  `common/chess.py` (color y resultado propios, `raw_rel_path` con el mes
-  UTC, `merge_ndjson`). Añadida la columna `raw_path`. El cursor en
-  `sync_state` y la escritura en disco los usará cada recolector (F-010, F-011).
-
 #### F-010 · Recolector de Lichess
 - Estado: refinada · Creada: 2026-12-12 · Origen: F-005 · Depende de: F-006, F-009
 
@@ -369,6 +348,30 @@ obtención de datos).
       Strava terminan con código 0, sin nada nuevo y sin escribir en la BD.
 - Prerrequisito de F-010, F-011 y F-012. F-013 (Strava) se hizo antes con una copia
   de la orquestación de Garmin: F-006 las unifica.
+
+
+#### F-009 · Modelo de datos de partidas de ajedrez
+- Estado: implementada · Creada: 2026-12-12 · Origen: F-005
+- Cerrada: 2026-12-13 · Rama: `feature/F-009-esquema-ajedrez` · Commit: `97a22ec`
+
+- [x] Migración del esquema a la **v3** (la v2 ya la usa Strava) con la tabla `chess_games`:
+      `source (lichess|chesscom|fics), game_id, account, played_at_utc,
+      white, black, my_color, result, my_result (win|draw|loss),
+      speed/time_control, rated, variant, eco, opening, my_rating,
+      opp_rating, url, pgn, raw_json`, con PK `(source, game_id)`.
+      Comparte `sync_runs` y `sync_state`.
+- [x] Datos en bruto en disco, tal como llegan:
+      `chess/<plataforma>/<usuario>/YYYY/MM.<ext>`.
+- [x] Sincronización por cursor en `sync_state`, idempotente por
+      `(source, game_id)`. No hace falta la cola en dos fases: el listado ya
+      trae la partida entera.
+- [x] Documentar `chess_games` en el contrato de datos del README.
+- Hecho en F-009: migración v3, `db.ChessGameRecord`, `insert_chess_games`
+  (idempotente, `ON CONFLICT DO NOTHING`), `known_game_ids` y
+  `common/chess.py` (color y resultado propios, `raw_rel_path` con el mes
+  UTC, `merge_ndjson`). Añadida la columna `raw_path`. El cursor en
+  `sync_state` y la escritura en disco los usará cada recolector (F-010, F-011).
+- Decidido: sin hora de fin ni duración (en partidas antiguas no existe).
 
 
 #### F-014 · Enlaces entre fuentes de actividades
