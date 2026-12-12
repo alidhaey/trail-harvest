@@ -1,7 +1,7 @@
 # trail-harvest
 
 Colección de recolectores en Python para traer a local **mis propios datos**
-de actividad desde plataformas como Garmin Connect (y, más adelante, Strava).
+de actividad desde plataformas como Garmin Connect y Strava.
 
 Los datos se guardan en una carpeta (`--data-dir`) con un índice SQLite. El
 formato de esa carpeta y de la BD es **estable y está documentado** más abajo,
@@ -12,9 +12,9 @@ Recolectores disponibles:
 | Recolector | Comando |
 |---|---|
 | Garmin Connect: actividades | `python -m trail_harvest.collectors.garmin` |
+| Strava: actividades (API v3) | `python -m trail_harvest.collectors.strava` |
 
-Previstos: partidas de ajedrez de Lichess, Chess.com y FICS, y el histórico
-de Strava. Las funcionalidades, ideas y bugs previstos y cerrados se registran
+Previstos: partidas de ajedrez de Lichess, Chess.com y FICS. Las funcionalidades, ideas y bugs previstos y cerrados se registran
 en [TODO.md](TODO.md).
 
 ---
@@ -35,7 +35,7 @@ python3 -m venv .venv
 Dependencias: `garminconnect` (serie 0.3.x, ≥ 0.3.22), `curl_cffi` y
 `requests` (que ya instala `garminconnect`). Nada más.
 
-Tests (sin red: el cliente de Garmin se sustituye por uno falso):
+Tests (sin red: los clientes de Garmin y Strava se sustituyen por unos falsos):
 
 ```bash
 .venv/bin/python -m pytest
@@ -211,15 +211,15 @@ Para el detalle, consulta la BD:
 
 ```bash
 # Recuento por estado
-sqlite3 $DATA/trail-harvest.db "SELECT status, COUNT(*) FROM activities GROUP BY status;"
+sqlite3 $DATA/trail-harvest.db "SELECT status, COUNT(*) FROM activities WHERE source = 'garmin' GROUP BY status;"
 
 # Actividades con error y por qué
 sqlite3 $DATA/trail-harvest.db "SELECT activity_id, start_time_local, attempts, error_msg
-  FROM activities WHERE status = 'error' ORDER BY start_time_utc DESC;"
+  FROM activities WHERE source = 'garmin' AND status = 'error' ORDER BY start_time_utc DESC;"
 
 # Últimas ejecuciones
 sqlite3 $DATA/trail-harvest.db "SELECT started_at, found, downloaded, failed,
-  pending_remaining, stopped_reason FROM sync_runs ORDER BY id DESC LIMIT 5;"
+  pending_remaining, stopped_reason FROM sync_runs WHERE source = 'garmin' ORDER BY id DESC LIMIT 5;"
 ```
 
 **Bajar todo lo pendiente**: `sync` sin `--limit` trae lo nuevo y vacía la
@@ -239,7 +239,7 @@ para enseguida en vez de esperar media hora, y la siguiente ejecución
 arranca ya más despacio.
 
 ```cron
-0 */2 * * * cd /home/alidhaey/repositorios/trail-harvest && .venv/bin/python -m trail_harvest.collectors.garmin sync --data-dir /home/alidhaey/datos/trail-harvest --limit 10 --max-cooldowns 0 >/dev/null 2>&1
+17 */2 * * * cd /home/alidhaey/repositorios/trail-harvest && .venv/bin/python -m trail_harvest.collectors.garmin sync --data-dir /home/alidhaey/datos/trail-harvest --limit 10 --max-cooldowns 0 >/dev/null 2>&1
 ```
 
 El log de cada día queda en `$DATA/logs/`. Si un cron empieza mientras el
@@ -344,6 +344,225 @@ completo, en nivel DEBUG y sin contraseñas ni tokens, se guarda en
 
 ---
 
+## Strava
+
+Recoge el histórico de Strava **por su API v3**. El interés está en lo que
+**no** está en Garmin: actividades de Polar que llegaron a Strava con una
+app de terceros y las grabadas directamente con la app de Strava. Las que
+vienen de Garmin se detectan y **solo se enlazan** (tabla `activity_links`),
+sin volver a descargarlas.
+
+Limitaciones de la API (con suscripción o sin ella):
+- **No da el fichero original** (FIT/GPX/TCX tal como se subió). Da el
+  detalle, los *streams* (series por punto: GPS, altitud, pulso, cadencia…) y
+  las vueltas. A partir de los streams se genera un `activity.gpx`.
+- **Presupuesto de peticiones**: 100 lecturas cada 15 min y 1.000 al día.
+  Cada actividad exclusiva cuesta 3 lecturas, así que caben **unas 30 cada
+  15 min y unas 330 al día**. El listado cuesta poco: 200 actividades por
+  petición.
+
+### 1. Autorización (una sola vez)
+
+1. Crea tu app en **https://www.strava.com/settings/api**:
+   - *Authorization Callback Domain*: **`localhost`**.
+   - Icono: [assets/icon.png](assets/icon.png).
+   - Anota el **Client ID** (no es secreto) y ten a mano el **Client Secret**.
+   - El *access token* y el *refresh token* que muestra esa página **no
+     sirven**: solo tienen permiso `read` y no dan acceso a las actividades.
+2. Ejecuta `auth`:
+
+   ```bash
+   .venv/bin/python -m trail_harvest.collectors.strava auth --client-id 106604
+   ```
+
+   - Pide el **Client Secret** sin mostrarlo (o lo lee de
+     `STRAVA_CLIENT_SECRET`). Nunca se acepta por argumento.
+   - Abre el navegador en la página de autorización de Strava. Acepta y
+     **marca «Ver datos sobre tus actividades privadas»** (permiso
+     `activity:read_all`; sin él solo se recogen las públicas).
+   - Strava redirige a `http://localhost:<puerto>/callback`, donde `auth`
+     escucha durante 5 min, y guarda los tokens.
+   - En una máquina sin navegador: `auth --manual` muestra la URL; ábrela en
+     otro equipo y pega la URL de la barra de direcciones (dará error de
+     conexión, es normal).
+
+Todo queda en **`~/.config/strava/trail-harvest.json`** (permisos 600,
+directorio 700): Client ID, Client Secret, refresh token, access token y su
+caducidad, permisos concedidos e id de atleta. `--tokens-dir` cambia el
+directorio.
+
+**Renovación.** El access token dura 6 h. En cada `sync`, si le quedan menos
+de 1 h, se pide otro con el refresh token. Strava puede devolver un refresh
+token nuevo; se guarda en el acto porque el anterior deja de valer. Solo hay
+que repetir `auth` si revocas el acceso (strava.com/settings/apps), cambias el
+Client Secret o se pierde el fichero. En esos casos `sync` sale con código 3.
+
+### 2. Guía de uso por escenarios
+
+```bash
+cd ~/repositorios/trail-harvest
+TS=".venv/bin/python -m trail_harvest.collectors.strava"
+DATA=~/datos/trail-harvest          # el MISMO --data-dir que Garmin
+```
+
+> **Usa el mismo `--data-dir` que Garmin y sincroniza Garmin antes.** Los
+> duplicados se detectan contra las actividades de Garmin que ya hay en la BD:
+> si Garmin no está, todo parecerá exclusivo y se descargará.
+
+Como con Garmin, todo es `sync` con distintas opciones, el estado vive en la
+BD y cualquier ejecución se puede cortar y relanzar.
+
+#### Escenario 1: primer uso (probar que funciona)
+
+```bash
+# 1. Autorizar (solo la primera vez)
+$TS auth --client-id 106604
+
+# 2. Ver qué hay, sin escribir nada: lista TODO el histórico de Strava
+#    (pocas peticiones: 200 actividades cada una) y lo compara con Garmin
+$TS sync --data-dir $DATA --dry-run
+
+# 3. Descarga real de 2 actividades exclusivas, con log detallado
+$TS sync --data-dir $DATA --limit 2 -v
+
+# 4. Revisar el resultado
+ls -R $DATA/strava/activities | head -30
+```
+
+Qué tienes que ver:
+- En el paso 2, `Autenticación: Strava OAuth2 (atleta …)` y `Actividades
+  nuevas en Strava: N (exclusivas: X, ya en Garmin: Y)`, con la lista de las
+  exclusivas. Con `-v` también se listan los duplicados y con qué actividad de
+  Garmin se emparejan.
+- En el paso 3, por cada actividad, `✓ detail, streams, laps, gpx · origen:
+  polar` (o `strava`, `garmin`…). En una actividad manual verás `no
+  disponible: streams, gpx`.
+- En el paso 3 también se registran en la BD **todas** las actividades
+  listadas: las exclusivas quedan en cola (`pending`) y los duplicados quedan
+  `done` y enlazados.
+
+#### Escenario 2: sincronización completa (traer todo el histórico)
+
+El primer `sync` ya lista todo el histórico, porque no conoce ninguna
+actividad. Lo que limita es la descarga de las exclusivas: unas 330 al día.
+
+```bash
+nohup $TS sync --data-dir $DATA > ~/trail-harvest-strava.out 2>&1 &
+tail -f $DATA/logs/strava-$(date +%F).log      # seguir el progreso
+```
+
+- Cuando se agotan las 100 lecturas de la ventana de 15 min, espera solo al
+  siguiente cuarto de hora (`Presupuesto de 15 min de Strava agotado…`).
+- Cuando se agota el presupuesto **diario**, para con código 75
+  (`stopped_reason = daily_limit`) y el progreso guardado. Relanza el mismo
+  comando al día siguiente, a partir de la 01:00 en hora peninsular (el
+  contador se reinicia a medianoche UTC), o deja que lo haga el cron del
+  escenario 3.
+- `--full` solo hace falta si el listado inicial se cortó a medias: retoma
+  desde el cursor guardado (`Continuando el histórico desde antes de …`).
+
+#### Escenario 3: usos siguientes (ver qué queda y bajarlo)
+
+**Ver qué queda** (no escribe nada):
+
+```bash
+$TS sync --data-dir $DATA --dry-run
+```
+
+**Consultas útiles:**
+
+```bash
+# Actividades de Strava por estado y origen
+sqlite3 $DATA/trail-harvest.db "SELECT status, origin, COUNT(*) FROM activities
+  WHERE source = 'strava' GROUP BY status, origin;"
+
+# Duplicados enlazados con Garmin, por método
+sqlite3 $DATA/trail-harvest.db "SELECT method, COUNT(*) FROM activity_links
+  WHERE source = 'strava' GROUP BY method;"
+
+# Exclusivas descargadas (lo que no estaba en Garmin)
+sqlite3 $DATA/trail-harvest.db "SELECT start_time_local, activity_type, origin, name
+  FROM activities a WHERE source = 'strava' AND local_path IS NOT NULL
+  ORDER BY start_time_utc;"
+
+# Últimas ejecuciones
+sqlite3 $DATA/trail-harvest.db "SELECT started_at, found, downloaded, failed,
+  pending_remaining, stopped_reason FROM sync_runs WHERE source = 'strava'
+  ORDER BY id DESC LIMIT 5;"
+```
+
+**Bajar lo pendiente:** `$TS sync --data-dir $DATA`. Trae lo nuevo (para en
+la primera actividad conocida) y descarga las exclusivas hasta agotar la
+cola o el presupuesto diario.
+
+**Cron** (`crontab -e`). Una vez al día basta, porque las actividades nuevas
+vienen de Garmin y solo se enlazan. Conviene que vaya **después** de un cron
+de Garmin, para que lo encuentre ya en la BD (el de Garmin va cada 2 h a los
+:17), y después de la medianoche UTC, cuando se reinicia el presupuesto:
+
+```cron
+47 2 * * * cd /home/alidhaey/repositorios/trail-harvest && .venv/bin/python -m trail_harvest.collectors.strava sync --data-dir /home/alidhaey/datos/trail-harvest --max-cooldowns 0 >/dev/null 2>&1
+```
+
+Garmin y Strava usan locks distintos (`.lock` y `.lock-strava`), así que
+pueden coincidir sin problema. Antes de descargar una actividad de la cola,
+Strava vuelve a buscarla en Garmin: si el cron de Garmin la trajo
+mientras tanto, se enlaza en vez de descargarse.
+
+**Errores que ya no se reintentan** (5 intentos):
+
+```bash
+sqlite3 $DATA/trail-harvest.db "UPDATE activities SET status = 'pending', attempts = 0
+  WHERE source = 'strava' AND status = 'error';"
+```
+
+### Opciones de `sync` (Strava)
+
+| Opción | Por defecto | Descripción |
+|---|---|---|
+| `--data-dir PATH` | *(obligatoria)* | Carpeta raíz. La misma que Garmin. |
+| `--dry-run` | | Solo informa: no descarga ni escribe nada. |
+| `--limit N` | sin límite | Máximo de actividades exclusivas a descargar. `0` = solo listar. |
+| `--since` / `--until YYYY-MM-DD` | | Rango de fechas locales, incluidas. |
+| `--full` | | Recorre todo el histórico (solo hace falta para retomar un listado cortado). |
+| `--min-delay` / `--max-delay` | 1 / 3 s | Pausa aleatoria entre actividades. |
+| `--batch-size N` | 50 | Actividades por lote. |
+| `--batch-pause-min` / `--batch-pause-max` | 30 / 90 s | Pausa tras cada lote. |
+| `--max-cooldowns N` | 1 | Si Strava devuelve 429 tras los reintentos: enfriamientos (15–30 min) antes de parar. `0` = parar enseguida (recomendado en cron). |
+| `--formats` | todos | `detail`, `streams`, `laps`, `gpx` (combinables). `gpx` necesita los streams, aunque no se guarden. |
+| `--tokens-dir PATH` | `~/.config/strava` | Dónde está `trail-harvest.json`. |
+| `-v`, `--verbose` | | Log detallado en consola. |
+
+`auth` admite `--client-id`, `--manual`, `--no-browser` y `--port`.
+
+### Comportamiento con la API (Strava)
+
+- **Presupuesto**: cada respuesta trae `X-ReadRateLimit-Limit` y
+  `X-ReadRateLimit-Usage` (15 min y día). Antes de cada petición se
+  comprueba. Si a la ventana de 15 min le quedan 3 lecturas o menos, se espera
+  al siguiente cuarto de hora. Si al día le quedan 3 o menos, se para con
+  código 75 (`daily_limit`). Ese margen deja sitio a la web o la app de Strava.
+- **429**: se reintenta al empezar la siguiente ventana. Frena el ritmo como
+  en Garmin (ritmo adaptativo, guardado en `sync_state` con `source='strava'`).
+  El límite diario **no** frena el ritmo, porque no es un bloqueo.
+- **401**: se renueva el token una vez y se repite la petición.
+  **403**: falta el permiso `activity:read_all`; repite `auth`.
+- **404 en streams o vueltas** (actividades manuales): se registran como
+  `unavailable`, no como error.
+- **Duplicados de Garmin**: primero por `external_id` (`garmin_push_<id>`,
+  lo que pone Garmin al subir a Strava). Si no, por hora de inicio (±60 s) y
+  duración (±5 %, o ±60 s en las cortas) contra las actividades de Garmin de
+  la BD.
+- **Origen** (`activities.origin`): `garmin`, `polar`, `runtastic`, `strava`
+  (app de Strava) o `manual`, según `external_id` y `device_name`. `NULL` si
+  no se puede saber. Se recalcula con el detalle al descargar.
+
+Los códigos de salida son los de Garmin (ver arriba). El 3 significa
+«ejecuta `auth`» y el 75 incluye el presupuesto diario agotado. El log va a
+`<data-dir>/logs/strava-YYYY-MM-DD.log`.
+
+---
+
 ## Contrato de datos (para la app lectora)
 
 ### Layout de ficheros
@@ -352,16 +571,30 @@ completo, en nivel DEBUG y sin contraseñas ni tokens, se guarda en
 <data-dir>/
 ├── trail-harvest.db
 ├── logs/garmin-YYYY-MM-DD.log
-└── garmin/activities/YYYY/MM/<activity_id>/
-    ├── original.zip     # fichero original tal cual lo entrega Garmin
-    ├── original.fit     # FIT extraído (si el zip contiene un único .fit)
-    ├── activity.gpx     # si se pidió gpx y existe
-    ├── activity.tcx     # si se pidió tcx y existe
-    ├── activity.json    # si se pidió json: detalle completo de la actividad
-    └── summary.json     # siempre: resumen de la actividad tal cual viene del listado
+├── logs/strava-YYYY-MM-DD.log
+├── garmin/activities/YYYY/MM/<activity_id>/
+│   ├── original.zip     # fichero original tal cual lo entrega Garmin
+│   ├── original.fit     # FIT extraído (si el zip contiene un único .fit)
+│   ├── activity.gpx     # si se pidió gpx y existe
+│   ├── activity.tcx     # si se pidió tcx y existe
+│   ├── activity.json    # si se pidió json: detalle completo de la actividad
+│   └── summary.json     # siempre: resumen de la actividad tal cual viene del listado
+└── strava/activities/YYYY/MM/<activity_id>/     # solo las exclusivas de Strava
+    ├── activity.json    # detail: detalle completo (GET /activities/{id})
+    ├── streams.json     # streams: series por punto, indexadas por tipo
+    ├── laps.json        # laps: vueltas
+    ├── activity.gpx     # gpx: generado desde los streams (si hay GPS)
+    └── summary.json     # siempre: resumen del listado
 ```
 
-- `YYYY/MM` sale de la fecha **local** de la actividad (`startTimeLocal`).
+- `YYYY/MM` sale de la fecha **local** de la actividad (`startTimeLocal` en
+  Garmin, `start_date_local` en Strava).
+- Las actividades de Strava que son duplicados de Garmin no tienen carpeta:
+  están en `activities` con `status='done'`, `local_path` `NULL` y una fila
+  en `activity_links`.
+- `streams.json` es lo que devuelve Strava con `key_by_type=true`: un objeto
+  `{"time": {"data": [...]}, "latlng": {"data": [[lat, lon], ...]}, ...}`.
+  `activity.gpx` lo genera trail-harvest (`creator="trail-harvest …"`).
 - Si el zip trae varios ficheros, solo se guarda `original.zip`. Si Garmin
   devuelve un FIT suelto, solo `original.fit`.
 - Todos los ficheros se escriben de forma atómica (temporal + `rename`). Una
@@ -371,7 +604,7 @@ completo, en nivel DEBUG y sin contraseñas ni tokens, se guarda en
 
 ### Esquema SQLite
 
-Versionado con `PRAGMA user_version` (versión actual: **1**). La app debe
+Versionado con `PRAGMA user_version` (versión actual: **2**). La app debe
 comprobarlo antes de leer y avisar si es mayor del que conoce. La BD está en
 modo WAL, así que se puede leer mientras el recolector escribe.
 
@@ -385,29 +618,30 @@ Convenciones:
 
 | Columna | Tipo | Descripción |
 |---|---|---|
-| `source` | TEXT | `'garmin'` (más adelante también `'strava'`…). |
+| `source` | TEXT | `'garmin'` o `'strava'`. |
 | `activity_id` | TEXT | Id en la plataforma. PK: `(source, activity_id)`. |
 | `start_time_utc` | TEXT | Inicio en UTC. |
 | `start_time_local` | TEXT | Inicio en hora local de la actividad. |
-| `activity_type` | TEXT | Tipo (`running`, `cycling`, `trail_running`…). |
+| `activity_type` | TEXT | Tipo tal cual lo da la plataforma: Garmin `running`, `trail_running`…; Strava `Run`, `TrailRun`, `Ride`… |
 | `name` | TEXT | Nombre de la actividad. |
 | `distance_m` | REAL | Distancia en metros. |
-| `duration_s` | REAL | Duración en segundos. |
+| `duration_s` | REAL | Duración en segundos (Strava: `elapsed_time`). |
 | `summary_json` | TEXT | Resumen completo del listado (JSON). |
-| `local_path` | TEXT | Carpeta de la actividad (relativa). `NULL` hasta que se descarga. |
+| `local_path` | TEXT | Carpeta de la actividad (relativa). `NULL` hasta que se descarga, y siempre en los duplicados enlazados. |
 | `status` | TEXT | `pending` · `done` · `error`. |
 | `error_msg` | TEXT | Último error, si `status='error'`. |
 | `attempts` | INTEGER | Intentos de descarga terminados (con éxito o error). |
 | `first_seen_at` | TEXT | Cuándo apareció por primera vez en un listado (UTC). |
 | `last_attempt_at` | TEXT | Último intento de descarga (UTC). |
 | `downloaded_at` | TEXT | Cuándo quedó `done` (UTC). |
+| `origin` | TEXT | *(v2)* Quién grabó la actividad, si se sabe: `garmin`, `polar`, `runtastic`, `strava`, `manual`. Hoy solo lo rellena Strava; `NULL` si no se sabe. |
 
 #### `files`: ficheros de cada actividad
 
 | Columna | Tipo | Descripción |
 |---|---|---|
 | `source`, `activity_id` | TEXT | FK a `activities`. |
-| `format` | TEXT | `original_zip`, `original_fit`, `gpx`, `tcx`, `json`, `summary`. |
+| `format` | TEXT | Garmin: `original_zip`, `original_fit`, `gpx`, `tcx`, `json`, `summary`. Strava: `detail`, `streams`, `laps`, `gpx`, `summary`. |
 | `rel_path` | TEXT | Ruta relativa del fichero (`NULL` si no está disponible). |
 | `size_bytes` | INTEGER | Tamaño. |
 | `sha256` | TEXT | Hash del contenido. |
@@ -421,7 +655,8 @@ PK: `(source, activity_id, format)`.
 `id`, `source`, `started_at`, `finished_at`, `mode` (`sync`), `found`
 (nuevas descubiertas), `downloaded`, `failed`, `pending_remaining`,
 `stopped_reason` (`NULL` si terminó normal; `interrupted`, `rate_limited`,
-`server_error`, `auth_required`, `source_error`, `crash: …`), `exit_code`,
+`daily_limit` (Strava), `server_error`, `auth_required`, `source_error`,
+`crash: …`), `exit_code`,
 `args_json` (opciones usadas).
 
 > `--dry-run` no escribe en la BD, así que no aparece aquí (el valor
@@ -429,9 +664,24 @@ PK: `(source, activity_id, format)`.
 
 #### `sync_state`: estado interno clave/valor por `source`
 
-Garmin usa `backfill_next_start` (posición por la que va el listado `--full`)
-y `backfill_complete` (`'1'` cuando se ha listado todo el histórico). La app no
-necesita leerla.
+Garmin usa `backfill_next_start` (posición por la que va el listado `--full`);
+Strava, `backfill_before` (cursor: epoch de inicio). Las dos usan
+`backfill_complete` (`'1'` cuando se ha listado todo el histórico) y
+`pace_factor`/`pace_success_streak` (ritmo adaptativo). La app no necesita
+leerla.
+
+#### `activity_links`: la misma actividad en dos fuentes *(v2)*
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `source`, `activity_id` | TEXT | La actividad duplicada (hoy: `strava`). FK a `activities`. |
+| `linked_source`, `linked_activity_id` | TEXT | La que se considera original (hoy: `garmin`). FK a `activities`. |
+| `method` | TEXT | `external_id` (Strava guarda el id de Garmin), `start_time` (hora ±60 s y duración ±5 %) o `manual` (reservado). |
+| `created_at` | TEXT | Cuándo se enlazó (UTC). |
+
+PK: `(source, activity_id, linked_source, linked_activity_id)`. Para una
+"línea de vida" sin duplicados, basta con quitar las actividades que
+aparecen como `(source, activity_id)` en esta tabla.
 
 ### Consultas de ejemplo
 
@@ -443,8 +693,15 @@ JOIN files f ON f.source = a.source AND f.activity_id = a.activity_id
 WHERE a.status = 'done' AND f.format = 'original_fit' AND f.status = 'done'
 ORDER BY a.start_time_utc DESC;
 
--- ¿Cuánto falta?
-SELECT status, COUNT(*) FROM activities GROUP BY status;
+-- ¿Cuánto falta, por fuente?
+SELECT source, status, COUNT(*) FROM activities GROUP BY source, status;
+
+-- Línea de vida: todas las actividades, sin los duplicados enlazados
+SELECT a.source, a.start_time_local, a.activity_type, a.name, a.origin
+FROM activities a
+WHERE NOT EXISTS (SELECT 1 FROM activity_links l
+                  WHERE l.source = a.source AND l.activity_id = a.activity_id)
+ORDER BY a.start_time_utc;
 ```
 
 ---
@@ -465,6 +722,14 @@ trail_harvest/
 │   ├── download.py   # descarga de una actividad, layout, escritura atómica
 │   ├── sync.py       # orquestación, lotes, Ctrl+C, resumen
 │   └── models.py     # dataclasses y enums
+├── collectors/strava/
+│   ├── cli.py        # argparse: auth / sync
+│   ├── auth.py       # OAuth2: servidor local de callback, tokens, renovación
+│   ├── client.py     # protocolo StravaSource, cliente HTTP, presupuesto, errores
+│   ├── listing.py    # listado con cursor `before`, detección de duplicados
+│   ├── download.py   # descarga, layout, GPX desde streams
+│   ├── sync.py       # orquestación (copia adaptada de la de Garmin; F-006)
+│   └── models.py     # dataclasses, enums, origen probable
 └── common/
     ├── db.py         # esquema, migraciones, consultas (genérico por source)
     ├── pacing.py     # pausas con jitter, backoff y reintentos
@@ -477,3 +742,6 @@ Solo `client.py` y `auth.py` importan `garminconnect`. Si la librería cambia
 va en `personal_api.py` con `requests`. Las dos fuentes cumplen el mismo
 protocolo `GarminSource`, así que el listado, la cola, las pausas y el layout
 son idénticos.
+
+Strava solo usa `requests`. Comparte con Garmin `common/` (BD, pausas y
+reintentos, escritura atómica, logging) y la misma BD.

@@ -85,6 +85,26 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (source, key)
     );
     """,
+    # --- v2: enlaces entre fuentes (F-014) y origen de la grabación ------------
+    """
+    ALTER TABLE activities ADD COLUMN origin TEXT;
+
+    CREATE TABLE activity_links (
+        source              TEXT NOT NULL,
+        activity_id         TEXT NOT NULL,
+        linked_source       TEXT NOT NULL,
+        linked_activity_id  TEXT NOT NULL,
+        method              TEXT NOT NULL
+                                 CHECK (method IN ('external_id', 'start_time', 'manual')),
+        created_at          TEXT NOT NULL,
+        PRIMARY KEY (source, activity_id, linked_source, linked_activity_id),
+        FOREIGN KEY (source, activity_id)
+            REFERENCES activities (source, activity_id) ON DELETE CASCADE,
+        FOREIGN KEY (linked_source, linked_activity_id)
+            REFERENCES activities (source, activity_id) ON DELETE CASCADE
+    );
+    CREATE INDEX idx_links_target ON activity_links (linked_source, linked_activity_id);
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
@@ -159,6 +179,7 @@ class ActivityRecord:
     distance_m: float | None
     duration_s: float | None
     summary: dict[str, Any]
+    origin: str | None = None  # quién grabó la actividad, si se sabe (v2)
 
 
 @dataclass(frozen=True)
@@ -193,13 +214,21 @@ def known_ids(conn: sqlite3.Connection, source: str, ids: Sequence[str]) -> set[
 
 
 def insert_pending(
-    conn: sqlite3.Connection, records: Iterable[ActivityRecord], now: str | None = None
+    conn: sqlite3.Connection,
+    records: Iterable[ActivityRecord],
+    now: str | None = None,
+    *,
+    status: str = "pending",
 ) -> int:
     """Registra actividades nuevas como ``pending``. Ignora las ya conocidas.
+
+    ``status="done"`` registra actividades que no hay que descargar (p. ej.
+    duplicados de otra fuente, ver ``activity_links``).
 
     No hace commit: el llamador decide la transacción.
     """
     now = now or utc_now_iso()
+    downloaded_at = now if status == "done" else None
     inserted = 0
     for r in records:
         cur = conn.execute(
@@ -207,8 +236,8 @@ def insert_pending(
             INSERT OR IGNORE INTO activities (
                 source, activity_id, start_time_utc, start_time_local,
                 activity_type, name, distance_m, duration_s, summary_json,
-                status, first_seen_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+                origin, status, first_seen_at, downloaded_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 r.source,
@@ -220,11 +249,64 @@ def insert_pending(
                 r.distance_m,
                 r.duration_s,
                 json.dumps(r.summary, ensure_ascii=False, sort_keys=True),
+                r.origin,
+                status,
                 now,
+                downloaded_at,
             ),
         )
         inserted += cur.rowcount
     return inserted
+
+
+def add_link(
+    conn: sqlite3.Connection,
+    source: str,
+    activity_id: str,
+    linked_source: str,
+    linked_activity_id: str,
+    method: str,
+    now: str | None = None,
+) -> None:
+    """Registra que dos actividades son la misma. No hace commit."""
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO activity_links (source, activity_id, linked_source,
+                                              linked_activity_id, method, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (source, activity_id, linked_source, linked_activity_id, method, now or utc_now_iso()),
+    )
+
+
+def set_origin(conn: sqlite3.Connection, source: str, activity_id: str, origin: str | None) -> None:
+    """Actualiza el origen probable de una actividad. No hace commit."""
+    conn.execute(
+        "UPDATE activities SET origin = ? WHERE source = ? AND activity_id = ?",
+        (origin, source, activity_id),
+    )
+
+
+def find_by_id(conn: sqlite3.Connection, source: str, activity_id: str) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM activities WHERE source = ? AND activity_id = ?", (source, activity_id)
+    ).fetchone()
+
+
+def find_near_start(
+    conn: sqlite3.Connection, source: str, start_from_utc: str, start_to_utc: str
+) -> list[sqlite3.Row]:
+    """Actividades de ``source`` que empiezan entre dos instantes ISO ``Z`` (incluidos)."""
+    return list(
+        conn.execute(
+            """
+            SELECT * FROM activities
+             WHERE source = ? AND start_time_utc BETWEEN ? AND ?
+             ORDER BY start_time_utc
+            """,
+            (source, start_from_utc, start_to_utc),
+        )
+    )
 
 
 def _queue_where(
@@ -311,6 +393,30 @@ def mark_done(
              WHERE source = ? AND activity_id = ?
             """,
             (local_path, now, now, source, activity_id),
+        )
+
+
+def mark_linked(
+    conn: sqlite3.Connection,
+    source: str,
+    activity_id: str,
+    linked_source: str,
+    linked_activity_id: str,
+    method: str,
+    now: str | None = None,
+) -> None:
+    """Una actividad de la cola resulta ser un duplicado: se enlaza y queda
+    ``done`` sin ficheros (``local_path`` NULL), en una transacción."""
+    now = now or utc_now_iso()
+    with conn:
+        add_link(conn, source, activity_id, linked_source, linked_activity_id, method, now)
+        conn.execute(
+            """
+            UPDATE activities
+               SET status = 'done', error_msg = NULL, local_path = NULL, downloaded_at = ?
+             WHERE source = ? AND activity_id = ?
+            """,
+            (now, source, activity_id),
         )
 
 

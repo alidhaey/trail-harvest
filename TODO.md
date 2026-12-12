@@ -56,7 +56,8 @@ clasificación de la parada, códigos de salida, resumen, `RetryingCaller` y
 ritmo adaptativo. Cada recolector solo implementa su lógica (listado y
 obtención de datos).
 - [ ] Garmin no cambia de comportamiento: sus tests son la red de seguridad.
-- Prerrequisito de F-010, F-011, F-012 y F-013.
+- Prerrequisito de F-010, F-011 y F-012. F-013 (Strava) se hizo antes con una copia
+  de la orquestación de Garmin: F-006 debe unificar las dos.
 
 #### F-007 · Fichero de configuración y `sync --all`
 - Estado: refinada · Creada: 2026-12-12 · Origen: F-005
@@ -129,7 +130,9 @@ año). **Verificar** qué permite, en qué formato y con qué límites antes de
 refinar.
 
 #### F-013 · Recolector de Strava (solo API)
-- Estado: en espera · Creada: 2026-12-12 · Origen: F-005 · Depende de: F-006, F-014
+- Estado: en curso · Creada: 2026-12-12 · Origen: F-005 · Rama: `feature/F-013-strava`
+- Se implementa sin esperar a F-006 (la orquestación se copia de Garmin y se
+  unificará después) e incluye F-014 (enlaces Garmin ↔ Strava).
 
 Contexto: Strava se alimenta hoy de Garmin (duplicados). Antes se usaba
 Polar, cuyas actividades llegaron a Strava a través de una app de terceros,
@@ -143,18 +146,26 @@ original**; da resumen, detalle, *streams* y vueltas. Se pierde lo exclusivo
 del FIT (R-R/HRV, dinámica de carrera…). La "exportación original" de la web
 usa la sesión del navegador: no usarla.
 
-- [ ] OAuth2: app en strava.com/settings/api (icono: `assets/icon.png`;
-      Authorization Callback Domain: `localhost`) y subcomando `strava auth`
+- [x] OAuth2: app en strava.com/settings/api (icono: `assets/icon.png`;
+      Authorization Callback Domain: `localhost`; Client ID 106604) y subcomando `strava auth`
       (navegador, una vez). Refresh token con permisos 600; el token de
       acceso (6 h) se renueva solo.
-- [ ] Listado completo (200 por página).
-- [ ] Detectar duplicados **antes** de descargar: por `external_id` (las
+- [x] Listado completo (200 por página), con cursor `before`.
+- [x] Detectar duplicados **antes** de descargar: por `external_id` (las
       subidas desde Garmin suelen llevar su identificador) o por hora de
       inicio (±1 min) y duración (±5 %). Las de Garmin solo se enlazan.
-- [ ] Solo para las exclusivas: detalle, *streams* y vueltas (~3 peticiones
+- [x] Solo para las exclusivas: detalle, *streams* y vueltas (~3 peticiones
       cada una) → `summary.json`, `streams.json`, `laps.json`. Opcional:
       `activity.gpx` generado a partir de los *streams*.
-- [ ] Clasificar el origen probable (garmin / polar / strava / otro).
+- [x] Clasificar el origen probable (garmin / polar / runtastic / strava /
+      manual) en la columna `activities.origin` (esquema v2).
+- [x] Presupuesto: leer `X-ReadRateLimit-*`, esperar a la siguiente ventana
+      de 15 min y parar con `daily_limit` (código 75) al agotar el día.
+- [x] Recomprobar duplicados antes de descargar (el cron de Garmin puede
+      traer la actividad después del listado).
+- [x] Documentación por escenarios (README) y de desarrollo (DESARROLLO.md).
+- [ ] Primera autorización y sincronización reales (`auth` + escenario 1).
+- [ ] Cron diario.
 - [x] Límites verificados en la página de la app (2026-12-12):
       generales 200 peticiones/15 min y 2.000/día; **lectura 100/15 min y
       1.000/día** (todo lo que hace el recolector son lecturas). El
@@ -165,12 +176,19 @@ usa la sesión del navegador: no usarla.
       `X-ReadRateLimit-Limit/Usage` para frenar antes del 429.
 
 #### F-014 · Enlaces entre fuentes de actividades
-- Estado: refinada · Creada: 2026-12-12 · Origen: F-005
+- Estado: en curso · Creada: 2026-12-12 · Origen: F-005 · Rama: `feature/F-013-strava`
 
 Tabla `activity_links` que empareje la misma actividad en distintas fuentes
 (Garmin ↔ Strava, Polar ↔ Strava) y detecte duplicados dentro de una misma
 fuente. Permite a la app mostrar una "línea de vida" única, priorizando el
 dato más original.
+- [x] Tabla `activity_links` (esquema v2) con `method` (`external_id`,
+      `start_time`, `manual`) y FKs a las dos actividades.
+- [x] Enlaces Strava → Garmin (los crea el recolector de Strava).
+- [ ] Duplicados dentro de una misma fuente y otras parejas (Polar, Runtastic).
+- [ ] Revincular: si Garmin trae más tarde una actividad que Strava ya
+      descargó como exclusiva, enlazarla (hoy solo se comprueba antes de
+      descargar).
 
 #### F-015 · Importar el histórico de Polar
 - Estado: idea · Creada: 2026-12-12 · Origen: F-005

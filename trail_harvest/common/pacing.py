@@ -90,6 +90,7 @@ class Pacer:
     success_streak: int = 0
     rate_limits: int = 0
     on_change: Callable[[Pacer], None] | None = None
+    service: str = "Garmin"  # nombre del servicio en los mensajes de log
     requests_made: int = 0
     batch_paused_total: float = 0.0
 
@@ -142,7 +143,8 @@ class Pacer:
         self.factor = min(self.max_factor, self.factor * 2)
         if self.factor != previous:
             log.warning(
-                "Garmin está limitando las peticiones: se reduce el ritmo (pausas ×%g)",
+                "%s está limitando las peticiones: se reduce el ritmo (pausas ×%g)",
+                self.service,
                 self.factor,
             )
         self._notify()
@@ -252,9 +254,10 @@ class RetryingCaller:
         wait = max(self.pacer.rng.uniform(*self.cooldown_range), e.retry_after or 0.0)
         self.pacer.slow_down(new_block=False)
         log.warning(
-            "%s: Garmin sigue bloqueando. Enfriamiento %d/%d: pausa de %s y se "
+            "%s: %s sigue bloqueando. Enfriamiento %d/%d: pausa de %s y se "
             "continúa más despacio (pausas ×%g)",
             what,
+            self.pacer.service,
             self._cooldowns_in_a_row,
             self.max_cooldowns,
             format_duration(wait),
