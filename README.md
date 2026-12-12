@@ -107,45 +107,146 @@ variable de entorno o en el fichero) y, si no, los tokens de `login`. Se
 puede forzar con `--auth api-key` o `--auth login`. El método usado aparece
 en la consola y se guarda en `sync_runs.args_json`.
 
-### 2. Ver qué se sincronizaría (`--dry-run`)
+### 2. Guía de uso por escenarios
+
+En los ejemplos se usan dos variables de shell para acortar los comandos:
 
 ```bash
-.venv/bin/python -m trail_harvest.collectors.garmin sync --data-dir ~/datos/trail --dry-run
+cd ~/repositorios/trail-harvest
+TH=".venv/bin/python -m trail_harvest.collectors.garmin"
+DATA=~/datos/trail-harvest          # tu --data-dir (se crea si no existe)
 ```
 
-Lista las actividades remotas nuevas (id, fecha, tipo, nombre) y las que
-siguen pendientes de ejecuciones anteriores. **No descarga ni escribe nada**:
-ni ficheros, ni BD, ni log. Solo hace las llamadas de listado imprescindibles,
-más las 2 llamadas de perfil que hace la librería al abrir la sesión.
+Todos los escenarios usan el mismo comando, `sync`; solo cambian las
+opciones. Da igual el orden en que los ejecutes, porque el estado se guarda en
+la BD: nada se descarga dos veces y cualquier ejecución se puede cortar y
+relanzar.
 
-### 3. Primera carga gradual (backfill)
+#### Escenario 1: primer uso (probar que funciona)
 
-La forma recomendada de traer todo el histórico sin saturar la API:
+Objetivo: comprobar la autenticación, ver qué hay y descargar un par de
+actividades sin lanzar todavía la carga completa.
 
 ```bash
-# a) Listar todo el histórico y registrarlo como pendiente, sin descargar
-#    (unas pocas peticiones por cada 50 actividades):
-.venv/bin/python -m trail_harvest.collectors.garmin sync --data-dir ~/datos/trail --full --limit 0
+# 1. Guardar la clave (solo la primera vez; o `$TH login` si usas email/contraseña)
+$TH api-key
 
-# b) Ir descargando poco a poco (manualmente o desde cron, ver abajo):
-.venv/bin/python -m trail_harvest.collectors.garmin sync --data-dir ~/datos/trail --limit 10
+# 2. Ver qué haría, sin escribir nada. --since lo acota para que sea rápido
+$TH sync --data-dir $DATA --since 2026-12-01 --dry-run
+
+# 3. Descarga real de 2 actividades, pidiendo también GPX, con log detallado
+$TH sync --data-dir $DATA --since 2026-12-01 --limit 2 --formats original gpx -v
+
+# 4. Revisar el resultado
+ls -R $DATA/garmin/activities | head -30
 ```
 
-Si el listado `--full` se corta (por Ctrl+C, un rate limit…), la siguiente
-ejecución con `--full` continúa desde la posición guardada. Antes revisa
-la cabecera del listado por si hay actividades nuevas.
+Qué tienes que ver:
+- En el paso 2, `Autenticación: clave de la Personal API` y la lista de
+  actividades (id, fecha, tipo, nombre). El dry-run **no descarga ni escribe
+  nada**: ni ficheros, ni BD, ni log. Solo hace las llamadas de listado.
+- En el paso 3, por cada actividad, `✓ original_zip, original_fit, gpx`
+  (`summary.json` se escribe siempre y no aparece en la lista).
+  Si aparece `no disponible: gpx`, la Personal API no permite GPX: en adelante
+  quita `--formats` (por defecto solo se baja el original).
+- Código de salida 0 (`echo $?`). Si es 3, revisa la clave. Si es 75, Garmin
+  te está limitando: espera un rato.
 
-### 4. Cron incremental
+#### Escenario 2: sincronización completa (traer todo el histórico)
 
-```cron
-# Cada 2 horas: lo nuevo + hasta 10 pendientes del backfill, con pausas humanas
-0 */2 * * *  cd /ruta/trail-harvest && .venv/bin/python -m trail_harvest.collectors.garmin sync --data-dir /home/yo/datos/trail --limit 10 >> /dev/null 2>&1
+Hay dos maneras. Elige una según si prefieres terminar cuanto antes o que
+no se note nada.
+
+**a) Todo de una vez**: una ejecución larga que lista el histórico y lo
+descarga entero:
+
+```bash
+nohup $TH sync --data-dir $DATA --full > ~/trail-harvest-sync.out 2>&1 &
+tail -f $DATA/logs/garmin-$(date +%F).log      # seguir el progreso
+```
+
+- Con las pausas por defecto (8–25 s entre actividades y 5–15 min cada 20)
+  salen **unas 70 actividades por hora**: 1.000 actividades son unas 14 h.
+  El resumen final da una estimación de lo que queda.
+- `nohup` (o lanzarlo dentro de `tmux`/`screen`) evita que se corte al
+  cerrar la terminal.
+- Si se corta (Ctrl+C, un apagado, `kill`, un 429 que no cede y termina con
+  código 75), **relanza el mismo comando**. El listado sigue desde la
+  posición guardada y la descarga continúa con lo pendiente.
+
+**b) Gradual**: listar primero y descargar poco a poco, a mano o con cron:
+
+```bash
+# Listar todo el histórico y dejarlo en cola, sin descargar (unos minutos)
+$TH sync --data-dir $DATA --full --limit 0
+
+# Descargar por tandas; repetir (o dejarlo en el cron del escenario 3)
+$TH sync --data-dir $DATA --limit 10
+```
+
+En los dos casos, al terminar el listado verás `Histórico listado por completo.`
+Desde ese momento ya no hace falta `--full`.
+
+#### Escenario 3: usos siguientes (ver qué queda y bajarlo)
+
+**Ver qué queda pendiente** (no escribe nada):
+
+```bash
+$TH sync --data-dir $DATA --dry-run
+```
+
+Muestra las actividades nuevas en Garmin desde la última vez y las
+pendientes de ejecuciones anteriores (`pending`, o `error` con intentos
+restantes, marcadas como `[error xN]`), y cuántas se sincronizarían.
+
+Para el detalle, consulta la BD:
+
+```bash
+# Recuento por estado
+sqlite3 $DATA/trail-harvest.db "SELECT status, COUNT(*) FROM activities GROUP BY status;"
+
+# Actividades con error y por qué
+sqlite3 $DATA/trail-harvest.db "SELECT activity_id, start_time_local, attempts, error_msg
+  FROM activities WHERE status = 'error' ORDER BY start_time_utc DESC;"
+
+# Últimas ejecuciones
+sqlite3 $DATA/trail-harvest.db "SELECT started_at, found, downloaded, failed,
+  pending_remaining, stopped_reason FROM sync_runs ORDER BY id DESC LIMIT 5;"
+```
+
+**Bajar todo lo pendiente**: `sync` sin `--limit` trae lo nuevo y vacía la
+cola entera:
+
+```bash
+$TH sync --data-dir $DATA
 ```
 
 En modo incremental (sin `--full`), el listado se para en la primera actividad
-ya conocida y después se descarga la cola de pendientes hasta `--limit`. Una
-ejecución repetida no duplica nada. Si hay otra ejecución en marcha, la nueva
-sale con código 4.
+ya conocida, así que es rápido. Si hay un backfill a medias, te avisa para que
+lo continúes con `--full`.
+
+**Dejarlo automático con cron** (`crontab -e`). Cada 2 horas: lo nuevo y
+hasta 10 pendientes, con pausas humanas:
+
+```cron
+0 */2 * * * cd /home/alidhaey/repositorios/trail-harvest && .venv/bin/python -m trail_harvest.collectors.garmin sync --data-dir /home/alidhaey/datos/trail-harvest --limit 10 >/dev/null 2>&1
+```
+
+El log de cada día queda en `$DATA/logs/`. Si un cron empieza mientras el
+anterior sigue en marcha, sale enseguida con código 4 sin tocar nada.
+
+**Errores que ya no se reintentan.** Una actividad que falla 5 veces deja de
+reintentarse. Cuando hayas corregido la causa, puedes devolverla a la cola
+(sin ningún `sync` en marcha):
+
+```bash
+sqlite3 $DATA/trail-harvest.db "UPDATE activities SET status = 'pending', attempts = 0
+  WHERE source = 'garmin' AND status = 'error';"
+```
+
+**Clave caducada.** La clave de la Personal API dura como mucho un año, y
+Garmin avisa por email una semana antes. Cuando caduque, `sync` sale con
+código 3: crea otra clave y vuelve a ejecutar `$TH api-key`.
 
 ### Opciones de `sync`
 
@@ -311,6 +412,9 @@ SELECT status, COUNT(*) FROM activities GROUP BY status;
 ---
 
 ## Estructura del código
+
+> El diseño, las decisiones tomadas, los tests y cómo añadir un recolector
+> nuevo (p. ej. Strava) están en [docs/DESARROLLO.md](docs/DESARROLLO.md).
 
 ```
 trail_harvest/
