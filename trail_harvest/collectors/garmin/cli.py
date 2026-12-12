@@ -138,11 +138,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_sync.add_argument("--since", type=_date, help="desde esta fecha local (YYYY-MM-DD)")
     p_sync.add_argument("--until", type=_date, help="hasta esta fecha local, incluida (YYYY-MM-DD)")
     p_sync.add_argument("--full", action="store_true", help="recorrer todo el histórico (backfill)")
-    p_sync.add_argument("--min-delay", type=_non_negative_float, default=8.0, help="pausa mínima entre descargas, s (%(default)s)")
-    p_sync.add_argument("--max-delay", type=_non_negative_float, default=25.0, help="pausa máxima entre descargas, s (%(default)s)")
-    p_sync.add_argument("--batch-size", type=_positive_int, default=20, help="actividades por lote (%(default)s)")
-    p_sync.add_argument("--batch-pause-min", type=_non_negative_float, default=300.0, help="pausa mínima tras cada lote, s (%(default)s)")
-    p_sync.add_argument("--batch-pause-max", type=_non_negative_float, default=900.0, help="pausa máxima tras cada lote, s (%(default)s)")
+    p_sync.add_argument("--min-delay", type=_non_negative_float, default=2.0, help="pausa mínima entre descargas, s (%(default)s)")
+    p_sync.add_argument("--max-delay", type=_non_negative_float, default=6.0, help="pausa máxima entre descargas, s (%(default)s)")
+    p_sync.add_argument("--batch-size", type=_positive_int, default=50, help="actividades por lote (%(default)s)")
+    p_sync.add_argument("--batch-pause-min", type=_non_negative_float, default=60.0, help="pausa mínima tras cada lote, s (%(default)s)")
+    p_sync.add_argument("--batch-pause-max", type=_non_negative_float, default=180.0, help="pausa máxima tras cada lote, s (%(default)s)")
+    p_sync.add_argument(
+        "--max-cooldowns",
+        type=_non_negative_int,
+        default=3,
+        help="si Garmin bloquea: enfriamientos seguidos (30-60 min) antes de parar; "
+        "0 = parar enseguida (%(default)s)",
+    )
     p_sync.add_argument(
         "--formats",
         nargs="+",
@@ -177,6 +184,7 @@ def options_from_args(args: argparse.Namespace, parser: argparse.ArgumentParser)
         batch_size=args.batch_size,
         batch_pause_min=args.batch_pause_min,
         batch_pause_max=args.batch_pause_max,
+        max_cooldowns=args.max_cooldowns,
         formats=formats,
         tokens_dir=args.tokens_dir,
         auth=resolve_auth(AuthMode(args.auth), args.api_key_file),

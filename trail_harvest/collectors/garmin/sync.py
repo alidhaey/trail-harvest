@@ -46,6 +46,8 @@ EXIT_INTERRUPTED = 130
 
 STATE_BACKFILL_OFFSET = "backfill_next_start"
 STATE_BACKFILL_COMPLETE = "backfill_complete"
+STATE_PACE_FACTOR = "pace_factor"
+STATE_PACE_STREAK = "pace_success_streak"
 
 SourceFactory = Callable[[], GarminSource]
 Clock = Callable[[], float]
@@ -58,8 +60,38 @@ def _make_caller(options: SyncOptions, sleep: SleepFn, rng: random.Random) -> Re
         batch_pause_range=(options.batch_pause_min, options.batch_pause_max),
         sleep=sleep,
         rng=rng,
+        max_factor=options.max_pace_factor,
+        speedup_after=options.speedup_after,
     )
-    return RetryingCaller(pacer=pacer)
+    return RetryingCaller(
+        pacer=pacer,
+        max_cooldowns=options.max_cooldowns,
+        cooldown_range=(options.cooldown_min, options.cooldown_max),
+    )
+
+
+def _load_pace(conn: sqlite3.Connection, pacer: Pacer) -> None:
+    """Retoma el ritmo de la ejecución anterior (si hubo bloqueos recientes)."""
+    try:
+        factor = float(db.get_state(conn, SOURCE, STATE_PACE_FACTOR) or 1.0)
+        streak = int(db.get_state(conn, SOURCE, STATE_PACE_STREAK) or 0)
+    except ValueError:
+        return
+    pacer.factor = min(max(1.0, factor), pacer.max_factor)
+    pacer.success_streak = max(0, streak)
+    if pacer.factor > 1:
+        log.info(
+            "Ritmo reducido por bloqueos recientes de Garmin: pausas ×%g "
+            "(se recupera tras %d descargas seguidas sin bloqueos)",
+            pacer.factor,
+            pacer.speedup_after,
+        )
+
+
+def _save_pace(conn: sqlite3.Connection, pacer: Pacer) -> None:
+    with conn:
+        db.set_state(conn, SOURCE, STATE_PACE_FACTOR, f"{pacer.factor:g}")
+        db.set_state(conn, SOURCE, STATE_PACE_STREAK, str(pacer.success_streak))
 
 
 def run_sync(
@@ -104,6 +136,8 @@ def _run_dry(
             raise db.SchemaTooNewError(
                 f"BD en versión {version}; este código conoce hasta la {db.SCHEMA_VERSION}"
             )
+        else:
+            _load_pace(conn, caller.pacer)  # solo lectura: no se guarda nada
 
     def is_known(ids: list[str]) -> set[str]:
         return db.known_ids(conn, SOURCE, ids) if conn is not None else set()
@@ -138,6 +172,7 @@ def _run_dry(
 
     result.pending = result.found + len(queued)
     result.remaining = result.pending
+    _fill_pace(result, caller)
     result.elapsed_s = clock() - started
     result.estimated_remaining_s = _estimate(result.pending, options, caller.pacer, None)
     _report_dry_run(result, queued, options)
@@ -185,6 +220,10 @@ def _run_real(
         try:
             db.migrate(conn)
             run_id = db.start_run(conn, SOURCE, "sync", options.args_for_log())
+            _load_pace(conn, caller.pacer)
+            # Cada cambio de ritmo se guarda al momento: aunque el proceso muera,
+            # la siguiente ejecución no arranca a toda velocidad contra un bloqueo.
+            caller.pacer.on_change = lambda p: _save_pace(conn, p)
             measured: float | None = None
             try:
                 source = source_factory()
@@ -202,6 +241,9 @@ def _run_real(
                 since=options.since,
                 until=options.until,
             )
+            caller.pacer.on_change = None
+            _save_pace(conn, caller.pacer)  # incluye la racha sin bloqueos
+            _fill_pace(result, caller)
             result.elapsed_s = clock() - started
             result.estimated_remaining_s = _estimate(
                 result.remaining, options, caller.pacer, measured
@@ -219,6 +261,12 @@ def _run_real(
         finally:
             conn.close()
     return result
+
+
+def _fill_pace(result: SyncResult, caller: RetryingCaller) -> None:
+    result.rate_limits = caller.pacer.rate_limits
+    result.cooldowns = caller.cooldowns_total
+    result.pace_factor = caller.pacer.factor
 
 
 def _classify(exc: BaseException, result: SyncResult) -> None:
@@ -379,6 +427,7 @@ def _download_phase(
         db.mark_done(conn, SOURCE, activity_id, local_path=outcome.rel_dir, files=outcome.files)
         result.downloaded += 1
         processed += 1
+        pacer.record_success()
         ok = [f.format for f in outcome.files if f.status == "done" and f.format != "summary"]
         missing = [f.format for f in outcome.files if f.status == "unavailable"]
         log.info(
@@ -425,6 +474,13 @@ def report_summary(result: SyncResult, options: SyncOptions) -> None:
         log.info("Fallidas           : %d", result.failed)
         log.info("Quedan en cola     : %d", result.remaining)
     log.info("Tiempo total       : %s", format_duration(result.elapsed_s))
+    if result.rate_limits or result.pace_factor > 1:
+        log.info(
+            "Bloqueos de Garmin : %d (enfriamientos: %d) · ritmo actual: pausas ×%g",
+            result.rate_limits,
+            result.cooldowns,
+            result.pace_factor,
+        )
     if result.remaining and result.estimated_remaining_s is not None:
         msg = f"Estimación restante: ~{format_duration(result.estimated_remaining_s)} de descarga"
         if options.limit:

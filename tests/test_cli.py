@@ -18,8 +18,9 @@ def _opts(*argv: str):  # type: ignore[no-untyped-def]
 def test_defaults(tmp_path: Path) -> None:
     o = _opts("--data-dir", str(tmp_path))
     assert o.formats == (Format.ORIGINAL,)
-    assert (o.min_delay, o.max_delay) == (8.0, 25.0)
-    assert (o.batch_size, o.batch_pause_min, o.batch_pause_max) == (20, 300.0, 900.0)
+    assert (o.min_delay, o.max_delay) == (2.0, 6.0)
+    assert (o.batch_size, o.batch_pause_min, o.batch_pause_max) == (50, 60.0, 180.0)
+    assert o.max_cooldowns == 3
     assert o.limit is None and not o.full and not o.dry_run
     assert str(o.tokens_dir) == "~/.garminconnect"
 

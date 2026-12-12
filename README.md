@@ -79,8 +79,8 @@ Limitaciones de la Personal API:
   el listado y el detalle. `gpx` y `tcx` se intentan por las rutas de
   exportación de Garmin Connect. Si la API las rechaza (403/404), se registran
   como `unavailable` y la actividad no falla.
-- Garmin no publica límites de uso: se aplican las mismas pausas y el mismo
-  backoff que con el login.
+- Garmin no publica límites de uso: se aplica el mismo ritmo adaptativo
+  que con el login.
 
 #### Opción B: login con email y contraseña
 
@@ -165,14 +165,18 @@ nohup $TH sync --data-dir $DATA --full > ~/trail-harvest-sync.out 2>&1 &
 tail -f $DATA/logs/garmin-$(date +%F).log      # seguir el progreso
 ```
 
-- Con las pausas por defecto (8–25 s entre actividades y 5–15 min cada 20)
-  salen **unas 70 actividades por hora**: 1.000 actividades son unas 14 h.
-  El resumen final da una estimación de lo que queda.
+- Con el ritmo por defecto (2–6 s entre actividades y 1–3 min cada 50)
+  salen **unas 350–400 actividades por hora**: 1.000 actividades tardan unas
+  3 h. Si Garmin empieza a bloquear, el script frena solo (ver *Ritmo
+  adaptativo*) y tardará más. El resumen final da una estimación de lo que queda.
 - `nohup` (o lanzarlo dentro de `tmux`/`screen`) evita que se corte al
   cerrar la terminal.
-- Si se corta (Ctrl+C, un apagado, `kill`, un 429 que no cede y termina con
-  código 75), **relanza el mismo comando**. El listado sigue desde la
-  posición guardada y la descarga continúa con lo pendiente.
+- Ante un bloqueo de Garmin no hace falta hacer nada: hace pausas de
+  enfriamiento y continúa más despacio. Solo para (código 75) si el bloqueo
+  sigue tras 3 enfriamientos seguidos.
+- Si se corta (Ctrl+C, un apagado, `kill`, código 75), **relanza el mismo
+  comando**. El listado sigue desde la posición guardada, la descarga
+  continúa con lo pendiente y el ritmo arranca donde se quedó.
 
 **b) Gradual**: listar primero y descargar poco a poco, a mano o con cron:
 
@@ -226,10 +230,12 @@ ya conocida, así que es rápido. Si hay un backfill a medias, te avisa para que
 lo continúes con `--full`.
 
 **Dejarlo automático con cron** (`crontab -e`). Cada 2 horas: lo nuevo y
-hasta 10 pendientes, con pausas humanas:
+hasta 10 pendientes. En cron conviene `--max-cooldowns 0`: ante un bloqueo
+para enseguida en vez de esperar media hora, y la siguiente ejecución
+arranca ya más despacio.
 
 ```cron
-0 */2 * * * cd /home/alidhaey/repositorios/trail-harvest && .venv/bin/python -m trail_harvest.collectors.garmin sync --data-dir /home/alidhaey/datos/trail-harvest --limit 10 >/dev/null 2>&1
+0 */2 * * * cd /home/alidhaey/repositorios/trail-harvest && .venv/bin/python -m trail_harvest.collectors.garmin sync --data-dir /home/alidhaey/datos/trail-harvest --limit 10 --max-cooldowns 0 >/dev/null 2>&1
 ```
 
 El log de cada día queda en `$DATA/logs/`. Si un cron empieza mientras el
@@ -258,9 +264,10 @@ código 3: crea otra clave y vuelve a ejecutar `$TH api-key`.
 | `--since YYYY-MM-DD` | | Desde esta fecha local, incluida. |
 | `--until YYYY-MM-DD` | | Hasta esta fecha local, incluida. |
 | `--full` | | Recorre todo el histórico, no solo hasta la última conocida. |
-| `--min-delay` / `--max-delay` | 8 / 25 s | Pausa aleatoria entre actividades. |
-| `--batch-size N` | 20 | Actividades por lote. |
-| `--batch-pause-min` / `--batch-pause-max` | 300 / 900 s | Pausa larga aleatoria tras cada lote. |
+| `--min-delay` / `--max-delay` | 2 / 6 s | Pausa aleatoria entre actividades (ritmo base). |
+| `--batch-size N` | 50 | Actividades por lote. |
+| `--batch-pause-min` / `--batch-pause-max` | 60 / 180 s | Pausa larga aleatoria tras cada lote (ritmo base). |
+| `--max-cooldowns N` | 3 | Si Garmin sigue bloqueando: enfriamientos seguidos (30–60 min) antes de parar con código 75. `0` = parar enseguida (recomendado en cron). |
 | `--formats` | `original` | `original`, `gpx`, `tcx`, `json`. Combinables: `--formats original gpx` o `--formats original,gpx`. |
 | `--auth` | `auto` | `auto`, `api-key` o `login` (ver *Autenticación*). |
 | `--api-key-file PATH` | `$GARMIN_PERSONAL_API_KEY` o `~/.config/garmin/connect-personal-api-key` | Fichero con la clave de la Personal API. |
@@ -269,14 +276,41 @@ código 3: crea otra clave y vuelve a ejecutar `$TH api-key`.
 
 ### Comportamiento con la API
 
-- **Jitter en cada petición**: 2–5 s antes de cada llamada (listado, descarga,
+- **Jitter en cada petición**: 1–3 s antes de cada llamada (listado, descarga,
   detalle), además de la pausa entre actividades y la de cada lote.
 - **429 (rate limit)**: backoff exponencial con jitter (60 s, 120 s, 240 s…,
-  hasta 15 min), como mucho 4 reintentos. Se respeta `Retry-After`. Si
-  Garmin pide esperar más de 15 min, se para enseguida.
+  hasta 15 min), como mucho 4 reintentos. Se respeta `Retry-After`.
 - **5xx o errores de red**: backoff desde 10 s (hasta 5 min), 4 reintentos.
 - Si el error persiste, **se guarda el progreso y se termina limpiamente** con
-  código 75. La actividad en curso sigue `pending` y no cuenta como intento.
+  código 75 (en el caso del 429, después de los enfriamientos). La actividad
+  en curso sigue `pending` y no cuenta como intento.
+
+#### Ritmo adaptativo
+
+El script arranca rápido y solo frena si Garmin bloquea:
+
+1. **Al primer 429** dobla todas las pausas (entre peticiones, entre
+   actividades y entre lotes) para el resto de la ejecución, hasta ×16.
+2. **Si el bloqueo sigue** tras los 4 reintentos, hace un **enfriamiento**:
+   una pausa de 30–60 min (o lo que pida `Retry-After`, si es menos de 1 h).
+   Después vuelve a doblar las pausas y continúa. Tras `--max-cooldowns`
+   enfriamientos seguidos sin conseguir ninguna respuesta buena, para con
+   código 75.
+3. **Recuerda el ritmo.** El factor se guarda en la BD (`sync_state`) en
+   cuanto cambia, así que la siguiente ejecución o el siguiente cron arranca
+   ya despacio.
+4. **Recupera velocidad.** Cada 50 descargas seguidas sin bloqueos, aunque
+   estén repartidas en varias ejecuciones, el factor se reduce a la mitad,
+   hasta volver a ×1.
+
+El factor aparece en el log y en el resumen final (`Bloqueos de Garmin: …
+ritmo actual: pausas ×N`). `--min-delay`, `--batch-size`, etc. son el ritmo
+base sobre el que se aplica el factor. Para volver al ritmo base a mano (sin
+ningún `sync` en marcha):
+
+```bash
+sqlite3 $DATA/trail-harvest.db "DELETE FROM sync_state WHERE source = 'garmin' AND key LIKE 'pace_%';"
+```
 - Los fallos propios de una actividad (zip corrupto, 4xx…) se registran
   (`status=error`, `error_msg`), **no paran la ejecución** y se reintentan en
   ejecuciones posteriores, como mucho 5 intentos.
