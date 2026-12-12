@@ -23,7 +23,9 @@ El uso diario está en el [README](../README.md).
                     cli.py  (argparse: api-key / login / sync)
                        │
                        ▼
-                    sync.py  (orquesta una ejecución: fases, lotes, parada, resumen)
+                    sync.py  (GarminCollector: listado y descarga propios de Garmin)
+                       │
+             common/runner.py  (lock, sync_runs, ritmo, parada, cola, resumen)
                    ╱       ╲
           listing.py       download.py        ← no saben qué cliente hay debajo
                    ╲       ╱
@@ -32,7 +34,8 @@ El uso diario está en el [README](../README.md).
  GarminConnectSource (client.py)    PersonalApiSource (personal_api.py)
    sobre garminconnect + auth.py      requests + clave de la Personal API
 
- common/  ── db.py (SQLite, migraciones)   pacing.py (pausas, backoff)
+ common/  ── runner.py (Collector + run)   db.py (SQLite, migraciones)
+             pacing.py (pausas, backoff)
              fsutil.py (escritura atómica, lock)   logging_setup.py (redacción)
 ```
 
@@ -42,6 +45,7 @@ Strava (`collectors/strava/`) tiene la misma forma:
                     cli.py  (auth / sync)
                        │
                     sync.py  ── listing.py (cursor `before` + duplicados de Garmin)
+                       │     (StravaCollector sobre common/runner.py)
                        │     ── download.py (detail, streams, laps, GPX generado)
              StravaSource (Protocol, client.py)
                        │
@@ -53,7 +57,7 @@ Strava (`collectors/strava/`) tiene la misma forma:
 | Módulo | Responsabilidad |
 |---|---|
 | `collectors/garmin/cli.py` | Argumentos, validación, elección del método de autenticación, códigos de salida. |
-| `collectors/garmin/sync.py` | Ciclo de vida de una ejecución: lock, migraciones, listado, descarga, clasificación de la parada, `sync_runs`, resumen. |
+| `collectors/garmin/sync.py` | `GarminCollector`: fase de listado (incremental y `--full` con offset), descarga de una actividad, textos del dry-run y estimación. `run_sync` delega en `common/runner.py`. |
 | `collectors/garmin/listing.py` | Paginación: parada incremental, modo `--full` con callback por página, filtro de fechas. |
 | `collectors/garmin/download.py` | Una actividad: formatos, extracción del FIT, reutilización de ficheros ya escritos, `summary.json`. |
 | `collectors/garmin/client.py` | Protocolo `GarminSource`, excepciones propias, traducción de errores de `garminconnect`, adaptador `GarminConnectSource`. |
@@ -65,8 +69,9 @@ Strava (`collectors/strava/`) tiene la misma forma:
 | `collectors/strava/client.py` | Protocolo `StravaSource`, excepciones, `RateBudget`, cliente HTTP `StravaApiSource`. |
 | `collectors/strava/listing.py` | Listado con cursor `before`, parada incremental/`--full`/`--since`, `find_garmin_duplicate`. |
 | `collectors/strava/download.py` | Una actividad exclusiva: `activity.json`, `streams.json`, `laps.json`, `activity.gpx` desde streams. |
-| `collectors/strava/sync.py` | Igual que el de Garmin, más el reparto exclusivas/duplicados y la recomprobación antes de descargar. |
+| `collectors/strava/sync.py` | `StravaCollector`: listado con reparto exclusivas/duplicados, recomprobación antes de descargar (`before_item`), origen tras la descarga (`after_done`), política `daily_limit` y estimación por presupuesto. |
 | `collectors/strava/models.py` | `RemoteActivity` (hora local sin la `Z` falsa), `Format`, `guess_origin`, `garmin_id_from_external`. |
+| `common/runner.py` | Base común de una ejecución (F-006): `Collector` (lo que aporta cada recolector), `run()` (lock, migraciones, `sync_runs`, ritmo persistido, dry-run, clasificación de la parada, resumen), `download_phase` genérica, códigos de salida, `parse_formats`. |
 | `common/db.py` | Esquema, migraciones (`PRAGMA user_version`), consultas, enlaces entre fuentes. Genérico por `source`. |
 | `common/pacing.py` | `Pacer` (pausas), `RetryingCaller` (reintentos), `TransientError`, políticas. |
 | `common/fsutil.py` | `atomic_write_bytes/json`, limpieza de temporales, `RunLock` (`flock`). |
@@ -102,7 +107,7 @@ entre sí: Strava solo conoce a Garmin a través de la BD (`source='garmin'`).
      `summary.json`;
    - `mark_done()` registra la actividad y sus ficheros en una transacción;
    - si la actividad falla por sí misma → `mark_error()` y sigue con la siguiente.
-7. **Parada.** `_classify()` traduce lo que la haya cortado
+7. **Parada.** `Collector.classify()` traduce lo que la haya cortado
    (`KeyboardInterrupt`, sesión no válida, reintentos agotados…) en
    `stopped_reason` y código de salida.
 8. **Cierre.** Cuenta lo que queda en cola, estima el tiempo, completa
@@ -342,7 +347,8 @@ Garmin:
 | Strava: `origin` como columna de `activities` | Saber de dónde viene cada actividad (Polar, app de Strava…) es justo lo que se busca en el histórico de Strava. `ALTER TABLE ADD COLUMN` es barato. |
 | Strava: cursor `before` en vez de `page` | Con páginas, una actividad nueva desplaza todo y obliga a releer. Con el cursor, el listado es estable y reanudable. |
 | Strava: esperar a la siguiente ventana en vez de backoff | Strava dice exactamente cuándo se reinicia el límite; esperar a ciegas desperdiciaría tiempo o chocaría otra vez. |
-| Strava: orquestación copiada de Garmin | Extraer la base común (F-006) es más seguro con dos casos reales delante. Se hará en su propia rama. |
+| Strava: orquestación copiada de Garmin | Extraer la base común (F-006) es más seguro con dos casos reales delante. Se hizo después, en su propia rama. |
+| Base común como clase `Collector` con ganchos (F-006) | Cada recolector redefine solo lo suyo (listado, descarga, textos); el ciclo de vida, la parada y el resumen están en un único sitio. El listado se queda en cada recolector porque su cursor es distinto (offset, `before`, timestamp) y los de ajedrez no tienen cola en dos fases. |
 | Strava: un único fichero de tokens con el Client Secret | El secreto hace falta en cada renovación. Un fichero 0600 es lo mismo que la clave de Garmin. |
 
 ## 8. Tests
@@ -377,6 +383,7 @@ Piezas de `tests/conftest.py`:
 | `test_client.py` | Traducción de excepciones de `garminconnect` y adaptador. |
 | `test_personal_api.py` | Clave, caché del token, renovación, 401/403/429/5xx, sync completo sobre la Personal API, subcomando `api-key`. |
 | `test_common.py` | Migraciones, BD de solo lectura, escritura atómica, lock, redacción. |
+| `test_runner.py` | `common/runner.py` con un recolector mínimo sin cola: `sync_runs` y estado, dry-run sin escrituras, clasificación de cada tipo de parada, lock propio, `parse_formats`. |
 | `test_cli.py` | Valores por defecto, validación y que no exista ningún argumento de credenciales. |
 | `test_strava_sync.py` | Strava de principio a fin con `FakeStrava`: primera sincronización y layout, duplicados por `external_id` y por hora, parada incremental, dry-run sin escrituras, `--full` reanudable por cursor, `--since/--until`, actividad manual sin streams, límite diario, 429, reanudación con ficheros ya escritos, `--formats`, locks separados, enlace al recomprobar. |
 | `test_strava_client.py` | Tokens (reutilizar, renovar y guardar el refresh token rotado, 400 → `auth`), URL de autorización, `state`, permisos, servidor local de callback, cliente HTTP (cursor, 401, 404, ids no numéricos), `RateBudget` (espera de ventana, límite diario, cambio de día, 429), modelos, GPX, migración v1→v2, redacción y CLI. |
@@ -432,10 +439,18 @@ Strava es el ejemplo a seguir:
    - `fsutil`, `logging_setup`.
 4. Un protocolo de fuente propio, igual que `GarminSource`, para testear con
    un cliente falso.
-5. `sync.py` de Strava es una copia adaptada del de Garmin. Lo que comparten
-   (lock, `sync_runs`, `_classify`, ritmo persistido, resumen) se extraerá a
-   `common/` en F-006. Hasta entonces, un arreglo en uno suele hacer falta
-   también en el otro.
+5. En `sync.py`, una subclase de `runner.Collector` y un `run_sync()` que
+   llame a `runner.run()`. Lo común (lock, migraciones, `sync_runs`, ritmo
+   persistido, dry-run, parada, códigos de salida, resumen) ya está hecho.
+   - Obligatorio: `source`, `service`, `auth_error`, `source_error`,
+     `new_result`, `auth_message`, `dry_listing`, `listing_phase`,
+     `download`, `report_dry_run` y `per_item_estimate`.
+   - Opcional: `lock_filename`, `extra_policies` (p. ej. `daily_limit`),
+     `before_item`/`after_done` (Strava), `summary_counts`, `estimate_hint`.
+   - **Sin cola en dos fases** (el listado ya trae el dato entero, como en
+     ajedrez): todo en `listing_phase`, y `download_phase` y `remaining`
+     redefinidos. `tests/test_runner.py` tiene un ejemplo mínimo.
+   - Su `SyncResult` hereda de `runner.RunResult`.
 6. Si añade tablas o columnas, sigue el procedimiento de cambio de esquema.
 
 ## 10. Entorno de desarrollo

@@ -816,7 +816,7 @@ trail_harvest/
 │   ├── client.py     # protocolo GarminSource, adaptador garminconnect, errores
 │   ├── listing.py    # paginación, parada incremental, filtro de fechas
 │   ├── download.py   # descarga de una actividad, layout, escritura atómica
-│   ├── sync.py       # orquestación, lotes, Ctrl+C, resumen
+│   ├── sync.py       # GarminCollector: listado y descarga (sobre common/runner.py)
 │   └── models.py     # dataclasses y enums
 ├── collectors/strava/
 │   ├── cli.py        # argparse: auth / sync
@@ -824,9 +824,10 @@ trail_harvest/
 │   ├── client.py     # protocolo StravaSource, cliente HTTP, presupuesto, errores
 │   ├── listing.py    # listado con cursor `before`, detección de duplicados
 │   ├── download.py   # descarga, layout, GPX desde streams
-│   ├── sync.py       # orquestación (copia adaptada de la de Garmin; F-006)
+│   ├── sync.py       # StravaCollector: duplicados, recomprobación, presupuesto
 │   └── models.py     # dataclasses, enums, origen probable
 └── common/
+    ├── runner.py     # base común de un sync: lock, sync_runs, ritmo, parada, resumen
     ├── db.py         # esquema, migraciones, consultas (genérico por source)
     ├── pacing.py     # pausas con jitter, backoff y reintentos
     ├── fsutil.py     # escritura atómica, lock de ejecución
@@ -840,5 +841,5 @@ va en `personal_api.py` con `requests`. Las dos fuentes cumplen el mismo
 protocolo `GarminSource`, así que el listado, la cola, las pausas y el layout
 son idénticos.
 
-Strava solo usa `requests`. Comparte con Garmin `common/` (BD, pausas y
+Strava solo usa `requests`. Comparte con Garmin `common/` (orquestación, BD, pausas y
 reintentos, escritura atómica, logging) y la misma BD.
