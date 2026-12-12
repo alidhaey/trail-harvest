@@ -587,6 +587,13 @@ arrancar. Las unidades están en [deploy/systemd/](deploy/systemd/):
   tienes en otro sitio, edita `WorkingDirectory`, `DATA_DIR` y las dos
   `ExecStart` del `.service`.
 
+> **`--user` no es un usuario de la sincronización.** Significa «las unidades
+> de mi usuario» (quien ejecuta el comando): la sincronización corre con tu
+> propio usuario y usa tus tokens y tu carpeta de datos. systemd tiene dos
+> ámbitos: el del sistema (`/etc/systemd/system/`, sin `--user`) y el de cada
+> usuario (`~/.config/systemd/user/`, con `--user`). Sin `--user`,
+> `systemctl` y `journalctl` buscan en el del sistema y no encuentran nada.
+
 **Instalación** (una vez):
 
 ```bash
@@ -601,22 +608,54 @@ loginctl enable-linger "$USER"
 Son enlaces simbólicos al repo: un `git pull` actualiza las unidades; después
 basta con `systemctl --user daemon-reload`.
 
+**Comprobar que está instalado:**
+
+```bash
+systemctl --user list-unit-files 'trail-harvest*'  # timer «enabled», servicio «linked»
+systemctl --user list-timers --all                 # todos tus timers: próxima y última ejecución
+systemctl --user status trail-harvest.service      # última ejecución y código de cada paso
+ls -l ~/.config/systemd/user/                      # enlaces al repo
+loginctl show-user "$USER" -p Linger               # Linger=yes
+```
+
+El servicio es `oneshot`: solo aparece `active` mientras sincroniza; el resto
+del tiempo está `inactive (dead)`, y es normal. Lo que lo mantiene programado
+es el timer. Tras ejecutarse, `list-timers` lo muestra en `LAST`/`PASSED` sin
+`NEXT`: no vuelve a tocar hasta el siguiente arranque.
+
+**Ver todos los servicios de tu usuario** (los de trail-harvest y los que
+arranca el escritorio):
+
+```bash
+systemctl --user list-units --type=service   # cargados (activos, fallidos…)
+systemctl --user list-unit-files             # instalados y si están habilitados
+systemctl --user --failed                    # solo los que han fallado
+```
+
 **Uso:**
 
 ```bash
-systemctl --user list-timers trail-harvest.timer  # cuándo toca
-systemctl --user start trail-harvest.service      # ejecutar ahora (espera a que acabe)
-journalctl --user -u trail-harvest -b             # salida de este arranque
-journalctl --user -u trail-harvest -f             # seguirla en directo
+systemctl --user start trail-harvest.service  # ejecutar ahora (espera a que acabe)
+journalctl --user -u trail-harvest -b         # salida de este arranque
+journalctl --user -u trail-harvest -b -1      # la del arranque anterior
+journalctl --user -u trail-harvest -f         # seguirla en directo
 ```
+
+En `journalctl`, `-u` filtra por unidad y `-b` por arranque (sin `-b`, todos).
+Desde otro usuario o como root, el equivalente es
+`sudo journalctl _SYSTEMD_USER_UNIT=trail-harvest.service -b`.
 
 **Desinstalar:**
 
 ```bash
-systemctl --user disable --now trail-harvest.timer
-systemctl --user disable trail-harvest.service
+systemctl --user disable --now trail-harvest.timer  # quita el enlace y lo para
+systemctl --user disable trail-harvest.service      # quita el enlace del servicio
+systemctl --user daemon-reload
 loginctl disable-linger "$USER"   # solo si nada más lo necesita
 ```
+
+`disable` borra los enlaces de `~/.config/systemd/user/`; los ficheros de
+`deploy/systemd/` y los datos no se tocan.
 
 ---
 
