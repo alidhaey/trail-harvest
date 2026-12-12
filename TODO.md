@@ -66,8 +66,11 @@ obtención de datos).
       estándar): `data_dir`, y una sección por fuente con sus cuentas
       (`[chess.lichess] accounts = [...]`, etc.). Los secretos van aparte,
       con permisos 600, nunca en el TOML.
-- [ ] `python -m trail_harvest sync --all`: una única línea de cron que lanza
-      cada recolector configurado con su propio ritmo.
+- [ ] `python -m trail_harvest sync --all`: lanza cada recolector configurado
+      con su propio ritmo (Garmin antes que Strava). El servicio de systemd
+      (F-023, `deploy/systemd/trail-harvest.service`) pasa a tener un único
+      `ExecStart` con `sync --all` en lugar de uno por recolector, sin perder
+      que el fallo de uno no impida los demás.
 
 #### F-008 · Renombrar el proyecto
 - Estado: idea · Creada: 2026-12-12 · Origen: F-005
@@ -78,7 +81,7 @@ nombre más general. Afecta al paquete, al repo y a la BD (`trail-harvest.db`).
 #### F-009 · Modelo de datos de partidas de ajedrez
 - Estado: refinada · Creada: 2026-12-12 · Origen: F-005
 
-- [ ] Migración del esquema a la **v2** con la tabla `chess_games`:
+- [ ] Migración del esquema a la **v3** (la v2 ya la usa Strava) con la tabla `chess_games`:
       `source (lichess|chesscom|fics), game_id, account, played_at_utc,
       white, black, my_color, result, my_result (win|draw|loss),
       speed/time_control, rated, variant, eco, opening, my_rating,
