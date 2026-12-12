@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ...common.db import ActivityRecord
+from ...common.runner import RunResult
 
 SOURCE = "garmin"
 
@@ -154,18 +155,7 @@ class SyncOptions:
 
 
 @dataclass
-class SyncResult:
-    mode: str
-    found: int = 0  # actividades nuevas descubiertas en el listado
-    pending: int = 0  # cola de descarga al empezar la fase de descarga
-    downloaded: int = 0
-    failed: int = 0
-    remaining: int = 0  # cola que queda al terminar
-    stopped_reason: str | None = None
-    exit_code: int = 0
-    elapsed_s: float = 0.0
-    estimated_remaining_s: float | None = None
-    rate_limits: int = 0  # bloqueos (429) recibidos en esta ejecución
-    cooldowns: int = 0  # enfriamientos hechos en esta ejecución
-    pace_factor: float = 1.0  # factor de ritmo al terminar
+class SyncResult(RunResult):
+    """Resultado de una ejecución de Garmin (los campos están en ``RunResult``)."""
+
     would_sync: list[RemoteActivity] = field(default_factory=list)  # solo dry-run

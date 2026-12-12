@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ...common.db import ActivityRecord
+from ...common.runner import RunResult
 
 SOURCE = "strava"
 
@@ -197,20 +198,9 @@ class SyncOptions:
 
 
 @dataclass
-class SyncResult:
-    mode: str
-    found: int = 0  # actividades nuevas descubiertas en el listado
-    linked: int = 0  # de ellas, duplicados de Garmin (enlazados, no se descargan)
-    pending: int = 0  # cola de descarga al empezar la fase de descarga
-    downloaded: int = 0
-    failed: int = 0
-    remaining: int = 0
-    stopped_reason: str | None = None
-    exit_code: int = 0
-    elapsed_s: float = 0.0
-    estimated_remaining_s: float | None = None
-    rate_limits: int = 0
-    cooldowns: int = 0
-    pace_factor: float = 1.0
+class SyncResult(RunResult):
+    """Resultado de una ejecución de Strava: el común más los enlaces con Garmin."""
+
+    linked: int = 0  # de las nuevas, duplicados de Garmin (enlazados, no se descargan)
     would_sync: list[RemoteActivity] = field(default_factory=list)  # solo dry-run
     would_link: list[tuple[RemoteActivity, str, str]] = field(default_factory=list)
