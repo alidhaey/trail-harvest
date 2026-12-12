@@ -99,7 +99,7 @@ Limitaciones de la Personal API:
   `0600` dentro de un directorio `0700`. Se puede cambiar con `--tokens-dir`.
 - Es el **único** comando que hace login con credenciales. `sync` solo usa los
   tokens guardados, que se refrescan solos y se vuelven a guardar en disco. Así,
-  un cron nunca hace logins repetidos que puedan hacer que Garmin bloquee la cuenta.
+  una ejecución automática nunca hace logins repetidos que puedan hacer que Garmin bloquee la cuenta.
 - Si ya hay una sesión válida, no hace nada. Para rehacerla: `login --force`.
 - Los tokens antiguos de `garth` (`oauth1_token.json`/`oauth2_token.json`) ya
   no sirven con garminconnect ≥ 0.3: hay que hacer login de nuevo.
@@ -182,13 +182,13 @@ tail -f $DATA/logs/garmin-$(date +%F).log      # seguir el progreso
   comando**. El listado sigue desde la posición guardada, la descarga
   continúa con lo pendiente y el ritmo arranca donde se quedó.
 
-**b) Gradual**: listar primero y descargar poco a poco, a mano o con cron:
+**b) Gradual**: listar primero y descargar poco a poco, a mano o con el timer de systemd:
 
 ```bash
 # Listar todo el histórico y dejarlo en cola, sin descargar (unos minutos)
 $TH sync --data-dir $DATA --full --limit 0
 
-# Descargar por tandas; repetir (o dejarlo en el cron del escenario 3)
+# Descargar por tandas; repetir (o dejarlo al timer de systemd)
 $TH sync --data-dir $DATA --limit 10
 ```
 
@@ -233,17 +233,12 @@ En modo incremental (sin `--full`), el listado se para en la primera actividad
 ya conocida, así que es rápido. Si hay un backfill a medias, te avisa para que
 lo continúes con `--full`.
 
-**Dejarlo automático con cron** (`crontab -e`). Cada 2 horas: lo nuevo y
-hasta 10 pendientes. En cron conviene `--max-cooldowns 0`: ante un bloqueo
-para enseguida en vez de esperar media hora, y la siguiente ejecución
-arranca ya más despacio.
+**Dejarlo automático**: lo lanza un timer de systemd 5 minutos después de
+encender el PC, primero Garmin y luego Strava. Ver
+[Ejecución automática (systemd)](#ejecución-automática-systemd).
 
-```cron
-17 */2 * * * cd /home/alidhaey/repositorios/trail-harvest && .venv/bin/python -m trail_harvest.collectors.garmin sync --data-dir /home/alidhaey/datos/trail-harvest --limit 10 --max-cooldowns 0 >/dev/null 2>&1
-```
-
-El log de cada día queda en `$DATA/logs/`. Si un cron empieza mientras el
-anterior sigue en marcha, sale enseguida con código 4 sin tocar nada.
+El log de cada día queda en `$DATA/logs/`. Si una ejecución empieza mientras
+otra sigue en marcha, sale enseguida con código 4 sin tocar nada.
 
 **Errores que ya no se reintentan.** Una actividad que falla 5 veces deja de
 reintentarse. Cuando hayas corregido la causa, puedes devolverla a la cola
@@ -271,7 +266,7 @@ código 3: crea otra clave y vuelve a ejecutar `$TH api-key`.
 | `--min-delay` / `--max-delay` | 2 / 6 s | Pausa aleatoria entre actividades (ritmo base). |
 | `--batch-size N` | 50 | Actividades por lote. |
 | `--batch-pause-min` / `--batch-pause-max` | 60 / 180 s | Pausa larga aleatoria tras cada lote (ritmo base). |
-| `--max-cooldowns N` | 3 | Si Garmin sigue bloqueando: enfriamientos seguidos (30–60 min) antes de parar con código 75. `0` = parar enseguida (recomendado en cron). |
+| `--max-cooldowns N` | 3 | Si Garmin sigue bloqueando: enfriamientos seguidos (30–60 min) antes de parar con código 75. `0` = parar enseguida (lo que usa el timer de systemd). |
 | `--formats` | `original` | `original`, `gpx`, `tcx`, `json`. Combinables: `--formats original gpx` o `--formats original,gpx`. |
 | `--auth` | `auto` | `auto`, `api-key` o `login` (ver *Autenticación*). |
 | `--api-key-file PATH` | `$GARMIN_PERSONAL_API_KEY` o `~/.config/garmin/connect-personal-api-key` | Fichero con la clave de la Personal API. |
@@ -301,7 +296,7 @@ El script arranca rápido y solo frena si Garmin bloquea:
    enfriamientos seguidos sin conseguir ninguna respuesta buena, para con
    código 75.
 3. **Recuerda el ritmo.** El factor se guarda en la BD (`sync_state`) en
-   cuanto cambia, así que la siguiente ejecución o el siguiente cron arranca
+   cuanto cambia, así que la siguiente ejecución arranca
    ya despacio.
 4. **Recupera velocidad.** Cada 50 descargas seguidas sin bloqueos, aunque
    estén repartidas en varias ejecuciones, el factor se reduce a la mitad,
@@ -456,8 +451,8 @@ tail -f $DATA/logs/strava-$(date +%F).log      # seguir el progreso
 - Cuando se agota el presupuesto **diario**, para con código 75
   (`stopped_reason = daily_limit`) y el progreso guardado. Relanza el mismo
   comando al día siguiente, a partir de la 01:00 en hora peninsular (el
-  contador se reinicia a medianoche UTC), o deja que lo haga el cron del
-  escenario 3.
+  contador se reinicia a medianoche UTC), o deja que lo haga el
+  [timer de systemd](#ejecución-automática-systemd) en el siguiente arranque.
 - `--full` solo hace falta si el listado inicial se cortó a medias: retoma
   desde el cursor guardado (`Continuando el histórico desde antes de …`).
 
@@ -495,18 +490,14 @@ sqlite3 $DATA/trail-harvest.db "SELECT started_at, found, downloaded, failed,
 la primera actividad conocida) y descarga las exclusivas hasta agotar la
 cola o el presupuesto diario.
 
-**Cron** (`crontab -e`). Una vez al día basta, porque las actividades nuevas
-vienen de Garmin y solo se enlazan. Conviene que vaya **después** de un cron
-de Garmin, para que lo encuentre ya en la BD (el de Garmin va cada 2 h a los
-:17), y después de la medianoche UTC, cuando se reinicia el presupuesto:
-
-```cron
-47 2 * * * cd /home/alidhaey/repositorios/trail-harvest && .venv/bin/python -m trail_harvest.collectors.strava sync --data-dir /home/alidhaey/datos/trail-harvest --max-cooldowns 0 >/dev/null 2>&1
-```
+**Automático**: el mismo [timer de systemd](#ejecución-automática-systemd)
+que Garmin lo lanza justo después de Garmin, para que encuentre en la BD lo
+que Garmin acaba de traer y lo enlace en vez de descargarlo. Si el presupuesto
+diario está agotado, para con código 75 y sigue en el siguiente arranque.
 
 Garmin y Strava usan locks distintos (`.lock` y `.lock-strava`), así que
 pueden coincidir sin problema. Antes de descargar una actividad de la cola,
-Strava vuelve a buscarla en Garmin: si el cron de Garmin la trajo
+Strava vuelve a buscarla en Garmin: si Garmin la trajo
 mientras tanto, se enlaza en vez de descargarse.
 
 **Errores que ya no se reintentan** (5 intentos):
@@ -528,7 +519,7 @@ sqlite3 $DATA/trail-harvest.db "UPDATE activities SET status = 'pending', attemp
 | `--min-delay` / `--max-delay` | 1 / 3 s | Pausa aleatoria entre actividades. |
 | `--batch-size N` | 50 | Actividades por lote. |
 | `--batch-pause-min` / `--batch-pause-max` | 30 / 90 s | Pausa tras cada lote. |
-| `--max-cooldowns N` | 1 | Si Strava devuelve 429 tras los reintentos: enfriamientos (15–30 min) antes de parar. `0` = parar enseguida (recomendado en cron). |
+| `--max-cooldowns N` | 1 | Si Strava devuelve 429 tras los reintentos: enfriamientos (15–30 min) antes de parar. `0` = parar enseguida (lo que usa el timer de systemd). |
 | `--formats` | todos | `detail`, `streams`, `laps`, `gpx` (combinables). `gpx` necesita los streams, aunque no se guarden. |
 | `--tokens-dir PATH` | `~/.config/strava` | Dónde está `trail-harvest.json`. |
 | `-v`, `--verbose` | | Log detallado en consola. |
@@ -568,6 +559,64 @@ sqlite3 $DATA/trail-harvest.db "UPDATE activities SET status = 'pending', attemp
 Los códigos de salida son los de Garmin (ver arriba). El 3 significa
 «ejecuta `auth`» y el 75 incluye el presupuesto diario agotado. El log va a
 `<data-dir>/logs/strava-YYYY-MM-DD.log`.
+
+---
+
+## Ejecución automática (systemd)
+
+El PC no está encendido a horas fijas, así que en vez de cron se usa un
+**timer de systemd de usuario**: una sincronización 5 minutos después de
+arrancar. Las unidades están en [deploy/systemd/](deploy/systemd/):
+
+| Unidad | Qué hace |
+|---|---|
+| `trail-harvest.timer` | `OnStartupSec=5min`: lanza el servicio una vez por arranque. |
+| `trail-harvest.service` | `oneshot`: `garmin sync` y después `strava sync`, los dos con `--max-cooldowns 0` y sin `--limit`. |
+
+- **Garmin va primero** para que Strava encuentre en la BD lo que acaba de
+  bajar y lo enlace en vez de descargarlo.
+- Cada paso lleva el prefijo `-`: si Garmin falla (sin red, bloqueo, sesión
+  caducada), Strava se ejecuta igual. Por eso el servicio siempre termina en
+  verde; los fallos se ven en el journal y en `sync_runs`.
+- Sin terminal (`StandardInput=null`): si falta la sesión de Garmin o la
+  autorización de Strava, sale con código 3 en vez de quedarse esperando.
+  Se arregla a mano con `$TH api-key` / `$TS auth`.
+- Corre con `Nice=10` e E/S en clase `idle` para que no se note.
+- Las rutas usan `%h` (tu `$HOME`): repositorio en
+  `~/repositorios/trail-harvest` y datos en `~/datos/trail-harvest`. Si los
+  tienes en otro sitio, edita `WorkingDirectory`, `DATA_DIR` y las dos
+  `ExecStart` del `.service`.
+
+**Instalación** (una vez):
+
+```bash
+cd ~/repositorios/trail-harvest
+systemctl --user link   "$PWD/deploy/systemd/trail-harvest.service"
+systemctl --user enable "$PWD/deploy/systemd/trail-harvest.timer"
+# Que el gestor de usuario arranque con el PC (sin esto, los 5 minutos
+# cuentan desde que inicias sesión, no desde el encendido)
+loginctl enable-linger "$USER"
+```
+
+Son enlaces simbólicos al repo: un `git pull` actualiza las unidades; después
+basta con `systemctl --user daemon-reload`.
+
+**Uso:**
+
+```bash
+systemctl --user list-timers trail-harvest.timer  # cuándo toca
+systemctl --user start trail-harvest.service      # ejecutar ahora (espera a que acabe)
+journalctl --user -u trail-harvest -b             # salida de este arranque
+journalctl --user -u trail-harvest -f             # seguirla en directo
+```
+
+**Desinstalar:**
+
+```bash
+systemctl --user disable --now trail-harvest.timer
+systemctl --user disable trail-harvest.service
+loginctl disable-linger "$USER"   # solo si nada más lo necesita
+```
 
 ---
 
@@ -743,6 +792,7 @@ trail_harvest/
     ├── pacing.py     # pausas con jitter, backoff y reintentos
     ├── fsutil.py     # escritura atómica, lock de ejecución
     └── logging_setup.py
+deploy/systemd/       # timer + servicio: sincronización tras el arranque
 ```
 
 Solo `client.py` y `auth.py` importan `garminconnect`. Si la librería cambia

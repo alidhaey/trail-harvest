@@ -9,7 +9,7 @@ El uso diario está en el [README](../README.md).
 - **Mis propios datos, sin saturar la API.** El recolector se comporta como
   una persona: pausas aleatorias antes de cada petición, lotes con pausas
   largas y backoff ante errores. Está pensado para ejecutarse muchas veces
-  (cron) hasta completar el histórico.
+  (timer de systemd en cada arranque) hasta completar el histórico.
 - **Idempotente y reanudable.** Se puede cortar en cualquier momento (Ctrl+C,
   SIGTERM, apagado, rate limit) y la siguiente ejecución sigue sin duplicar nada.
 - **Formato de salida estable.** Otra app lee la carpeta de datos y la BD. El
@@ -136,7 +136,7 @@ caducada, error de disco) **no cambia su estado ni cuenta como intento**.
   entran `done` (sin `local_path`) con una fila en `activity_links`, todo en
   la misma transacción que el resto de la página.
 - **Recomprobación al descargar.** Antes de pedir una actividad de la cola se
-  vuelve a buscar en Garmin, por si el cron de Garmin la trajo después del
+  vuelve a buscar en Garmin, por si Garmin la trajo después del
   listado. Si aparece, se enlaza (`db.mark_linked`) sin gastar peticiones.
 - **Origen.** `guess_origin` (por `external_id` y `device_name`) se guarda
   al listar y se recalcula con el detalle (que trae `device_name`) al descargar.
@@ -248,7 +248,7 @@ Garmin:
   reduce a la mitad. Un 429 reinicia la racha.
 - **Persistencia.** `sync_state` guarda `pace_factor` (en cuanto cambia, vía
   `Pacer.on_change`) y `pace_success_streak` (al final de la ejecución). Así,
-  con cron y `--limit 10`, la racha se acumula entre ejecuciones y el factor
+  entre ejecuciones con `--limit`, la racha se acumula entre ejecuciones y el factor
   también se recupera. El dry-run lee el factor (para estimar), pero no lo
   escribe.
 - **Por qué así.** Garmin no publica límites. Un ritmo fijo y conservador
@@ -312,7 +312,7 @@ Garmin:
   refrescos a mitad de ejecución también se persisten solos.
 - **Riesgo conocido:** si `Garmin()` tiene email y contraseña y la API rechaza
   los tokens guardados, la librería hace un login SSO completo sin avisar.
-  Desde cron eso puede repetir logins y provocar bloqueos (427/429). Por eso:
+  Desde una ejecución automática eso puede repetir logins y provocar bloqueos (427/429). Por eso:
   - `open_session()` crea `Garmin()` **sin credenciales**: solo tokens;
   - el login con credenciales solo ocurre en el subcomando `login` o si hay
     una terminal y el usuario lo acepta.
@@ -448,6 +448,9 @@ python3 -m venv --without-pip .venv && pip --python .venv/bin/python install -e 
 
 En VS Code, selecciona `.venv/bin/python` como intérprete. Si no, el
 editor marca `garminconnect` como no instalado.
+| Timer de systemd de usuario en vez de cron | El PC no está encendido a horas fijas: con cron se perdían ejecuciones. `OnStartupSec=5min` da una por arranque, con la red ya levantada (F-023). |
+| Garmin y Strava en un solo servicio, en ese orden | Strava enlaza lo que Garmin acaba de traer en vez de descargarlo. El prefijo `-` evita que un fallo de Garmin impida Strava. |
+| *Linger* activado | Sin él, el gestor de usuario (y los 5 minutos) empiezan al iniciar sesión, no al encender. |
 
 ## 11. Pendiente e ideas
 
