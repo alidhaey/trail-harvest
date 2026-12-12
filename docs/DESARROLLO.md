@@ -315,10 +315,8 @@ editor marca `garminconnect` como no instalado.
 
 ## 11. Pendiente e ideas
 
-- **Verificar con la API real** si la Personal API permite GPX/TCX, y
-  ajustar la documentación según el resultado.
-- La Personal API no publica límites de uso. Cuando haya datos reales
-  (bloqueos y factor en los logs), ajustar el ritmo base o `speedup_after`.
-- Fichero de configuración opcional (p. ej. `~/.config/trail-harvest/config.toml`)
-  para no repetir las opciones en el cron.
-- El lock usa `fcntl`: solo Linux/macOS.
+Las funcionalidades, ideas y bugs (abiertos y cerrados, con fecha, rama y
+commit) se registran en [TODO.md](../TODO.md). Las reglas de uso están al
+principio del fichero. Al trabajar en una entrada, usa una rama
+`feature/F-NNN-…` o `fix/B-NNN-…` y, al cerrarla, anota allí la fecha, la
+rama y el commit.
