@@ -26,15 +26,17 @@ class Format(StrEnum):
 DEFAULT_FORMATS: tuple[Format, ...] = (Format.DETAIL, Format.STREAMS, Format.LAPS, Format.GPX)
 
 # Strava guarda el id de Garmin en external_id: "garmin_push_12345678901",
-# "garmin_ping_123456789" (subidas automáticas desde Garmin Connect).
-_GARMIN_EXTERNAL_ID = re.compile(r"^garmin_(?:push|ping)_(\d+)", re.IGNORECASE)
+# "garmin_ping_123456789". En las multideporte van varios ids separados por
+# guiones (los tramos y la actividad padre): "garmin_push_1-2-3-4".
+_GARMIN_EXTERNAL_ID = re.compile(r"^garmin_(?:push|ping)_(\d+(?:-\d+)*)", re.IGNORECASE)
 
 
-def garmin_id_from_external(external_id: str | None) -> str | None:
+def garmin_ids_from_external(external_id: str | None) -> list[str]:
+    """Ids de Garmin que aparecen en ``external_id`` (puede haber varios)."""
     if not external_id:
-        return None
+        return []
     m = _GARMIN_EXTERNAL_ID.match(external_id.strip())
-    return m.group(1) if m else None
+    return m.group(1).split("-") if m else []
 
 
 def guess_origin(data: dict[str, Any]) -> str | None:

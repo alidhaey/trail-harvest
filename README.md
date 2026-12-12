@@ -549,10 +549,18 @@ sqlite3 $DATA/trail-harvest.db "UPDATE activities SET status = 'pending', attemp
   **403**: falta el permiso `activity:read_all`; repite `auth`.
 - **404 en streams o vueltas** (actividades manuales): se registran como
   `unavailable`, no como error.
-- **Duplicados de Garmin**: primero por `external_id` (`garmin_push_<id>`,
-  lo que pone Garmin al subir a Strava). Si no, por hora de inicio (±60 s) y
-  duración (±5 %, o ±60 s en las cortas) contra las actividades de Garmin de
-  la BD.
+- **Duplicados de Garmin** (contra las actividades de Garmin de la BD):
+  1. por `external_id` (`garmin_push_<id>`, lo que pone Garmin al subir a
+     Strava; en las multideporte lleva varios ids y vale cualquiera, p. ej. la
+     actividad padre);
+  2. si no, por hora de inicio: **mismo segundo** (±2 s), aunque la duración
+     no coincida (actividades recortadas en una de las dos plataformas); o
+     **±15 min** si Strava dice que viene de Garmin (`external_id garmin_*` o
+     dispositivo Garmin), porque en natación en piscina el inicio difiere unos
+     minutos; o ±60 s con la misma duración (±5 %, o ±60 s en las cortas).
+
+  En tus datos (2026-12-12): 1200 actividades, 864 enlazadas (544 por
+  `external_id`, 320 por hora) y 336 exclusivas, todas de 2017–2019 (Polar).
 - **Origen** (`activities.origin`): `garmin`, `polar`, `runtastic`, `strava`
   (app de Strava) o `manual`, según `external_id` y `device_name`. `NULL` si
   no se puede saber. Se recalcula con el detalle al descargar.

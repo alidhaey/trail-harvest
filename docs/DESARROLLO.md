@@ -145,12 +145,26 @@ caducada, error de disco) **no cambia su estado ni cuenta como intento**.
   transacciones cortas.
 
 **Criterio de duplicado** (`listing.find_garmin_duplicate`):
-1. `external_id` = `garmin_push_<id>` o `garmin_ping_<id>` y esa actividad
-   existe en la BD → `method='external_id'`.
-2. Si no, actividades de Garmin con inicio a ±60 s cuya duración
-   (`duration_s`) coincida con `elapsed_time` o `moving_time` de Strava (±5 %,
-   mínimo ±60 s) → la de inicio más cercano, `method='start_time'`. Si falta
-   alguna duración, basta con la hora.
+1. `external_id` = `garmin_push_<id>[-<id>…]` (o `garmin_ping_…`) y alguno
+   de esos ids existe en la BD → `method='external_id'`. En las multideporte
+   Strava separa los tramos y cada uno lleva todos los ids (tramos y padre);
+   Garmin solo tiene la padre, que suele empezar a otra hora.
+2. Si no, actividades de Garmin con inicio cercano → la de inicio más
+   cercano, `method='start_time'`, si se cumple alguna de estas condiciones:
+   - **mismo segundo** (±2 s): es la misma grabación aunque la duración
+     difiera (rodillos o caminatas recortados en una de las plataformas:
+     diferencias de hasta un 40 % en los datos reales);
+   - **origen Garmin** (`guess_origin` = `garmin`): la ventana pasa a ±15 min y
+     no se mira la duración. En natación en piscina el inicio difiere 2–5 min
+     entre Garmin y Strava;
+   - si no, inicio a ±60 s y duración (`duration_s`) igual a `elapsed_time` o
+     `moving_time` de Strava (±5 %, mínimo ±60 s). Si falta alguna duración,
+     basta con la hora.
+
+Ojo: en `garmin_ping_<n>`, `n` **no** es el id de la actividad en Garmin
+(es otro identificador interno), así que esas actividades se emparejan por
+hora. Las reglas salen de revisar los no emparejados del primer dry-run real
+(2026-12-12): 1200 en Strava → 864 enlazadas y 336 exclusivas.
 
 ## 4. Garantías y cómo se consiguen
 
