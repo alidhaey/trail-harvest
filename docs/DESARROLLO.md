@@ -72,7 +72,8 @@ Strava (`collectors/strava/`) tiene la misma forma:
 | `collectors/strava/sync.py` | `StravaCollector`: listado con reparto exclusivas/duplicados, recomprobación antes de descargar (`before_item`), origen tras la descarga (`after_done`), política `daily_limit` y estimación por presupuesto. |
 | `collectors/strava/models.py` | `RemoteActivity` (hora local sin la `Z` falsa), `Format`, `guess_origin`, `garmin_id_from_external`. |
 | `common/runner.py` | Base común de una ejecución (F-006): `Collector` (lo que aporta cada recolector), `run()` (lock, migraciones, `sync_runs`, ritmo persistido, dry-run, clasificación de la parada, resumen), `download_phase` genérica, códigos de salida, `parse_formats`. |
-| `common/db.py` | Esquema, migraciones (`PRAGMA user_version`), consultas, enlaces entre fuentes. Genérico por `source`. |
+| `common/db.py` | Esquema, migraciones (`PRAGMA user_version`), consultas, enlaces entre fuentes, `chess_games` (v3: `ChessGameRecord`, `insert_chess_games`, `known_game_ids`). Genérico por `source`. |
+| `common/chess.py` | Utilidades de ajedrez para los recolectores: `my_color`, `my_result`, `pgn_result`, `epoch_to_iso`, `raw_rel_path` (layout en bruto) y `merge_ndjson` (añadir partidas al fichero del mes sin duplicar, atómico). |
 | `common/pacing.py` | `Pacer` (pausas), `RetryingCaller` (reintentos), `TransientError`, políticas. |
 | `common/fsutil.py` | `atomic_write_bytes/json`, limpieza de temporales, `RunLock` (`flock`). |
 | `common/logging_setup.py` | Consola + fichero diario, filtro que elimina tokens, claves y contraseñas. |
@@ -348,6 +349,11 @@ Garmin:
 | Strava: cursor `before` en vez de `page` | Con páginas, una actividad nueva desplaza todo y obliga a releer. Con el cursor, el listado es estable y reanudable. |
 | Strava: esperar a la siguiente ventana en vez de backoff | Strava dice exactamente cuándo se reinicia el límite; esperar a ciegas desperdiciaría tiempo o chocaría otra vez. |
 | Strava: orquestación copiada de Garmin | Extraer la base común (F-006) es más seguro con dos casos reales delante. Se hizo después, en su propia rama. |
+| Ajedrez en su propia tabla `chess_games` (v3), no en `activities` (F-009) | Una partida no se parece a una actividad (no tiene distancia ni ficheros por formato) y el listado ya la trae entera: no hace falta la cola `pending`/`done` ni `files`. Comparte `sync_runs` y `sync_state`. |
+| `chess_games`: `ON CONFLICT DO NOTHING`, no `INSERT OR IGNORE` | `OR IGNORE` también descarta en silencio las filas que no cumplen un `CHECK`: un fallo al convertir `my_color`/`my_result` se perdería sin error. |
+| Ficheros en bruto de ajedrez por mes UTC | Chess.com archiva por mes UTC; con el mismo corte, su respuesta mensual se guarda tal cual. Lichess acumula su NDJSON en el mismo layout (`merge_ndjson`). |
+| `chess_games` sin hora de fin ni duración | Decisión del usuario (F-009): en partidas antiguas (o importadas) ese dato no existe y no se puede obtener. Lo que sí envíe la plataforma (`lastMoveAt` en Lichess, `end_time` en Chess.com) queda en `raw_json` y en el fichero en bruto: se podría añadir después con una migración, sin volver a pedir nada. |
+| `chess_games.raw_path` (no estaba en el diseño inicial de F-009) | Como `activities.local_path`: la app sabe en qué fichero está cada partida sin recalcular la ruta. |
 | Base común como clase `Collector` con ganchos (F-006) | Cada recolector redefine solo lo suyo (listado, descarga, textos); el ciclo de vida, la parada y el resumen están en un único sitio. El listado se queda en cada recolector porque su cursor es distinto (offset, `before`, timestamp) y los de ajedrez no tienen cola en dos fases. |
 | Strava: un único fichero de tokens con el Client Secret | El secreto hace falta en cada renovación. Un fichero 0600 es lo mismo que la clave de Garmin. |
 
@@ -383,6 +389,7 @@ Piezas de `tests/conftest.py`:
 | `test_client.py` | Traducción de excepciones de `garminconnect` y adaptador. |
 | `test_personal_api.py` | Clave, caché del token, renovación, 401/403/429/5xx, sync completo sobre la Personal API, subcomando `api-key`. |
 | `test_common.py` | Migraciones, BD de solo lectura, escritura atómica, lock, redacción. |
+| `test_chess_schema.py` | Migración v2→v3 conservando datos, inserción idempotente por `(source, game_id)`, mismo id en dos plataformas, campos nulos, `CHECK` que sí fallan, utilidades de `common/chess.py`, `merge_ndjson` sin duplicados ni temporales. |
 | `test_runner.py` | `common/runner.py` con un recolector mínimo sin cola: `sync_runs` y estado, dry-run sin escrituras, clasificación de cada tipo de parada, lock propio, `parse_formats`. |
 | `test_cli.py` | Valores por defecto, validación y que no exista ningún argumento de credenciales. |
 | `test_strava_sync.py` | Strava de principio a fin con `FakeStrava`: primera sincronización y layout, duplicados por `external_id` y por hora, parada incremental, dry-run sin escrituras, `--full` reanudable por cursor, `--since/--until`, actividad manual sin streams, límite diario, 429, reanudación con ficheros ya escritos, `--formats`, locks separados, enlace al recomprobar. |

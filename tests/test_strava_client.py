@@ -360,7 +360,7 @@ def test_migration_v1_to_v2_keeps_data(tmp_path: Path) -> None:
     )
     conn.commit()
 
-    assert db.migrate(conn) == 2
+    assert db.migrate(conn) == db.SCHEMA_VERSION
     row = conn.execute("SELECT activity_id, origin FROM activities").fetchone()
     assert tuple(row) == ("1", None)
     assert conn.execute("SELECT COUNT(*) FROM activity_links").fetchone()[0] == 0

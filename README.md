@@ -675,12 +675,13 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
 │   ├── activity.tcx     # si se pidió tcx y existe
 │   ├── activity.json    # si se pidió json: detalle completo de la actividad
 │   └── summary.json     # siempre: resumen de la actividad tal cual viene del listado
-└── strava/activities/YYYY/MM/<activity_id>/     # solo las exclusivas de Strava
-    ├── activity.json    # detail: detalle completo (GET /activities/{id})
-    ├── streams.json     # streams: series por punto, indexadas por tipo
-    ├── laps.json        # laps: vueltas
-    ├── activity.gpx     # gpx: generado desde los streams (si hay GPS)
-    └── summary.json     # siempre: resumen del listado
+├── strava/activities/YYYY/MM/<activity_id>/     # solo las exclusivas de Strava
+│   ├── activity.json    # detail: detalle completo (GET /activities/{id})
+│   ├── streams.json     # streams: series por punto, indexadas por tipo
+│   ├── laps.json        # laps: vueltas
+│   ├── activity.gpx     # gpx: generado desde los streams (si hay GPS)
+│   └── summary.json     # siempre: resumen del listado
+└── chess/<plataforma>/<cuenta>/YYYY/MM.<ext>    # (v3) partidas en bruto, un fichero por mes
 ```
 
 - `YYYY/MM` sale de la fecha **local** de la actividad (`startTimeLocal` en
@@ -697,12 +698,31 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
   actividad solo figura como `done` cuando todos sus ficheros están en disco.
 - La lista exacta de ficheros de cada actividad está en la tabla `files`: es
   mejor consultarla que suponer qué existe.
+- **Ajedrez** *(v3, aún sin recolector)*: `<plataforma>` es `lichess`,
+  `chesscom` o `fics`; `<cuenta>`, el usuario propio en minúsculas; `YYYY/MM`,
+  el mes **UTC** de la partida. El contenido es el que da la plataforma, sin
+  tocar: `ndjson` (Lichess, una partida por línea), `json` (Chess.com, el
+  archivo del mes) o `pgn`. En `ndjson` las partidas nuevas se añaden al
+  final y las existentes no cambian; un `json` de Chess.com se sustituye
+  entero por la respuesta más reciente del mes (que incluye las anteriores).
+  Cada partida indica su fichero en `chess_games.raw_path`.
 
 ### Esquema SQLite
 
-Versionado con `PRAGMA user_version` (versión actual: **2**). La app debe
+Versionado con `PRAGMA user_version` (versión actual: **3**). La app debe
 comprobarlo antes de leer y avisar si es mayor del que conoce. La BD está en
 modo WAL, así que se puede leer mientras el recolector escribe.
+
+Versiones (cada una solo **añade**; lo anterior no cambia):
+
+| Versión | Cambios |
+|---|---|
+| 1 | `activities`, `files`, `sync_runs`, `sync_state`. |
+| 2 | `activities.origin` y `activity_links` (Strava). |
+| 3 | `chess_games` (ajedrez). Una app que entiende la v2 puede leer las actividades de una BD v3 sin cambios. |
+
+La BD se migra sola la primera vez que se ejecuta un `sync` (de cualquier
+recolector) con el código nuevo.
 
 Convenciones:
 - Instantes UTC en ISO 8601 con `Z`: `2026-05-01T07:00:00Z`.
@@ -779,6 +799,36 @@ PK: `(source, activity_id, linked_source, linked_activity_id)`. Para una
 "línea de vida" sin duplicados, basta con quitar las actividades que
 aparecen como `(source, activity_id)` en esta tabla.
 
+#### `chess_games`: una fila por partida de ajedrez *(v3)*
+
+La tabla existe desde la v3, pero estará vacía hasta que haya recolectores
+de ajedrez (Lichess, Chess.com). Las partidas no pasan por `activities` ni
+`files`: el listado ya trae la partida entera, así que no hay cola de descarga.
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `source` | TEXT | `'lichess'`, `'chesscom'` o `'fics'`. |
+| `game_id` | TEXT | Id en la plataforma. PK: `(source, game_id)`. |
+| `account` | TEXT | Cuenta propia con la que se descargó (como la escribe la plataforma). |
+| `played_at_utc` | TEXT | Inicio de la partida en UTC. |
+| `white`, `black` | TEXT | Usuarios con blancas y negras. |
+| `my_color` | TEXT | `white` · `black` (`NULL` si no se sabe). |
+| `result` | TEXT | En notación PGN: `1-0`, `0-1`, `1/2-1/2` o `*` (sin terminar). |
+| `my_result` | TEXT | `win` · `draw` · `loss` desde el punto de vista de `account`; `NULL` si no terminó. |
+| `speed` | TEXT | Ritmo según la plataforma: `bullet`, `blitz`, `rapid`, `classical`, `correspondence`… |
+| `time_control` | TEXT | Control de tiempo tal cual: `300+3` (s + incremento), `1/86400` (por jugada)… |
+| `rated` | INTEGER | `1` puntuable, `0` amistosa, `NULL` si no se sabe. |
+| `variant` | TEXT | `standard`, `chess960`… |
+| `eco`, `opening` | TEXT | Código ECO y nombre de la apertura, si la plataforma los da. |
+| `my_rating`, `opp_rating` | INTEGER | Puntuación propia y del rival al empezar. |
+| `url` | TEXT | Enlace a la partida. |
+| `pgn` | TEXT | PGN completo, si la plataforma lo da. |
+| `raw_json` | TEXT | La partida tal cual llegó (JSON). |
+| `raw_path` | TEXT | Fichero en bruto que la contiene (relativo, ver *Layout*). |
+| `fetched_at` | TEXT | Cuándo se registró (UTC). |
+
+Una partida terminada no cambia: si vuelve a llegar, se ignora.
+
 ### Consultas de ejemplo
 
 ```sql
@@ -791,6 +841,10 @@ ORDER BY a.start_time_utc DESC;
 
 -- ¿Cuánto falta, por fuente?
 SELECT source, status, COUNT(*) FROM activities GROUP BY source, status;
+
+-- Ajedrez (v3): balance por plataforma y ritmo
+SELECT source, speed, my_result, COUNT(*) FROM chess_games
+WHERE rated = 1 GROUP BY source, speed, my_result;
 
 -- Línea de vida: todas las actividades, sin los duplicados enlazados
 SELECT a.source, a.start_time_local, a.activity_type, a.name, a.origin
@@ -828,6 +882,7 @@ trail_harvest/
 │   └── models.py     # dataclasses, enums, origen probable
 └── common/
     ├── runner.py     # base común de un sync: lock, sync_runs, ritmo, parada, resumen
+    ├── chess.py      # ajedrez: color y resultado propios, layout en bruto, NDJSON
     ├── db.py         # esquema, migraciones, consultas (genérico por source)
     ├── pacing.py     # pausas con jitter, backoff y reintentos
     ├── fsutil.py     # escritura atómica, lock de ejecución
