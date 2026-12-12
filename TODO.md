@@ -201,11 +201,12 @@ El lock usa `fcntl`: solo funciona en Linux/macOS.
 - Estado: refinada · Creada: 2026-12-12 · Origen: primera sincronización completa (2026-12-12)
 
 Observado en la primera sincronización: las actividades más antiguas
-(abril de 2016 – febrero de 2017, unas 50) no tienen FIT. Su `original.zip`
-contiene un único `<id>_ACTIVITY.gpx`. Se importaron en Garmin Connect años
-después (identificadores `7258…`, sin dispositivo asociado): probablemente
-son de la época de Polar o Strava (ver F-013, F-014 y F-015). Hoy solo se
-guarda el zip, así que la app tendría que descomprimirlo.
+(agosto de 2015 – febrero de 2017, 58, todas de ciclismo) no tienen FIT. Su `original.zip` contiene un único `<id>_ACTIVITY.gpx`. Se importaron en
+Garmin Connect años después (identificadores `7258…`, sin dispositivo
+asociado). Por su `creator="Runtastic: …"` y sus nombres
+(`runtastic_AAAAMMDD_HHMM`), **son grabaciones de la app Runtastic**,
+confirmado por el usuario (ver F-021). Hoy solo se guarda el zip, así que la
+app tendría que descomprimirlo.
 
 - [ ] Si el zip contiene un único fichero `.gpx` o `.tcx`, extraerlo como
       `original.gpx` / `original.tcx`, igual que ya se hace con `original.fit`.
@@ -216,6 +217,17 @@ guarda el zip, así que la app tendría que descomprimirlo.
 - [ ] Actualizar el layout y la lista de formatos de `files` en el contrato
       de datos del README.
 - Relacionada: F-018 (generar GPX/GeoJSON a partir del FIT).
+
+#### F-021 · Importar el histórico de Runtastic (adidas Running)
+- Estado: idea · Creada: 2026-12-12 · Origen: F-020
+
+En 2015–2017 se usó la app Runtastic (después adidas Running). Esas
+actividades están en Garmin solo como GPX importados (F-020).
+- [ ] Revisar si la cuenta de Runtastic / adidas Running sigue existiendo y
+      si permite exportar los datos (formato, qué incluye: pulso, vueltas…).
+- Si existe, la exportación original podría tener más datos que los GPX de
+  Garmin. Se enlazarían con las copias de Garmin (y de Strava, si llegaron)
+  mediante F-014.
 
 ### Bugs
 
