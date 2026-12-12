@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trail-harvest"
+version = "0.1.0"
+description = "Recolectores de mis propios datos de actividad (Garmin Connect, Strava...)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    # La API y la autenticación de garminconnect cambian a menudo: fijamos la
+    # serie 0.3.x, que es la que se ha revisado (0.3.22, sin garth).
+    "garminconnect>=0.3.22,<0.4",
+    "curl_cffi>=0.15",
+    # Cliente de la Personal API (ya lo trae garminconnect; se declara porque se usa directamente)
+    "requests>=2.33",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+trail-harvest-garmin = "trail_harvest.collectors.garmin.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["trail_harvest*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

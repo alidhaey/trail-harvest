@@ -1,0 +1,1 @@
+"""Recolectores por plataforma."""

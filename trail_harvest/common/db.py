@@ -1,0 +1,404 @@
+"""Índice SQLite compartido por todos los recolectores.
+
+El esquema está versionado con ``PRAGMA user_version``: cada entrada de
+``MIGRATIONS`` lleva la BD de la versión ``i`` a la ``i+1``. La app que lee
+los datos debe comprobar ``user_version`` antes de consultar.
+
+Convenciones de formato (estables, documentadas en el README):
+- Instantes en UTC: ISO 8601 con ``Z`` (``2026-12-12T08:30:00Z``).
+- Hora local de la actividad: ISO 8601 sin zona (``2026-12-12T09:30:00``).
+- Rutas: relativas a ``--data-dir`` y con ``/`` como separador.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+DB_FILENAME = "trail-harvest.db"
+
+MIGRATIONS: list[str] = [
+    # --- v1 -----------------------------------------------------------------
+    """
+    CREATE TABLE activities (
+        source            TEXT    NOT NULL,
+        activity_id       TEXT    NOT NULL,
+        start_time_utc    TEXT,
+        start_time_local  TEXT,
+        activity_type     TEXT,
+        name              TEXT,
+        distance_m        REAL,
+        duration_s        REAL,
+        summary_json      TEXT    NOT NULL,
+        local_path        TEXT,
+        status            TEXT    NOT NULL DEFAULT 'pending'
+                                  CHECK (status IN ('pending', 'done', 'error')),
+        error_msg         TEXT,
+        attempts          INTEGER NOT NULL DEFAULT 0,
+        first_seen_at     TEXT    NOT NULL,
+        last_attempt_at   TEXT,
+        downloaded_at     TEXT,
+        PRIMARY KEY (source, activity_id)
+    );
+    CREATE INDEX idx_activities_status ON activities (source, status);
+    CREATE INDEX idx_activities_start  ON activities (source, start_time_utc);
+
+    CREATE TABLE files (
+        source       TEXT    NOT NULL,
+        activity_id  TEXT    NOT NULL,
+        format       TEXT    NOT NULL,
+        rel_path     TEXT,
+        size_bytes   INTEGER,
+        sha256       TEXT,
+        status       TEXT    NOT NULL CHECK (status IN ('done', 'unavailable')),
+        created_at   TEXT    NOT NULL,
+        PRIMARY KEY (source, activity_id, format),
+        FOREIGN KEY (source, activity_id)
+            REFERENCES activities (source, activity_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE sync_runs (
+        id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+        source             TEXT    NOT NULL,
+        started_at         TEXT    NOT NULL,
+        finished_at        TEXT,
+        mode               TEXT    NOT NULL CHECK (mode IN ('dry-run', 'sync')),
+        found              INTEGER NOT NULL DEFAULT 0,
+        downloaded         INTEGER NOT NULL DEFAULT 0,
+        failed             INTEGER NOT NULL DEFAULT 0,
+        pending_remaining  INTEGER,
+        stopped_reason     TEXT,
+        exit_code          INTEGER,
+        args_json          TEXT
+    );
+
+    CREATE TABLE sync_state (
+        source      TEXT NOT NULL,
+        key         TEXT NOT NULL,
+        value       TEXT,
+        updated_at  TEXT NOT NULL,
+        PRIMARY KEY (source, key)
+    );
+    """,
+]
+
+SCHEMA_VERSION = len(MIGRATIONS)
+
+
+class SchemaTooNewError(RuntimeError):
+    """La BD fue creada por una versión más nueva del código."""
+
+
+def utc_now_iso() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def db_path(data_dir: Path) -> Path:
+    return data_dir / DB_FILENAME
+
+
+def connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
+    """Abre la BD. En ``readonly`` no se crea ni se modifica nada."""
+    if readonly:
+        # En modo WAL, incluso una conexión de solo lectura crea -wal/-shm.
+        # Si no existe -wal no hay ningún escritor activo y podemos abrir como
+        # "immutable" (no toca nada en disco). Si existe, un escritor está
+        # trabajando: abrimos en ro normal, que reutiliza esos ficheros.
+        wal = path.with_name(path.name + "-wal")
+        flags = "mode=ro" if wal.exists() else "mode=ro&immutable=1"
+        conn = sqlite3.connect(f"file:{path}?{flags}", uri=True)
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path)
+        # WAL: la app puede leer mientras el recolector escribe.
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def get_schema_version(conn: sqlite3.Connection) -> int:
+    return int(conn.execute("PRAGMA user_version").fetchone()[0])
+
+
+def migrate(conn: sqlite3.Connection) -> int:
+    """Aplica las migraciones pendientes. Devuelve la versión final."""
+    current = get_schema_version(conn)
+    if current > SCHEMA_VERSION:
+        raise SchemaTooNewError(
+            f"La BD está en la versión {current} del esquema y este código "
+            f"solo conoce hasta la {SCHEMA_VERSION}. Actualiza trail-harvest."
+        )
+    for version in range(current, SCHEMA_VERSION):
+        # executescript hace COMMIT implícito: cada migración es su propia unidad.
+        conn.executescript(
+            f"BEGIN;\n{MIGRATIONS[version]}\nPRAGMA user_version = {version + 1};\nCOMMIT;"
+        )
+    return get_schema_version(conn)
+
+
+# --------------------------------------------------------------------------- #
+# Registros
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class ActivityRecord:
+    source: str
+    activity_id: str
+    start_time_utc: str | None
+    start_time_local: str | None
+    activity_type: str | None
+    name: str | None
+    distance_m: float | None
+    duration_s: float | None
+    summary: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class FileRecord:
+    format: str
+    rel_path: str | None
+    size_bytes: int | None
+    sha256: str | None
+    status: str  # 'done' | 'unavailable'
+
+
+# --------------------------------------------------------------------------- #
+# Actividades
+# --------------------------------------------------------------------------- #
+
+
+def known_ids(conn: sqlite3.Connection, source: str, ids: Sequence[str]) -> set[str]:
+    """Subconjunto de ``ids`` que ya está en la BD (en cualquier estado)."""
+    if not ids:
+        return set()
+    found: set[str] = set()
+    # SQLite limita el número de parámetros: troceamos.
+    for i in range(0, len(ids), 500):
+        chunk = list(ids[i : i + 500])
+        marks = ",".join("?" * len(chunk))
+        rows = conn.execute(
+            f"SELECT activity_id FROM activities WHERE source = ? AND activity_id IN ({marks})",
+            [source, *chunk],
+        )
+        found.update(row[0] for row in rows)
+    return found
+
+
+def insert_pending(
+    conn: sqlite3.Connection, records: Iterable[ActivityRecord], now: str | None = None
+) -> int:
+    """Registra actividades nuevas como ``pending``. Ignora las ya conocidas.
+
+    No hace commit: el llamador decide la transacción.
+    """
+    now = now or utc_now_iso()
+    inserted = 0
+    for r in records:
+        cur = conn.execute(
+            """
+            INSERT OR IGNORE INTO activities (
+                source, activity_id, start_time_utc, start_time_local,
+                activity_type, name, distance_m, duration_s, summary_json,
+                status, first_seen_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+            """,
+            (
+                r.source,
+                r.activity_id,
+                r.start_time_utc,
+                r.start_time_local,
+                r.activity_type,
+                r.name,
+                r.distance_m,
+                r.duration_s,
+                json.dumps(r.summary, ensure_ascii=False, sort_keys=True),
+                now,
+            ),
+        )
+        inserted += cur.rowcount
+    return inserted
+
+
+def _queue_where(
+    since: date | None, until: date | None
+) -> tuple[str, list[Any]]:
+    clauses = ["source = ?", "(status = 'pending' OR (status = 'error' AND attempts < ?))"]
+    params: list[Any] = []
+    day = "substr(coalesce(start_time_local, start_time_utc), 1, 10)"
+    if since is not None:
+        clauses.append(f"{day} >= ?")
+        params.append(since.isoformat())
+    if until is not None:
+        clauses.append(f"{day} <= ?")
+        params.append(until.isoformat())
+    return " AND ".join(clauses), params
+
+
+def queue(
+    conn: sqlite3.Connection,
+    source: str,
+    *,
+    max_attempts: int,
+    limit: int | None = None,
+    since: date | None = None,
+    until: date | None = None,
+) -> list[sqlite3.Row]:
+    """Actividades por descargar (pendientes y errores reintentables),
+    de la más reciente a la más antigua."""
+    where, extra = _queue_where(since, until)
+    sql = f"SELECT * FROM activities WHERE {where} ORDER BY start_time_utc DESC, activity_id DESC"
+    params: list[Any] = [source, max_attempts, *extra]
+    if limit is not None:
+        sql += " LIMIT ?"
+        params.append(limit)
+    return list(conn.execute(sql, params))
+
+
+def queue_count(
+    conn: sqlite3.Connection,
+    source: str,
+    *,
+    max_attempts: int,
+    since: date | None = None,
+    until: date | None = None,
+) -> int:
+    where, extra = _queue_where(since, until)
+    row = conn.execute(
+        f"SELECT COUNT(*) FROM activities WHERE {where}", [source, max_attempts, *extra]
+    ).fetchone()
+    return int(row[0])
+
+
+def mark_done(
+    conn: sqlite3.Connection,
+    source: str,
+    activity_id: str,
+    *,
+    local_path: str,
+    files: Sequence[FileRecord],
+    now: str | None = None,
+) -> None:
+    """Marca la actividad como ``done`` y registra sus ficheros, en una transacción."""
+    now = now or utc_now_iso()
+    with conn:
+        conn.execute(
+            "DELETE FROM files WHERE source = ? AND activity_id = ?", (source, activity_id)
+        )
+        conn.executemany(
+            """
+            INSERT INTO files (source, activity_id, format, rel_path, size_bytes,
+                               sha256, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (source, activity_id, f.format, f.rel_path, f.size_bytes, f.sha256, f.status, now)
+                for f in files
+            ],
+        )
+        conn.execute(
+            """
+            UPDATE activities
+               SET status = 'done', error_msg = NULL, local_path = ?,
+                   attempts = attempts + 1, last_attempt_at = ?, downloaded_at = ?
+             WHERE source = ? AND activity_id = ?
+            """,
+            (local_path, now, now, source, activity_id),
+        )
+
+
+def mark_error(
+    conn: sqlite3.Connection,
+    source: str,
+    activity_id: str,
+    message: str,
+    now: str | None = None,
+) -> None:
+    now = now or utc_now_iso()
+    with conn:
+        conn.execute(
+            """
+            UPDATE activities
+               SET status = 'error', error_msg = ?, attempts = attempts + 1,
+                   last_attempt_at = ?
+             WHERE source = ? AND activity_id = ?
+            """,
+            (message[:2000], now, source, activity_id),
+        )
+
+
+# --------------------------------------------------------------------------- #
+# Ejecuciones y estado
+# --------------------------------------------------------------------------- #
+
+
+def start_run(
+    conn: sqlite3.Connection, source: str, mode: str, args: dict[str, Any]
+) -> int:
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO sync_runs (source, started_at, mode, args_json) VALUES (?, ?, ?, ?)",
+            (source, utc_now_iso(), mode, json.dumps(args, sort_keys=True, default=str)),
+        )
+    return int(cur.lastrowid or 0)
+
+
+def finish_run(
+    conn: sqlite3.Connection,
+    run_id: int,
+    *,
+    found: int,
+    downloaded: int,
+    failed: int,
+    pending_remaining: int | None,
+    stopped_reason: str | None,
+    exit_code: int,
+) -> None:
+    with conn:
+        conn.execute(
+            """
+            UPDATE sync_runs
+               SET finished_at = ?, found = ?, downloaded = ?, failed = ?,
+                   pending_remaining = ?, stopped_reason = ?, exit_code = ?
+             WHERE id = ?
+            """,
+            (
+                utc_now_iso(),
+                found,
+                downloaded,
+                failed,
+                pending_remaining,
+                stopped_reason,
+                exit_code,
+                run_id,
+            ),
+        )
+
+
+def get_state(conn: sqlite3.Connection, source: str, key: str) -> str | None:
+    row = conn.execute(
+        "SELECT value FROM sync_state WHERE source = ? AND key = ?", (source, key)
+    ).fetchone()
+    return None if row is None else row[0]
+
+
+def set_state(conn: sqlite3.Connection, source: str, key: str, value: str | None) -> None:
+    """Guarda (o borra, con ``None``) una clave. No hace commit."""
+    if value is None:
+        conn.execute("DELETE FROM sync_state WHERE source = ? AND key = ?", (source, key))
+    else:
+        conn.execute(
+            """
+            INSERT INTO sync_state (source, key, value, updated_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT (source, key) DO UPDATE SET value = excluded.value,
+                                                    updated_at = excluded.updated_at
+            """,
+            (source, key, value, utc_now_iso()),
+        )

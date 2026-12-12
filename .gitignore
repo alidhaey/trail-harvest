@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+build/
+dist/
+
+# Datos locales y tokens: nunca al repo
+data/
+*.db
+*.db-wal
+*.db-shm
+garmin_tokens.json
