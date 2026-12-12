@@ -208,29 +208,6 @@ complemento.
 - El número del nombre del fichero es el ID de atleta: sirve para comprobar
   que `strava auth` autoriza la cuenta correcta.
 
-#### F-023 · Ejecución automática al arrancar (timer de systemd de usuario)
-- Estado: en curso · Creada: 2026-12-12 · Origen: conversación (sustituye al cron)
-- Rama: `feature/F-023-arranque-systemd`
-
-El PC no está encendido a horas fijas: en vez de cron, ejecutar la
-sincronización una vez, 5 minutos después de arrancar.
-- [x] `deploy/systemd/trail-harvest.service` (oneshot): Garmin y después
-      Strava (para que Strava encuentre lo que acaba de traer Garmin), sin
-      `--limit` y con `--max-cooldowns 0`. Cada paso con prefijo `-` para que
-      un fallo de uno no impida el otro.
-- [x] `deploy/systemd/trail-harvest.timer` con `OnStartupSec=5min`.
-- [x] Decidir *linger* (`loginctl enable-linger`): sin él cuenta desde el
-      inicio de sesión; con él, desde el encendido. **Activado** (2026-12-12),
-      porque se pidió «5 minutos después del encendido».
-- [x] Instrucciones de instalación en el README (en lugar de los ejemplos de
-      cron) y cómo ver el resultado (`journalctl --user -u trail-harvest`).
-- [x] Instalado (enlaces en `~/.config/systemd/user/`) y probado a mano con
-      `systemctl --user start`: Garmin y Strava terminan con código 0 sin
-      terminal (2026-12-12).
-- [ ] Comprobar tras un arranque real que se ejecuta a los 5 minutos
-      (`journalctl --user -u trail-harvest -b`).
-- [ ] Quitar la línea de cron comentada de la crontab cuando funcione.
-
 #### F-024 · Enlaces entre otras fuentes y duplicados dentro de una fuente
 - Estado: idea · Creada: 2026-12-12 · Origen: F-014
 
@@ -352,6 +329,32 @@ usa la sesión del navegador: no usarla.
       ≈ 30 actividades cada 15 min y ≈ 300 al día, menos las páginas del
       listado (200 actividades por página). Leer las cabeceras
       `X-ReadRateLimit-Limit/Usage` para frenar antes del 429.
+
+
+#### F-023 · Ejecución automática al arrancar (timer de systemd de usuario)
+- Estado: implementada · Creada: 2026-12-12 · Origen: conversación (sustituye al cron)
+- Cerrada: 2026-12-12 · Rama: `feature/F-023-arranque-systemd` · Commit: `8b30f04`
+
+El PC no está encendido a horas fijas: en vez de cron, ejecutar la
+sincronización una vez, 5 minutos después de arrancar.
+- [x] `deploy/systemd/trail-harvest.service` (oneshot): Garmin y después
+      Strava (para que Strava encuentre lo que acaba de traer Garmin), sin
+      `--limit` y con `--max-cooldowns 0`. Cada paso con prefijo `-` para que
+      un fallo de uno no impida el otro.
+- [x] `deploy/systemd/trail-harvest.timer` con `OnStartupSec=5min`.
+- [x] Decidir *linger* (`loginctl enable-linger`): sin él cuenta desde el
+      inicio de sesión; con él, desde el encendido. **Activado** (2026-12-12),
+      porque se pidió «5 minutos después del encendido».
+- [x] Instrucciones de instalación en el README (en lugar de los ejemplos de
+      cron) y cómo ver el resultado (`journalctl --user -u trail-harvest`).
+- [x] Instalado (enlaces en `~/.config/systemd/user/`) y probado a mano con
+      `systemctl --user start`: Garmin y Strava terminan con código 0 sin
+      terminal (2026-12-12).
+- [x] Comprobar tras un arranque real que se ejecuta a los 5 minutos
+      (`journalctl --user -u trail-harvest -b`): arranque a las 23:05:22,
+      ejecución a las 23:11:00 (systemd agrupa los timers con hasta 1 min de
+      margen); Garmin y Strava terminaron con código 0.
+- [x] Quitar la línea de cron comentada de la crontab (2026-12-12).
 
 
 #### F-014 · Enlaces entre fuentes de actividades
