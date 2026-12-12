@@ -143,7 +143,8 @@ original**; da resumen, detalle, *streams* y vueltas. Se pierde lo exclusivo
 del FIT (R-R/HRV, dinámica de carrera…). La "exportación original" de la web
 usa la sesión del navegador: no usarla.
 
-- [ ] OAuth2: app en strava.com/settings/api y subcomando `strava auth`
+- [ ] OAuth2: app en strava.com/settings/api (icono: `assets/icon.png`;
+      Authorization Callback Domain: `localhost`) y subcomando `strava auth`
       (navegador, una vez). Refresh token con permisos 600; el token de
       acceso (6 h) se renueva solo.
 - [ ] Listado completo (200 por página).
@@ -228,6 +229,21 @@ actividades están en Garmin solo como GPX importados (F-020).
 - Si existe, la exportación original podría tener más datos que los GPX de
   Garmin. Se enlazarían con las copias de Garmin (y de Strava, si llegaron)
   mediante F-014.
+
+#### F-022 · Aprovechar la exportación ZIP de la cuenta de Strava
+- Estado: idea · Creada: 2026-12-12 · Origen: conversación (F-013)
+
+Existe una exportación reciente de la cuenta (`export_<athlete_id>.zip`,
+2026-12-12, ~81 MB), guardada fuera del repo. F-013 sigue siendo **solo
+API** para la sincronización; el ZIP se usará más adelante como
+complemento.
+- [ ] Decidir el uso: ¿importación única de los ficheros originales (lo que la
+      API no da: FIT/GPX/TCX tal como se subieron, sobre todo los de Polar y
+      los grabados en Strava)? ¿verificación del listado de la API?
+- [ ] Revisar el contenido (`activities.csv`, carpeta `activities/` con
+      ficheros `.gz`…) antes de diseñar nada.
+- El número del nombre del fichero es el ID de atleta: sirve para comprobar
+  que `strava auth` autoriza la cuenta correcta.
 
 ### Bugs
 
