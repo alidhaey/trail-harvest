@@ -129,67 +129,6 @@ por telnet); el histórico parece estar en ficsgames.org (PGN por jugador y
 año). **Verificar** qué permite, en qué formato y con qué límites antes de
 refinar.
 
-#### F-013 · Recolector de Strava (solo API)
-- Estado: en curso · Creada: 2026-12-12 · Origen: F-005 · Rama: `feature/F-013-strava`
-- Se implementa sin esperar a F-006 (la orquestación se copia de Garmin y se
-  unificará después) e incluye F-014 (enlaces Garmin ↔ Strava).
-
-Contexto: Strava se alimenta hoy de Garmin (duplicados). Antes se usaba
-Polar, cuyas actividades llegaron a Strava a través de una app de terceros,
-y puede haber actividades antiguas registradas directamente en Strava. El
-valor está en **el histórico anterior a Garmin**.
-
-Decisión: **solo API**, sin el ZIP de exportación de la cuenta.
-
-Limitaciones (la suscripción no cambia nada): la API **no da el fichero
-original**; da resumen, detalle, *streams* y vueltas. Se pierde lo exclusivo
-del FIT (R-R/HRV, dinámica de carrera…). La "exportación original" de la web
-usa la sesión del navegador: no usarla.
-
-- [x] OAuth2: app en strava.com/settings/api (icono: `assets/icon.png`;
-      Authorization Callback Domain: `localhost`; Client ID 106604) y subcomando `strava auth`
-      (navegador, una vez). Refresh token con permisos 600; el token de
-      acceso (6 h) se renueva solo.
-- [x] Listado completo (200 por página), con cursor `before`.
-- [x] Detectar duplicados **antes** de descargar: por `external_id` (las
-      subidas desde Garmin suelen llevar su identificador) o por hora de
-      inicio (±1 min) y duración (±5 %). Las de Garmin solo se enlazan.
-- [x] Solo para las exclusivas: detalle, *streams* y vueltas (~3 peticiones
-      cada una) → `summary.json`, `streams.json`, `laps.json`. Opcional:
-      `activity.gpx` generado a partir de los *streams*.
-- [x] Clasificar el origen probable (garmin / polar / runtastic / strava /
-      manual) en la columna `activities.origin` (esquema v2).
-- [x] Presupuesto: leer `X-ReadRateLimit-*`, esperar a la siguiente ventana
-      de 15 min y parar con `daily_limit` (código 75) al agotar el día.
-- [x] Recomprobar duplicados antes de descargar (el cron de Garmin puede
-      traer la actividad después del listado).
-- [x] Documentación por escenarios (README) y de desarrollo (DESARROLLO.md).
-- [ ] Primera autorización y sincronización reales (`auth` + escenario 1).
-- [ ] Cron diario.
-- [x] Límites verificados en la página de la app (2026-12-12):
-      generales 200 peticiones/15 min y 2.000/día; **lectura 100/15 min y
-      1.000/día** (todo lo que hace el recolector son lecturas). El
-      contador de 15 min se reinicia en los cuartos de hora en punto y el
-      diario a medianoche UTC. Con ~3 lecturas por actividad exclusiva salen
-      ≈ 30 actividades cada 15 min y ≈ 300 al día, menos las páginas del
-      listado (200 actividades por página). Leer las cabeceras
-      `X-ReadRateLimit-Limit/Usage` para frenar antes del 429.
-
-#### F-014 · Enlaces entre fuentes de actividades
-- Estado: en curso · Creada: 2026-12-12 · Origen: F-005 · Rama: `feature/F-013-strava`
-
-Tabla `activity_links` que empareje la misma actividad en distintas fuentes
-(Garmin ↔ Strava, Polar ↔ Strava) y detecte duplicados dentro de una misma
-fuente. Permite a la app mostrar una "línea de vida" única, priorizando el
-dato más original.
-- [x] Tabla `activity_links` (esquema v2) con `method` (`external_id`,
-      `start_time`, `manual`) y FKs a las dos actividades.
-- [x] Enlaces Strava → Garmin (los crea el recolector de Strava).
-- [ ] Duplicados dentro de una misma fuente y otras parejas (Polar, Runtastic).
-- [ ] Revincular: si Garmin trae más tarde una actividad que Strava ya
-      descargó como exclusiva, enlazarla (hoy solo se comprueba antes de
-      descargar).
-
 #### F-015 · Importar el histórico de Polar
 - Estado: idea · Creada: 2026-12-12 · Origen: F-005
 
@@ -269,6 +208,40 @@ complemento.
 - El número del nombre del fichero es el ID de atleta: sirve para comprobar
   que `strava auth` autoriza la cuenta correcta.
 
+#### F-023 · Ejecución automática al arrancar (timer de systemd de usuario)
+- Estado: refinada · Creada: 2026-12-12 · Origen: conversación (sustituye al cron)
+
+El PC no está encendido a horas fijas: en vez de cron, ejecutar la
+sincronización una vez, 5 minutos después de arrancar.
+- [ ] `deploy/systemd/trail-harvest.service` (oneshot): Garmin y después
+      Strava (para que Strava encuentre lo que acaba de traer Garmin), sin
+      `--limit` y con `--max-cooldowns 0`. Cada paso con prefijo `-` para que
+      un fallo de uno no impida el otro.
+- [ ] `deploy/systemd/trail-harvest.timer` con `OnStartupSec=5min`.
+- [ ] Decidir *linger* (`loginctl enable-linger`): sin él cuenta desde el
+      inicio de sesión; con él, desde el encendido.
+- [ ] Instrucciones de instalación en el README (en lugar de los ejemplos de
+      cron) y cómo ver el resultado (`journalctl --user -u trail-harvest`).
+- [ ] Quitar la línea de cron comentada de la crontab cuando funcione.
+
+#### F-024 · Enlaces entre otras fuentes y duplicados dentro de una fuente
+- Estado: idea · Creada: 2026-12-12 · Origen: F-014
+
+`activity_links` ya existe (esquema v2) y Strava enlaza con Garmin. Falta:
+- [ ] Otras parejas: Polar ↔ Strava (F-015), Runtastic ↔ Garmin/Strava (F-021).
+- [ ] Duplicados dentro de una misma fuente (la misma actividad subida dos veces).
+
+#### F-025 · Revincular actividades ya descargadas
+- Estado: idea · Creada: 2026-12-12 · Origen: F-014
+
+Hoy los duplicados se buscan al listar y justo antes de descargar. Si las
+reglas mejoran o Garmin trae la actividad después, una exclusiva ya
+descargada se queda sin enlazar.
+- [ ] Subcomando (p. ej. `strava relink`) que repase las exclusivas
+      descargadas contra Garmin y cree los enlaces, conservando los ficheros.
+- Caso real: los 2 tramos de la multideporte del 2019-07-21 (Strava
+  2549888466 y 2549888405 → Garmin 3866640556).
+
 ### Bugs
 
 _(Ninguno abierto.)_
@@ -315,6 +288,74 @@ persistencia del ritmo en `sync_state`.
 
 Idea original: además de Garmin, recoger las actividades de Strava y todas
 las partidas de Lichess, Chess.com y FICS.
+
+#### F-013 · Recolector de Strava (solo API)
+- Estado: implementada · Creada: 2026-12-12 · Origen: F-005
+- Cerrada: 2026-12-12 · Rama: `feature/F-013-strava` · Commits: `43b87a7`, `4d7886f`
+- Se implementó sin esperar a F-006 (la orquestación se copió de Garmin y se
+  unificará después) e incluye la parte Strava → Garmin de F-014.
+
+Contexto: Strava se alimenta hoy de Garmin (duplicados). Antes se usaba
+Polar, cuyas actividades llegaron a Strava a través de una app de terceros,
+y puede haber actividades antiguas registradas directamente en Strava. El
+valor está en **el histórico anterior a Garmin**.
+
+Decisión: **solo API**, sin el ZIP de exportación de la cuenta.
+
+Limitaciones (la suscripción no cambia nada): la API **no da el fichero
+original**; da resumen, detalle, *streams* y vueltas. Se pierde lo exclusivo
+del FIT (R-R/HRV, dinámica de carrera…). La "exportación original" de la web
+usa la sesión del navegador: no usarla.
+
+- [x] OAuth2: app en strava.com/settings/api (icono: `assets/icon.png`;
+      Authorization Callback Domain: `localhost`; Client ID 106604) y subcomando `strava auth`
+      (navegador, una vez). Refresh token con permisos 600; el token de
+      acceso (6 h) se renueva solo.
+- [x] Listado completo (200 por página), con cursor `before`.
+- [x] Detectar duplicados **antes** de descargar: por `external_id` (las
+      subidas desde Garmin suelen llevar su identificador) o por hora de
+      inicio (±1 min) y duración (±5 %). Las de Garmin solo se enlazan.
+- [x] Solo para las exclusivas: detalle, *streams* y vueltas (~3 peticiones
+      cada una) → `summary.json`, `streams.json`, `laps.json`. Opcional:
+      `activity.gpx` generado a partir de los *streams*.
+- [x] Clasificar el origen probable (garmin / polar / runtastic / strava /
+      manual) en la columna `activities.origin` (esquema v2).
+- [x] Presupuesto: leer `X-ReadRateLimit-*`, esperar a la siguiente ventana
+      de 15 min y parar con `daily_limit` (código 75) al agotar el día.
+- [x] Recomprobar duplicados antes de descargar (el cron de Garmin puede
+      traer la actividad después del listado).
+- [x] Documentación por escenarios (README) y de desarrollo (DESARROLLO.md).
+- [x] Primera autorización y sincronización reales: atleta 33652708; 1200
+      actividades → 864 enlazadas con Garmin (544 por `external_id`, 320 por
+      hora) y 336 exclusivas (2017–2019: Polar y alguna de Runtastic). Las
+      reglas de duplicado se ajustaron con los casos reales (`4d7886f`).
+- La ejecución automática pasa a F-023 (timer de systemd, no cron).
+- Pendiente de datos (no de código): enlazar los 2 tramos de la multideporte
+  del 2019-07-21 que se descargaron antes de la corrección (ver F-025).
+- [x] Límites verificados en la página de la app (2026-12-12):
+      generales 200 peticiones/15 min y 2.000/día; **lectura 100/15 min y
+      1.000/día** (todo lo que hace el recolector son lecturas). El
+      contador de 15 min se reinicia en los cuartos de hora en punto y el
+      diario a medianoche UTC. Con ~3 lecturas por actividad exclusiva salen
+      ≈ 30 actividades cada 15 min y ≈ 300 al día, menos las páginas del
+      listado (200 actividades por página). Leer las cabeceras
+      `X-ReadRateLimit-Limit/Usage` para frenar antes del 429.
+
+
+#### F-014 · Enlaces entre fuentes de actividades
+- Estado: dividida · Creada: 2026-12-12 · Origen: F-005
+- Cerrada: 2026-12-12 · Rama: `feature/F-013-strava` · → F-013, F-024, F-025
+
+Tabla `activity_links` que empareje la misma actividad en distintas fuentes
+(Garmin ↔ Strava, Polar ↔ Strava) y detecte duplicados dentro de una misma
+fuente. Permite a la app mostrar una "línea de vida" única, priorizando el
+dato más original.
+- [x] Tabla `activity_links` (esquema v2) con `method` (`external_id`,
+      `start_time`, `manual`) y FKs a las dos actividades.
+- [x] Enlaces Strava → Garmin (los crea el recolector de Strava).
+- Lo que falta sigue en F-024 (otras parejas y duplicados dentro de una
+  fuente) y F-025 (revincular).
+
 
 ### Bugs
 
