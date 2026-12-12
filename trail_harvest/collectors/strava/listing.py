@@ -16,13 +16,17 @@ from typing import Any, TypeVar
 
 from ...common import db
 from .client import StravaSource
-from .models import RemoteActivity, garmin_id_from_external
+from .models import RemoteActivity, garmin_ids_from_external, guess_origin
 
 T = TypeVar("T")
 Caller = Callable[[Callable[[], T], str], T]
 
 GARMIN = "garmin"
 START_TOLERANCE_S = 60
+SAME_START_S = 2
+# Si Strava dice que viene de Garmin, se busca más lejos: en natación en
+# piscina el inicio puede diferir varios minutos entre las dos plataformas.
+GARMIN_ORIGIN_TOLERANCE_S = 900
 DURATION_TOLERANCE = 0.05  # 5 %
 DURATION_MIN_TOLERANCE_S = 60.0
 
@@ -128,29 +132,34 @@ def _durations_match(garmin_s: float | None, strava: RemoteActivity) -> bool:
 def find_garmin_duplicate(conn: sqlite3.Connection, a: RemoteActivity) -> tuple[str, str] | None:
     """``(id de Garmin, método)`` si la actividad de Strava ya está en Garmin.
 
-    1. ``external_id`` con el id de Garmin (``garmin_push_<id>``) y esa
-       actividad existe en la BD.
-    2. Una actividad de Garmin que empieza a ±60 s y dura lo mismo (±5 %, o
-       ±60 s en las cortas). Si hay varias, la de inicio más cercano.
+    1. ``external_id`` = ``garmin_push_<id>[-<id>…]`` y alguno de esos ids
+       existe en la BD (en las multideporte, la actividad padre). Ojo:
+       ``garmin_ping_<n>`` suele llevar un ``n`` que **no** es el id de la
+       actividad, así que este paso no siempre acierta.
+    2. Actividades de Garmin que empiezan a ±60 s (±15 min si la de Strava
+       viene de Garmin: ``external_id`` ``garmin_*`` o ``device_name``
+       Garmin). Se acepta la de inicio más cercano si:
+       - empieza en el mismo segundo (±2 s): misma grabación, aunque se haya
+         recortado en una de las dos plataformas;
+       - o la actividad de Strava viene de Garmin: la original tiene que estar;
+       - o la duración coincide (±5 %, mínimo ±60 s).
     """
-    garmin_id = garmin_id_from_external(a.external_id)
-    if garmin_id is not None and db.find_by_id(conn, GARMIN, garmin_id) is not None:
-        return garmin_id, "external_id"
+    for garmin_id in garmin_ids_from_external(a.external_id):
+        if db.find_by_id(conn, GARMIN, garmin_id) is not None:
+            return garmin_id, "external_id"
     if a.start_time_utc is None:
         return None
-    rows = db.find_near_start(
-        conn,
-        GARMIN,
-        _shift(a.start_time_utc, -START_TOLERANCE_S),
-        _shift(a.start_time_utc, START_TOLERANCE_S),
-    )
+    from_garmin = guess_origin(a.raw) == "garmin"
+    window = GARMIN_ORIGIN_TOLERANCE_S if from_garmin else START_TOLERANCE_S
+    rows = db.find_near_start(conn, GARMIN, _shift(a.start_time_utc, -window), _shift(a.start_time_utc, window))
     target = a.start_epoch or 0
     best: tuple[int, str] | None = None
     for row in rows:
-        if not _durations_match(row["duration_s"], a):
-            continue
         start = datetime.strptime(row["start_time_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
         gap = abs(int(start.timestamp()) - target)
+        same_start = gap <= SAME_START_S
+        if not (same_start or from_garmin or _durations_match(row["duration_s"], a)):
+            continue
         if best is None or gap < best[0]:
             best = (gap, row["activity_id"])
     return (best[1], "start_time") if best else None

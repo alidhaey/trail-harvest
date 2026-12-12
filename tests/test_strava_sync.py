@@ -62,7 +62,7 @@ def test_garmin_duplicates_are_linked_not_downloaded(data_dir: Path) -> None:
     activities = [
         strava_activity(303, "2020-01-03T08:00:00Z", external_id="garmin_push_9003"),
         strava_activity(302, "2020-01-02T08:00:30Z", elapsed=3650),  # misma hora ±60 s y duración
-        strava_activity(301, "2020-01-01T08:00:00Z", elapsed=1800),  # misma hora, otra duración
+        strava_activity(301, "2020-01-01T08:00:40Z", elapsed=1800),  # hora cercana, otra duración
     ]
     add_garmin(data_dir, "9003", "2020-01-03T07:59:00Z")
     add_garmin(data_dir, "9002", "2020-01-02T08:00:00Z", duration_s=3600)
@@ -241,3 +241,54 @@ def test_queued_activity_is_linked_if_garmin_caught_up(data_dir: Path) -> None:
     assert (row["status"], row["local_path"]) == ("done", None)
     link = _rows(data_dir, "SELECT linked_activity_id FROM activity_links WHERE activity_id='206'")
     assert link[0][0] == "9206"
+
+
+def test_same_start_or_garmin_origin_links_despite_duration(data_dir: Path) -> None:
+    # Casos reales: Strava guarda garmin_ping_<n> (n no es el id de Garmin) y
+    # la duración difiere porque se recortó en una de las dos plataformas.
+    trimmed = strava_activity(403, "2026-11-10T06:32:56Z", elapsed=4328, external_id="garmin_ping_655388311617")
+    edited = strava_activity(402, "2023-09-18T05:42:46Z", elapsed=2836, external_id="fitfiletools (3).fit")
+    near = strava_activity(401, "2023-01-01T08:00:40Z", elapsed=900)
+    near["device_name"] = "Garmin fēnix 5S"
+    other = strava_activity(400, "2022-01-01T08:00:30Z", elapsed=900)  # ni mismo segundo ni Garmin
+    add_garmin(data_dir, "25027880966", "2026-11-10T06:32:56Z", duration_s=2707.6)
+    add_garmin(data_dir, "12053256224", "2023-09-18T05:42:46Z", duration_s=3601.6)
+    add_garmin(data_dir, "9401", "2023-01-01T08:00:00Z", duration_s=3600)
+    add_garmin(data_dir, "9400", "2022-01-01T08:00:00Z", duration_s=3600)
+
+    result = run_strava(data_dir, FakeStrava([trimmed, edited, near, other]), limit=0)
+
+    links = dict(tuple(r) for r in _rows(data_dir, "SELECT activity_id, linked_activity_id FROM activity_links"))
+    assert links == {"403": "25027880966", "402": "12053256224", "401": "9401"}
+    assert result.linked == 3
+
+
+def test_garmin_origin_swim_with_start_minutes_apart_is_linked(data_dir: Path) -> None:
+    swim = strava_activity(500, "2022-11-22T20:02:12Z", elapsed=2953, external_id="garmin_ping_248168471865")
+    stranger = strava_activity(501, "2022-11-23T20:02:12Z", elapsed=2953)  # sin origen Garmin: ±60 s
+    add_garmin(data_dir, "10020808461", "2022-11-22T19:59:58Z", duration_s=975.9)
+    add_garmin(data_dir, "10020808462", "2022-11-23T19:59:58Z", duration_s=975.9)
+
+    result = run_strava(data_dir, FakeStrava([stranger, swim]), limit=0)
+
+    links = dict(tuple(r) for r in _rows(data_dir, "SELECT activity_id, linked_activity_id FROM activity_links"))
+    assert links == {"500": "10020808461"}
+    assert result.linked == 1
+
+
+def test_multisport_leg_links_to_garmin_parent(data_dir: Path) -> None:
+    # Caso real: los tramos de una multideporte llevan todos los ids; en la BD
+    # de Garmin solo está la actividad padre (3866640556), a otra hora.
+    ext = "garmin_push_3866640603-3866640619-3866640556-3866640627"
+    ride = strava_activity(601, "2019-07-21T08:20:17Z", elapsed=5408, external_id=ext)
+    run = strava_activity(602, "2019-07-21T08:41:23Z", elapsed=1252, external_id=ext)
+    add_garmin(data_dir, "3866640556", "2019-07-21T06:50:08Z", duration_s=6151.5)
+
+    result = run_strava(data_dir, FakeStrava([run, ride]), limit=0)
+
+    links = _rows(data_dir, "SELECT activity_id, linked_activity_id, method FROM activity_links ORDER BY activity_id")
+    assert [tuple(r) for r in links] == [
+        ("601", "3866640556", "external_id"),
+        ("602", "3866640556", "external_id"),
+    ]
+    assert result.linked == 2

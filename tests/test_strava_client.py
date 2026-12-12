@@ -27,7 +27,7 @@ from trail_harvest.collectors.strava.client import (
     StravaApiSource,
 )
 from trail_harvest.collectors.strava.download import streams_to_gpx
-from trail_harvest.collectors.strava.models import RemoteActivity, garmin_id_from_external, guess_origin
+from trail_harvest.collectors.strava.models import RemoteActivity, garmin_ids_from_external, guess_origin
 from trail_harvest.common import db
 from trail_harvest.common.logging_setup import redact
 
@@ -323,9 +323,14 @@ def test_remote_activity_strips_fake_local_z() -> None:
 
 
 def test_origin_and_garmin_external_id() -> None:
-    assert garmin_id_from_external("garmin_push_12345678901") == "12345678901"
-    assert garmin_id_from_external("garmin_ping_99") == "99"
-    assert garmin_id_from_external("12345.fit") is None
+    assert garmin_ids_from_external("garmin_push_12345678901") == ["12345678901"]
+    assert garmin_ids_from_external("garmin_ping_99") == ["99"]
+    assert garmin_ids_from_external("garmin_push_3866640603-3866640619-3866640556") == [
+        "3866640603",
+        "3866640619",
+        "3866640556",
+    ]
+    assert garmin_ids_from_external("12345.fit") == []
     assert guess_origin({"external_id": "garmin_push_1"}) == "garmin"
     assert guess_origin({"device_name": "Polar V800"}) == "polar"
     assert guess_origin({"device_name": "Strava iPhone App"}) == "strava"
