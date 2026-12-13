@@ -5,6 +5,11 @@ Layout (relativo a ``--data-dir``)::
     garmin/activities/YYYY/MM/<activity_id>/
         original.zip     # tal cual lo entrega Garmin
         original.fit     # extraído, si el zip contiene un único .fit
+        original.gpx     # extraído, si el zip contiene un único .gpx (F-020)
+        original.tcx     # extraído, si el zip contiene un único .tcx (F-020)
+
+Si Garmin entrega el original sin comprimir (un FIT, GPX o TCX suelto), se
+guarda solo como ``original.fit``/``.gpx``/``.tcx``, sin ``original.zip``.
         activity.gpx     # si se pide gpx
         activity.tcx     # si se pide tcx
         activity.json    # si se pide json (detalle completo)
@@ -23,6 +28,7 @@ import json
 import logging
 import sqlite3
 import zipfile
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,6 +48,10 @@ Caller = Callable[[Callable[[], T], str], T]
 FILE_NAMES: dict[str, str] = {
     "original_zip": "original.zip",
     "original_fit": "original.fit",
+    # F-020: el original de una actividad importada (p. ej. un GPX de Runtastic).
+    # No confundir con ``gpx``/``tcx``, que son exportaciones que genera Garmin.
+    "original_gpx": "original.gpx",
+    "original_tcx": "original.tcx",
     "gpx": "activity.gpx",
     "tcx": "activity.tcx",
     "json": "activity.json",
@@ -73,25 +83,61 @@ def _is_fit(data: bytes) -> bool:
     return len(data) >= 12 and data[8:12] == b".FIT"
 
 
-def _extract_single_fit(zip_bytes: bytes) -> bytes | None:
-    """Devuelve el FIT si el zip contiene exactamente uno; si no, ``None``."""
+def _loose_xml_kind(data: bytes) -> str | None:
+    """``original_gpx``/``original_tcx`` si Garmin devolvió un GPX/TCX sin comprimir.
+
+    Se reconoce por el contenido (empieza por ``<`` y su elemento raíz es
+    ``<gpx`` o ``<TrainingCenterDatabase`` en los primeros bytes); un zip
+    empieza por ``PK`` y nunca coincide.
+    """
+    head = data[:4096].lstrip(b"\xef\xbb\xbf \t\r\n")
+    if not head.startswith(b"<"):
+        return None
+    if b"<gpx" in head:
+        return "original_gpx"
+    if b"<TrainingCenterDatabase" in head:
+        return "original_tcx"
+    return None
+
+
+# Extensión del único fichero del zip → formato con el que se extrae.
+ORIGINAL_KINDS: dict[str, str] = {
+    ".fit": "original_fit",
+    ".gpx": "original_gpx",
+    ".tcx": "original_tcx",
+}
+
+
+@dataclass(frozen=True)
+class ExtractedOriginal:
+    kind: str  # 'original_fit' | 'original_gpx' | 'original_tcx'
+    data: bytes
+
+
+def extract_single_original(zip_bytes: bytes) -> ExtractedOriginal | None:
+    """Devuelve el fichero si el zip contiene exactamente uno .fit, .gpx o .tcx.
+
+    Con cualquier otro contenido (varios ficheros, otra extensión) devuelve
+    ``None`` y solo se guarda el zip. Lanza ``InvalidFileError`` si no es un zip.
+    """
     try:
         with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
             members = [m for m in zf.infolist() if not m.is_dir()]
-            fits = [m for m in members if m.filename.lower().endswith(".fit")]
-            if len(members) == 1 and len(fits) == 1:
-                return zf.read(fits[0])
+            if len(members) == 1:
+                kind = ORIGINAL_KINDS.get(Path(members[0].filename).suffix.lower())
+                if kind is not None:
+                    return ExtractedOriginal(kind, zf.read(members[0]))
             log.info(
-                "El zip contiene %d ficheros (%d .fit); se guarda solo el zip",
+                "El zip contiene %d ficheros (%s); se guarda solo el zip",
                 len(members),
-                len(fits),
+                ", ".join(m.filename for m in members[:5]) or "vacío",
             )
             return None
-    except zipfile.BadZipFile as e:
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, OSError, EOFError) as e:
         raise InvalidFileError(f"El original no es un zip válido: {e}") from e
 
 
-class _Writer:
+class ActivityWriter:
     def __init__(self, data_dir: Path, rel_dir: str) -> None:
         self.data_dir = data_dir
         self.rel_dir = rel_dir
@@ -134,7 +180,7 @@ def download_activity(
     ``RetriesExhaustedError``/``AuthRequiredError`` (hay que parar).
     """
     activity_id: str = row["activity_id"]
-    w = _Writer(data_dir, activity_rel_dir(activity_id, row["start_time_local"], row["start_time_utc"]))
+    w = ActivityWriter(data_dir, activity_rel_dir(activity_id, row["start_time_local"], row["start_time_utc"]))
     w.abs_dir.mkdir(parents=True, exist_ok=True)
     remove_stale_tmp(w.abs_dir)
 
@@ -169,14 +215,15 @@ def download_activity(
     return DownloadOutcome(rel_dir=w.rel_dir, files=w.files)
 
 
-def _download_original(source: GarminSource, call: Caller[Any], activity_id: str, w: _Writer) -> None:
+def _download_original(source: GarminSource, call: Caller[Any], activity_id: str, w: ActivityWriter) -> None:
     data = w.existing("original_zip")
     if data is None:
-        fit_only = w.existing("original_fit")
-        if fit_only is not None and not w.path("original_zip").exists():
-            # Caso: Garmin devolvió un FIT suelto en una ejecución anterior.
-            w.record("original_fit", fit_only)
-            return
+        # Caso: Garmin devolvió un FIT (o GPX/TCX, F-020) suelto en una ejecución anterior.
+        for kind in ORIGINAL_KINDS.values():
+            loose = w.existing(kind)
+            if loose is not None:
+                w.record(kind, loose)
+                return
         try:
             data = call(lambda: source.download(activity_id, Format.ORIGINAL), f"original {activity_id}")
         except NotAvailableError:
@@ -187,15 +234,25 @@ def _download_original(source: GarminSource, call: Caller[Any], activity_id: str
         if _is_fit(data):
             w.write("original_fit", data)
             return
-        fit = _extract_single_fit(data)  # valida el zip antes de guardarlo
+        loose_kind = _loose_xml_kind(data)
+        if loose_kind is not None:
+            log.info("  Garmin devolvió un %s suelto (sin zip)", FILE_NAMES[loose_kind])
+            w.write(loose_kind, data)
+            return
+        extracted = extract_single_original(data)  # valida el zip antes de guardarlo
         w.write("original_zip", data)
     else:
         w.record("original_zip", data)
-        fit = _extract_single_fit(data)
+        extracted = extract_single_original(data)
 
-    if fit is not None:
-        cached = w.existing("original_fit")
-        if cached is not None and cached == fit:
-            w.record("original_fit", cached)
-        else:
-            w.write("original_fit", fit)
+    if extracted is not None:
+        write_extracted(w, extracted)
+
+
+def write_extracted(w: ActivityWriter, extracted: ExtractedOriginal) -> None:
+    """Escribe el original extraído; si ya está en disco igual, solo lo registra."""
+    cached = w.existing(extracted.kind)
+    if cached is not None and cached == extracted.data:
+        w.record(extracted.kind, cached)
+    else:
+        w.write(extracted.kind, extracted.data)

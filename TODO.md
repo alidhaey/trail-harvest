@@ -128,7 +128,7 @@ nada a Garmin, para facilitar la lectura a la app.
 El lock usa `fcntl`: solo funciona en Linux/macOS.
 
 #### F-020 · Extraer el original GPX/TCX cuando el zip no trae FIT
-- Estado: refinada · Creada: 2026-12-12 · Origen: primera sincronización completa (2026-12-12)
+- Estado: en curso (rama `feature/F-020-original-gpx-tcx`) · Creada: 2026-12-12 · Origen: primera sincronización completa (2026-12-12)
 
 Observado en la primera sincronización: las actividades más antiguas
 (agosto de 2015 – febrero de 2017, 58, todas de ciclismo) no tienen FIT. Su `original.zip` contiene un único `<id>_ACTIVITY.gpx`. Se importaron en
@@ -138,14 +138,19 @@ asociado). Por su `creator="Runtastic: …"` y sus nombres
 confirmado por el usuario (ver F-021). Hoy solo se guarda el zip, así que la
 app tendría que descomprimirlo.
 
-- [ ] Si el zip contiene un único fichero `.gpx` o `.tcx`, extraerlo como
+- [x] Si el zip contiene un único fichero `.gpx` o `.tcx`, extraerlo como
       `original.gpx` / `original.tcx`, igual que ya se hace con `original.fit`.
-- [ ] Registrarlo en `files` con el formato `original_gpx` / `original_tcx`.
-- [ ] Reprocesar **en local** las actividades ya descargadas (subcomando o
+- [x] Registrarlo en `files` con el formato `original_gpx` / `original_tcx`.
+- [x] Reprocesar **en local** las actividades ya descargadas (subcomando o
       paso de mantenimiento que recorra los `original.zip` sin FIT), sin
       volver a pedir nada a Garmin.
-- [ ] Actualizar el layout y la lista de formatos de `files` en el contrato
+- [x] Actualizar el layout y la lista de formatos de `files` en el contrato
       de datos del README.
+- Hecho: subcomando `extract-originals` (`--dry-run`; idempotente; mismo
+  lock que `sync`; comprueba el sha256 del zip). Además, si Garmin
+  devuelve un GPX/TCX suelto (sin zip), se guarda como `original.gpx`/`.tcx`,
+  igual que el FIT suelto. Tests sin red en
+  `test_download.py` y `test_extract_originals.py`.
 - Relacionada: F-018 (generar GPX/GeoJSON a partir del FIT).
 
 #### F-022 · Aprovechar la exportación ZIP de la cuenta de Strava

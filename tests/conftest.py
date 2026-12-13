@@ -35,10 +35,24 @@ def fit_bytes(activity_id: str) -> bytes:
 
 
 def zip_with_fit(activity_id: str) -> bytes:
+    return zip_of({f"{activity_id}_ACTIVITY.fit": fit_bytes(activity_id)})
+
+
+def zip_of(members: dict[str, bytes]) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr(f"{activity_id}_ACTIVITY.fit", fit_bytes(activity_id))
+        for name, data in members.items():
+            zf.writestr(name, data)
     return buf.getvalue()
+
+
+def gpx_bytes(activity_id: str) -> bytes:
+    """GPX como el de las actividades de Runtastic importadas en Garmin (F-020)."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<gpx version="1.1" creator="Runtastic: Life is short - live long, http://www.runtastic.com">'
+        f"<metadata><name>runtastic_{activity_id}</name></metadata></gpx>\n"
+    ).encode()
 
 
 class FakeSource:
@@ -47,6 +61,7 @@ class FakeSource:
     ``list_errors``: excepciones a lanzar en las próximas llamadas de listado.
     ``download_errors[(id, fmt)]``: excepciones a lanzar (en orden) al descargar.
     ``unavailable``: pares (id, fmt) que dan 404.
+    ``originals[id]``: bytes del original de esa actividad (por defecto, un zip con un FIT).
     """
 
     def __init__(self, activities: list[dict[str, Any]]) -> None:
@@ -56,6 +71,7 @@ class FakeSource:
         self.download_errors: dict[tuple[str, Format], deque[BaseException]] = defaultdict(deque)
         self.detail_errors: dict[str, deque[BaseException]] = defaultdict(deque)
         self.unavailable: set[tuple[str, Format]] = set()
+        self.originals: dict[str, bytes] = {}
 
     def _filtered(self, since: date | None, until: date | None) -> list[dict[str, Any]]:
         out = []
@@ -82,7 +98,7 @@ class FakeSource:
         if (activity_id, fmt) in self.unavailable:
             raise NotAvailableError("404")
         if fmt is Format.ORIGINAL:
-            return zip_with_fit(activity_id)
+            return self.originals.get(activity_id) or zip_with_fit(activity_id)
         return f"<{fmt.value} id='{activity_id}'/>".encode()
 
     def get_activity(self, activity_id: str) -> dict[str, Any]:
