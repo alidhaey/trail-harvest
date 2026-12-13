@@ -445,6 +445,13 @@ Garmin:
 - GPX/TCX: no están documentados en la Personal API. Se intentan por
   `/download-service/export/{gpx,tcx}/activity/{id}`. Un 403 se trata como
   "formato no ofrecido": `unavailable`, y no se vuelve a intentar en esa ejecución.
+  **Verificado el 2026-12-13 (F-016):** esas rutas responden **404**, no 403,
+  incluso en una actividad con GPS (ciclismo de montaña de 24 km con su FIT
+  de 245 KB). Así que con la Personal API nunca hay GPX/TCX de Garmin. Un 404
+  se registra como `unavailable` de esa actividad y se vuelve a intentar en
+  la siguiente, porque con el login también significa «sin recorrido». No se
+  cambió para cortar tras el primer 404: por defecto solo se pide `original`.
+  El recorrido sale del FIT (F-018).
 - Referencias: [documentación](https://developer.garmin.com/gc-developer-program/personal/personal-api/)
   y [cliente oficial](https://github.com/garmin/connect-personal-api-python).
 
