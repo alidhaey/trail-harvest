@@ -42,7 +42,7 @@ El uso diario está en el [README](../README.md).
 Strava (`collectors/strava/`) tiene la misma forma:
 
 ```
-                    cli.py  (auth / sync)
+                    cli.py  (auth / sync / relink)
                        │
                     sync.py  ── listing.py (cursor `before` + duplicados de Garmin)
                        │     (StravaCollector sobre common/runner.py)
@@ -109,6 +109,7 @@ meses en vez de por tandas:
 | `collectors/strava/listing.py` | Listado con cursor `before`, parada incremental/`--full`/`--since`, `find_garmin_duplicate`. |
 | `collectors/strava/download.py` | Una actividad exclusiva: `activity.json`, `streams.json`, `laps.json`, `activity.gpx` desde streams. |
 | `collectors/strava/sync.py` | `StravaCollector`: listado con reparto exclusivas/duplicados, recomprobación antes de descargar (`before_item`), origen tras la descarga (`after_done`), política `daily_limit` y estimación por presupuesto. |
+| `collectors/strava/relink.py` | `relink` (F-025): enlaza con Garmin, en local, las exclusivas ya descargadas, con `find_garmin_duplicate` y el detalle guardado. |
 | `collectors/strava/models.py` | `RemoteActivity` (hora local sin la `Z` falsa), `Format`, `guess_origin`, `garmin_id_from_external`. |
 | `cli.py` | `sync --all` / `sync FUENTE…`: plan (fuentes y `argv` de cada una), validación previa con el parser de cada recolector, ejecución seguida aislando fallos, resumen y código de salida. |
 | `config.py` | `config.toml` con `tomllib`: `data_dir`, `sources`, una sección de opciones por fuente (`options_to_argv`); rechaza cuentas, claves desconocidas y valores anidados. |
@@ -243,6 +244,28 @@ Ojo: en `garmin_ping_<n>`, `n` **no** es el id de la actividad en Garmin
 (es otro identificador interno), así que esas actividades se emparejan por
 hora. Las reglas salen de revisar los no emparejados del primer dry-run real
 (2026-12-12): 1200 en Strava → 864 enlazadas y 336 exclusivas.
+
+### Mantenimiento local: `relink` (Strava, F-025)
+
+Una exclusiva ya descargada no vuelve a pasar por `find_garmin_duplicate`:
+si Garmin la trae después (p. ej. un backfill de Garmin posterior) o las
+reglas mejoran, se queda sin enlazar. Caso real: los 2 tramos de la
+multideporte del 2019-07-21, enlazados a mano el 2026-12-12.
+
+1. Sin BD → código 2. `--dry-run`: BD en solo lectura, sin lock ni log. Si
+   no, el lock de Strava (`.lock-strava`) y migraciones.
+2. Candidatas (`relink.candidates`): Strava, `done`, con `local_path` y sin
+   fila en `activity_links`, de la más antigua a la más reciente.
+3. Datos de cada una: `summary_json` completado con el `activity.json`
+   guardado (si se puede leer). El detalle trae `device_name`, que el
+   listado no trae: con él `guess_origin` reconoce una grabación de un
+   Garmin y la ventana pasa a ±15 min, como al listar las que sí lo dicen
+   en `external_id`.
+4. `find_garmin_duplicate` (sin cambios) → `db.add_link` en su propia
+   transacción. No se toca `activities` ni `files`.
+
+Idempotente: lo enlazado deja de ser candidato. No hay red, así que no hay
+ritmo ni autenticación.
 
 ### Diferencias en Lichess
 
@@ -504,6 +527,9 @@ Garmin:
 | Extraer también un `.gpx`/`.tcx` único como `original.gpx`/`original.tcx` (F-020) | Las actividades importadas (Runtastic) no tienen FIT; sin esto la app tendría que descomprimir el zip. Formatos nuevos `original_gpx`/`original_tcx`, distintos de `gpx`/`tcx` (exportaciones generadas por Garmin), para no pisarlos y para que la app sepa cuál es el fichero subido. Solo amplía el contrato: no hay migración (`files.format` es texto libre). |
 | Reproceso como subcomando aparte (`extract-originals`), no dentro de `sync` (F-020) | Es un arreglo puntual del histórico: no tiene sentido recorrer los zips en cada arranque. Al no tocar la red, no necesita autenticación ni ritmo. No se registra en `sync_runs` (`mode` solo admite `sync`/`dry-run` y cambiar el `CHECK` exige reconstruir la tabla). |
 | GPX/TCX suelto (sin zip) como `original.gpx`/`.tcx` (F-020) | No se ha visto nunca, pero ya se admitía el FIT suelto: sin esto, la actividad quedaría en `error` cinco veces. Se reconoce por el contenido (`<gpx`, `<TrainingCenterDatabase` al principio); cualquier otro XML sigue siendo un original no válido. |
+| `relink` conserva los ficheros del duplicado (F-025) | Ya se descargaron y no se pueden volver a pedir gratis (3 lecturas del presupuesto diario cada una). Pueden tener datos que la copia de Garmin no tiene. La línea de vida se basa en `activity_links`, no en `local_path`, así que no hace falta borrarlos. |
+| `relink` como subcomando aparte, no dentro de `sync` (F-025) | Mismo criterio que `extract-originals`: es local y rara vez hace falta. Dentro de `sync` costaría repasar todas las exclusivas en cada arranque. |
+| `relink` usa el detalle guardado además del resumen (F-025) | El resumen del listado no trae `device_name`; sin él, una actividad grabada con un Garmin y subida a Strava por otro camino solo se enlazaría con la regla estricta (±60 s y duración). |
 | Comprobar el sha256 del zip antes de extraer (F-020) | Es la única copia de esos GPX: si el zip en disco no es el que se descargó, mejor avisar que registrar algo dudoso. |
 | Carpeta `YYYY/MM` por fecha **local** | Decisión del usuario: coincide con cómo se recuerdan las actividades. |
 | `activity_id` como `TEXT` | Válido para cualquier plataforma (Strava…). |
@@ -577,6 +603,7 @@ Piezas de `tests/conftest.py`:
 | `test_runner.py` | `common/runner.py` con un recolector mínimo sin cola: `sync_runs` y estado, dry-run sin escrituras, clasificación de cada tipo de parada, lock propio, `parse_formats`. |
 | `test_cli.py` | Valores por defecto, validación y que no exista ningún argumento de credenciales. |
 | `test_strava_sync.py` | Strava de principio a fin con `FakeStrava`: primera sincronización y layout, duplicados por `external_id` y por hora, parada incremental, dry-run sin escrituras, `--full` reanudable por cursor, `--since/--until`, actividad manual sin streams, límite diario, 429, reanudación con ficheros ya escritos, `--formats`, locks separados, enlace al recomprobar. |
+| `test_strava_relink.py` | `relink` (F-025): enlaza las exclusivas descargadas que Garmin trajo después conservando ficheros, carpeta y estado; segunda ejecución sin cambios; dry-run sin escrituras; `device_name` del detalle guardado amplía la ventana (y sin él, la regla estricta); detalle ilegible; `external_id`; solo `done` sin enlazar; lock de Strava (no el de Garmin); CLI (log y códigos 0/2/4). |
 | `test_strava_client.py` | Tokens (reutilizar, renovar y guardar el refresh token rotado, 400 → `auth`), URL de autorización, `state`, permisos, servidor local de callback, cliente HTTP (cursor, 401, 404, ids no numéricos), `RateBudget` (espera de ventana, límite diario, cambio de día, 429), modelos, GPX, migración v1→v2, redacción y CLI. |
 
 **Regla: ningún test hace peticiones reales.** Para probar contra Garmin se
