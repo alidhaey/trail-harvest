@@ -14,8 +14,9 @@ Recolectores disponibles:
 | Garmin Connect: actividades | `python -m trail_harvest.collectors.garmin` |
 | Strava: actividades (API v3) | `python -m trail_harvest.collectors.strava` |
 | Lichess: partidas de ajedrez | `python -m trail_harvest.collectors.lichess` |
+| Chess.com: partidas de ajedrez | `python -m trail_harvest.collectors.chesscom` |
 
-Previstos: partidas de ajedrez de Chess.com y FICS. Las funcionalidades, ideas y bugs previstos y cerrados se registran
+Previsto: partidas de ajedrez de FICS. Las funcionalidades, ideas y bugs previstos y cerrados se registran
 en [TODO.md](TODO.md).
 
 ---
@@ -36,7 +37,7 @@ python3 -m venv .venv
 Dependencias: `garminconnect` (serie 0.3.x, ≥ 0.3.22), `curl_cffi` y
 `requests` (que ya instala `garminconnect`). Nada más.
 
-Tests (sin red: los clientes de Garmin, Strava y Lichess se sustituyen por unos falsos):
+Tests (sin red: los clientes de Garmin, Strava, Lichess y Chess.com se sustituyen por unos falsos):
 
 ```bash
 .venv/bin/python -m pytest
@@ -707,6 +708,145 @@ otro token y ejecuta `token`». El log va a `<data-dir>/logs/lichess-YYYY-MM-DD.
 
 ---
 
+## Chess.com
+
+Recoge **todas tus partidas de ajedrez de Chess.com** por su API pública
+(*Published-Data*): una fila por partida en `chess_games` y la respuesta
+original de cada mes en `chess/chesscom/<cuenta>/`. Como en Lichess, no hay
+cola de descarga: el archivo mensual ya trae la partida entera.
+
+- **Sin token ni contraseña.** La API es pública; solo hace falta tu nombre
+  de usuario, que se guarda una vez con `user` (no es un secreto, pero
+  tampoco va en el repo).
+- **Por meses.** Chess.com publica cada partida en el archivo del mes en que
+  **terminó** (UTC). Los meses cerrados no se vuelven a pedir; el mes en
+  curso, sí, en cada sync.
+- **Correspondencia (*daily*)**: el archivo solo trae partidas terminadas,
+  así que una partida larga aparece sola en el mes en que acaba, sin nada que
+  vigilar.
+- **Sin análisis ni precisión**: no se piden (decisión de F-009).
+
+### 1. Usuario (una vez)
+
+```bash
+.venv/bin/python -m trail_harvest.collectors.chesscom user TU_USUARIO
+```
+
+Comprueba con Chess.com que el usuario existe y lo guarda (en minúsculas) en
+`~/.config/trail-harvest/chesscom-user` con permisos `0600`. También vale la
+variable `CHESSCOM_USERNAME`, que tiene prioridad sobre el fichero, otro
+fichero con `--user-file`, o `--user` en cada `sync`, que manda sobre todo.
+El servicio de systemd usa el guardado.
+
+### 2. Guía de uso por escenarios
+
+```bash
+cd ~/repositorios/trail-harvest
+TC=".venv/bin/python -m trail_harvest.collectors.chesscom"
+DATA=~/datos/trail-harvest          # el MISMO --data-dir que Garmin y Strava
+```
+
+#### Escenario 1: primer uso (probar que funciona)
+
+```bash
+# 1. Guardar el usuario (solo la primera vez)
+$TC user TU_USUARIO
+
+# 2. Ver qué hay, sin escribir nada: pide TODOS los meses con partidas
+$TC sync --data-dir $DATA --dry-run
+
+# 3. Traerlo todo, con log detallado
+$TC sync --data-dir $DATA -v
+
+# 4. Revisar el resultado
+ls -R $DATA/chess/chesscom | head
+sqlite3 $DATA/trail-harvest.db "SELECT played_at_utc, speed, white, black, result, my_result
+  FROM chess_games WHERE source = 'chesscom' ORDER BY played_at_utc;"
+```
+
+Qué tienes que ver:
+- En el paso 2, `Chess.com: N meses con partidas de <cuenta>; se piden N`,
+  una línea por mes (`AAAA/MM: N partidas, +N nuevas`, con `· mes abierto`
+  en el actual) y `Partidas nuevas de <cuenta> en Chess.com: N` con las 20
+  más recientes. Al final, el **recuento**: las partidas puntuables según
+  las estadísticas de Chess.com frente a las de la BD.
+- En el paso 3, lo mismo con `· fichero actualizado` en cada mes, y las filas
+  en `chess_games`.
+
+No hay `--limit`: cada petición es un mes entero y se guarda antes de pedir
+el siguiente. Con unos años de partidas son unas decenas de peticiones. Si
+se corta (Ctrl+C, sin red, 429), **relanza el mismo comando**: sigue por el
+primer mes que no se guardó.
+
+#### Escenario 2: usos siguientes
+
+**Bajar lo nuevo:** el mismo `$TC sync --data-dir $DATA`. Pide solo el mes
+en curso (y el anterior, los dos primeros días del mes; ver *Comportamiento*).
+El fichero del mes solo se reescribe si la respuesta ha cambiado.
+
+**Consultas útiles:**
+
+```bash
+# Partidas por ritmo y resultado
+sqlite3 $DATA/trail-harvest.db "SELECT speed, my_result, COUNT(*) FROM chess_games
+  WHERE source = 'chesscom' GROUP BY speed, my_result;"
+
+# Últimas ejecuciones
+sqlite3 $DATA/trail-harvest.db "SELECT started_at, found, failed, stopped_reason, exit_code
+  FROM sync_runs WHERE source = 'chesscom' ORDER BY id DESC LIMIT 5;"
+```
+
+**Si el recuento no cuadra** (`Chess.com cuenta N partidas en sus
+estadísticas; en la BD hay M puntuables`): vuelve a pedir todos los meses
+con `--full`. No duplica nada. Las estadísticas se actualizan con retraso
+(12–24 h), así que justo después de jugar es normal que no cuadre.
+
+**Automático**: el [timer de systemd](#ejecución-automática-systemd) lo
+lanza en cada arranque, el último. Sin partidas nuevas tarda ~3 s (pide
+solo el mes en curso).
+
+**Cambiar de cuenta:** `$TC user OTRO_USUARIO`. Cada cuenta tiene su
+carpeta y su cursor.
+
+### Opciones de `sync` (Chess.com)
+
+| Opción | Por defecto | Descripción |
+|---|---|---|
+| `--data-dir PATH` | *(obligatoria)* | Carpeta raíz. La misma que Garmin y Strava. |
+| `--user NOMBRE` | el guardado con `user` | Cuenta de Chess.com. |
+| `--dry-run` | | Solo informa: no escribe ficheros, BD ni log. |
+| `--full` | | Ignora el cursor y vuelve a pedir todos los meses (sin duplicar). |
+| `--max-cooldowns N` | 1 | Si Chess.com sigue limitando (429): enfriamientos (10–20 min) antes de parar con código 75. |
+| `--user-file PATH` | `$CHESSCOM_USERNAME` o `~/.config/trail-harvest/chesscom-user` | Fichero del usuario (también en `user`). |
+| `-v`, `--verbose` | | Log detallado en consola. |
+
+### Comportamiento con la API (Chess.com)
+
+- **Una petición a la vez**, con 1–3 s de pausa entre meses: Chess.com no
+  limita las peticiones en serie, pero responde 429 a las paralelas.
+- **429**: espera 1 minuto y reintenta, con el ritmo adaptativo común
+  (`sync_state` con `source='chesscom'`). **5xx o red**: reintentos con
+  backoff; si persiste, código 75 con lo ya guardado intacto.
+- **404/410** (el usuario no existe o está cerrado): código 3, «guarda el
+  correcto con `user`».
+- **Cursor** (`sync_state`, clave `month_cursor:<cuenta>`): primer mes que
+  aún puede cambiar. Chess.com refresca sus datos cada 12–24 h, así que un
+  mes se da por **cerrado 2 días después de terminar**: hasta entonces se
+  sigue pidiendo, y así entran las partidas de las últimas horas del mes.
+- **Mes ilegible** (JSON roto): se cuenta como fallo (código 1), no se
+  guarda y el cursor se queda en ese mes para reintentarlo la próxima vez.
+  Una **partida** ilegible también cuenta como fallo, pero queda en el
+  fichero en bruto.
+- **Recuento**: suma victorias, derrotas y tablas de cada ritmo en
+  `/stats` y lo compara con las partidas puntuables de la BD (`/stats` no
+  cuenta las amistosas; comprobado con datos reales, 2026-12-13). Solo
+  avisa; si `/stats` falla, se omite.
+
+Los códigos de salida son los de Garmin (ver arriba). El log va a
+`<data-dir>/logs/chesscom-YYYY-MM-DD.log`.
+
+---
+
 ## Ejecución automática (systemd)
 
 El PC no está encendido a horas fijas, así que en vez de cron se usa un
@@ -716,11 +856,11 @@ arrancar. Las unidades están en [deploy/systemd/](deploy/systemd/):
 | Unidad | Qué hace |
 |---|---|
 | `trail-harvest.timer` | `OnStartupSec=5min`: lanza el servicio una vez por arranque. |
-| `trail-harvest.service` | `oneshot`: `garmin sync`, después `strava sync` y después `lichess sync`, todos con `--max-cooldowns 0` y sin `--limit`. |
+| `trail-harvest.service` | `oneshot`: `garmin sync`, después `strava sync`, `lichess sync` y `chesscom sync`, todos con `--max-cooldowns 0` y sin `--limit`. |
 
 - **Garmin va primero** para que Strava encuentre en la BD lo que acaba de
-  bajar y lo enlace en vez de descargarlo. Lichess no depende de ninguno y
-  va al final.
+  bajar y lo enlace en vez de descargarlo. Lichess y Chess.com no dependen
+  de ninguno y van al final.
 - Cada paso lleva el prefijo `-`: si uno falla (sin red, bloqueo, sesión
   caducada), los siguientes se ejecutan igual. Por eso el servicio siempre termina en
   verde; los fallos se ven en el journal y en `sync_runs`.
@@ -729,10 +869,11 @@ arrancar. Las unidades están en [deploy/systemd/](deploy/systemd/):
   quedarse esperando. Se arregla a mano con `$TH api-key` / `$TS auth` /
   `$TL token`. Lichess usa el token guardado para saber la cuenta; sin
   token, su paso termina con código 2 (falta `--user`) y los demás siguen.
+  Chess.com usa el usuario guardado con `$TC user`; sin él, igual: código 2.
 - Corre con `Nice=10` e E/S en clase `idle` para que no se note.
 - Las rutas usan `%h` (tu `$HOME`): repositorio en
   `~/repositorios/trail-harvest` y datos en `~/datos/trail-harvest`. Si los
-  tienes en otro sitio, edita `WorkingDirectory`, `DATA_DIR` y las tres
+  tienes en otro sitio, edita `WorkingDirectory`, `DATA_DIR` y las cuatro
   `ExecStart` del `.service`.
 
 > **`--user` no es un usuario de la sincronización.** Significa «las unidades
@@ -817,6 +958,7 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
 ├── logs/garmin-YYYY-MM-DD.log
 ├── logs/strava-YYYY-MM-DD.log
 ├── logs/lichess-YYYY-MM-DD.log
+├── logs/chesscom-YYYY-MM-DD.log
 ├── garmin/activities/YYYY/MM/<activity_id>/
 │   ├── original.zip     # fichero original tal cual lo entrega Garmin
 │   ├── original.fit     # FIT extraído (si el zip contiene un único .fit)
@@ -847,9 +989,12 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
   actividad solo figura como `done` cuando todos sus ficheros están en disco.
 - La lista exacta de ficheros de cada actividad está en la tabla `files`: es
   mejor consultarla que suponer qué existe.
-- **Ajedrez** *(v3; hoy, Lichess)*: `<plataforma>` es `lichess`,
+- **Ajedrez** *(v3; hoy, Lichess y Chess.com)*: `<plataforma>` es `lichess`,
   `chesscom` o `fics`; `<cuenta>`, el usuario propio en minúsculas; `YYYY/MM`,
-  el mes **UTC** de la partida. El contenido es el que da la plataforma, sin
+  un mes **UTC**: el del **inicio** de la partida en Lichess y el de su
+  **fin** en Chess.com (el del archivo en que la publica; una partida por
+  correspondencia puede haber empezado meses antes). Para la fecha de la
+  partida, usa `chess_games.played_at_utc`, no la ruta. El contenido es el que da la plataforma, sin
   tocar: `ndjson` (Lichess, una partida por línea), `json` (Chess.com, el
   archivo del mes) o `pgn`. En `ndjson` las partidas nuevas se añaden al
   final y las existentes no cambian; un `json` de Chess.com se sustituye
@@ -950,8 +1095,8 @@ aparecen como `(source, activity_id)` en esta tabla.
 
 #### `chess_games`: una fila por partida de ajedrez *(v3)*
 
-La tabla existe desde la v3. Hoy la rellena Lichess; Chess.com y FICS
-vendrán después. Las partidas no pasan por `activities` ni
+La tabla existe desde la v3. Hoy la rellenan Lichess y Chess.com; FICS
+vendrá después. Las partidas no pasan por `activities` ni
 `files`: el listado ya trae la partida entera, así que no hay cola de descarga.
 
 | Columna | Tipo | Descripción |
@@ -959,7 +1104,7 @@ vendrán después. Las partidas no pasan por `activities` ni
 | `source` | TEXT | `'lichess'`, `'chesscom'` o `'fics'`. |
 | `game_id` | TEXT | Id en la plataforma. PK: `(source, game_id)`. |
 | `account` | TEXT | Cuenta propia con la que se descargó (como la escribe la plataforma). |
-| `played_at_utc` | TEXT | Inicio de la partida en UTC. |
+| `played_at_utc` | TEXT | Inicio de la partida en UTC. En Chess.com, de `start_time` o del PGN; si no está, el fin. |
 | `white`, `black` | TEXT | Usuarios con blancas y negras. |
 | `my_color` | TEXT | `white` · `black` (`NULL` si no se sabe). |
 | `result` | TEXT | En notación PGN: `1-0`, `0-1`, `1/2-1/2` o `*` (sin terminar). |
@@ -1026,6 +1171,11 @@ trail_harvest/
 │   ├── client.py     # token (0600), cliente HTTP, exportación NDJSON, errores
 │   ├── models.py     # opciones, resultado, partida de Lichess → chess_games
 │   └── sync.py       # LichessCollector: tandas, cursor con partidas en curso, recuento
+├── collectors/chesscom/
+│   ├── cli.py        # argparse: user / sync
+│   ├── client.py     # usuario (0600), cliente HTTP de la API pública, errores
+│   ├── models.py     # opciones, resultado, partida de Chess.com → chess_games
+│   └── sync.py       # ChesscomCollector: meses, cursor con margen, recuento
 ├── collectors/strava/
 │   ├── cli.py        # argparse: auth / sync
 │   ├── auth.py       # OAuth2: servidor local de callback, tokens, renovación

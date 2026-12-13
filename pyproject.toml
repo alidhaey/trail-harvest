@@ -24,6 +24,7 @@ dev = ["pytest>=8"]
 trail-harvest-garmin = "trail_harvest.collectors.garmin.cli:main"
 trail-harvest-strava = "trail_harvest.collectors.strava.cli:main"
 trail-harvest-lichess = "trail_harvest.collectors.lichess.cli:main"
+trail-harvest-chesscom = "trail_harvest.collectors.chesscom.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["trail_harvest*"]

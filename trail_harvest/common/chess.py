@@ -6,8 +6,9 @@ ficheros en bruto con el mismo layout:
 
     <data-dir>/chess/<plataforma>/<cuenta>/YYYY/MM.<ext>
 
-- ``YYYY/MM`` es el mes **UTC** en que se jugó la partida (Chess.com archiva
-  así sus partidas).
+- ``YYYY/MM`` es un mes **UTC**: en Lichess, el del inicio de la partida;
+  en Chess.com, el de su **fin**, que es el mes del archivo en que la
+  publica (una partida por correspondencia puede empezar meses antes).
 - ``<cuenta>`` va en minúsculas: en las tres plataformas el nombre de
   usuario no distingue mayúsculas.
 - ``<ext>``: ``ndjson`` (Lichess: una partida por línea, tal cual llega del
@@ -67,7 +68,10 @@ def epoch_to_iso(seconds: float | None) -> str | None:
 
 
 def raw_rel_path(source: str, account: str, played_at_utc: str | None, ext: str) -> str:
-    """Ruta relativa del fichero en bruto del mes de la partida.
+    """Ruta relativa del fichero en bruto del mes de ``played_at_utc``.
+
+    Quien llama decide qué instante marca el mes: Lichess pasa el inicio y
+    Chess.com el primer día del mes de su archivo.
 
     Sin fecha, ``unknown`` (no debería pasar: las plataformas la dan siempre).
     """
