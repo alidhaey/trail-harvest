@@ -66,6 +66,19 @@ Lichess (`collectors/lichess/`) es más sencillo: no hay cola ni descarga.
      LichessApiSource (client.py: token opcional, exportación NDJSON)
 ```
 
+Chess.com (`collectors/chesscom/`) sigue el mismo esquema que Lichess, por
+meses en vez de por tandas:
+
+```
+                    cli.py  (user / sync)
+                       │
+                    sync.py  (ChesscomCollector: un mes por petición, cursor con margen)
+                       │     ── common/chess.py (color/resultado, layout en bruto)
+           ChesscomSource (Protocol, client.py)
+                       │
+    ChesscomApiSource (client.py: API pública, usuario guardado, sin token)
+```
+
 | Módulo | Responsabilidad |
 |---|---|
 | `collectors/garmin/cli.py` | Argumentos, validación, elección del método de autenticación, códigos de salida. |
@@ -86,6 +99,9 @@ Lichess (`collectors/lichess/`) es más sencillo: no hay cola ni descarga.
 | `common/runner.py` | Base común de una ejecución (F-006): `Collector` (lo que aporta cada recolector), `run()` (lock, migraciones, `sync_runs`, ritmo persistido, dry-run, clasificación de la parada, resumen), `download_phase` genérica, códigos de salida, `parse_formats`. |
 | `common/db.py` | Esquema, migraciones (`PRAGMA user_version`), consultas, enlaces entre fuentes, `chess_games` (v3: `ChessGameRecord`, `insert_chess_games`, `known_game_ids`). Genérico por `source`. |
 | `common/chess.py` | Utilidades de ajedrez para los recolectores: `my_color`, `my_result`, `pgn_result`, `epoch_to_iso`, `raw_rel_path` (layout en bruto) y `merge_ndjson` (añadir partidas al fichero del mes sin duplicar, atómico). |
+| `collectors/chesscom/client.py` | Usuario (`find_user`, `save_user`, `check_username`), protocolo `ChesscomSource`, errores, cliente HTTP `ChesscomApiSource`. |
+| `collectors/chesscom/models.py` | `ChesscomGame` (partida → `ChessGameRecord`, mes del archivo), `SyncOptions`, `SyncResult`. |
+| `collectors/chesscom/sync.py` | `ChesscomCollector`: meses desde el cursor, `month_settled`, escritura solo si cambia, recuento con `/stats`. |
 | `common/pacing.py` | `Pacer` (pausas), `RetryingCaller` (reintentos), `TransientError`, políticas. |
 | `common/fsutil.py` | `atomic_write_bytes/json`, limpieza de temporales, `RunLock` (`flock`). |
 | `common/logging_setup.py` | Consola + fichero diario, filtro que elimina tokens, claves y contraseñas. |
@@ -218,6 +234,40 @@ hora. Las reglas salen de revisar los no emparejados del primer dry-run real
   `account`) y `count.all`. Al terminar sin `--limit`, si BD + en curso <
   `count.all`, avisa y sugiere `--full`. Solo avisa: Lichess no documenta
   qué incluye ese número.
+
+### Diferencias en Chess.com
+
+- **Sin cola**, como Lichess (`has_queue = False`, todo en
+  `listing_phase`).
+- **Por meses.** `GET /pub/player/{usuario}` (nombre exacto de la cuenta),
+  `…/games/archives` (lista de meses con partidas) y `…/games/{YYYY}/{MM}`
+  por cada mes desde el cursor, en serie. Cada mes se guarda antes de pedir
+  el siguiente.
+- **Mes = mes de fin.** Chess.com archiva cada partida en el mes UTC en que
+  terminó, y solo las terminadas. El fichero en bruto usa ese mes
+  (`ChesscomGame.raw_path`), no el de `played_at_utc`: así cada fichero es
+  exactamente la respuesta de un mes. Por eso la correspondencia no necesita
+  nada especial (a diferencia de Lichess, no hay partidas en curso que
+  vigilar).
+- **Cursor con margen.** `sync_state['month_cursor:<cuenta>']` es el primer
+  mes que aún puede cambiar. Un mes está **cerrado** cuando han pasado
+  `settle_days` (2) desde su fin (`month_settled`): Chess.com refresca sus
+  datos cada 12–24 h, y sin margen se perderían las partidas de las últimas
+  horas del mes. El cursor avanza mes a mes (`pin or next_month(mes)`) y se
+  queda en el primero abierto o ilegible.
+- **Orden de escritura por mes:** el fichero se reescribe (atómico) solo si
+  los bytes de la respuesta cambian; después `insert_chess_games` de las
+  nuevas y el cursor en una transacción.
+- **Conversión.** `game_id` = `live/<n>` o `daily/<n>` (sacado de la URL;
+  los números de los dos tipos pueden coincidir). `played_at_utc`:
+  `start_time` (solo en *daily*), si no `UTCDate`/`UTCTime` del PGN, si no
+  `end_time`. Resultado: etiqueta `Result` del PGN; si no, los campos
+  `result` de cada lado (`win`, tablas según `DRAW_RESULTS`). `daily` →
+  `speed='correspondence'`, `chess` → `variant='standard'`. Apertura: el
+  nombre sale del *slug* de la URL `eco` y el código de la etiqueta `ECO`.
+- **Recuento.** Suma `win+loss+draw` de cada `chess_*` en `/stats` y lo
+  compara con las puntuables de la BD (`chess_game_count(rated=True)`). Solo
+  avisa; un fallo de `/stats` no cambia el código de salida.
 
 ## 4. Garantías y cómo se consiguen
 
@@ -372,6 +422,18 @@ Garmin:
   lentas). 401/403 → `AuthRequiredError` (código 3). El filtro de
   redacción oculta `lip_…` en cualquier parte del mensaje.
 
+### Chess.com (sin autenticación)
+
+- La API *Published-Data* es pública: no hay token. Solo hace falta el
+  usuario, que no es secreto pero es un dato personal y no va en el repo.
+- `user NOMBRE` (argumento posicional, al no ser secreto) lo valida con
+  `GET /pub/player/{usuario}` y guarda el nombre en minúsculas en
+  `~/.config/trail-harvest/chesscom-user` (0600, directorio 0700).
+  Prioridad en `sync`: `--user` > `CHESSCOM_USERNAME` > fichero (salvo
+  `--user-file`, que manda sobre la variable).
+- 404/410 → `UserNotFoundError` (código 3, «guarda el correcto con `user`»).
+  User-Agent genérico, sin datos personales.
+
 ### Login (garminconnect 0.3.x)
 
 - Desde la 0.3 ya no usa `garth`. Tokens en `<tokens-dir>/garmin_tokens.json`,
@@ -413,6 +475,11 @@ Garmin:
 | Ajedrez en su propia tabla `chess_games` (v3), no en `activities` (F-009) | Una partida no se parece a una actividad (no tiene distancia ni ficheros por formato) y el listado ya la trae entera: no hace falta la cola `pending`/`done` ni `files`. Comparte `sync_runs` y `sync_state`. |
 | `chess_games`: `ON CONFLICT DO NOTHING`, no `INSERT OR IGNORE` | `OR IGNORE` también descarta en silencio las filas que no cumplen un `CHECK`: un fallo al convertir `my_color`/`my_result` se perdería sin error. |
 | Ficheros en bruto de ajedrez por mes UTC | Chess.com archiva por mes UTC; con el mismo corte, su respuesta mensual se guarda tal cual. Lichess acumula su NDJSON en el mismo layout (`merge_ndjson`). |
+| Chess.com: mes del fichero = mes de **fin** (F-011) | Es el mes del archivo de Chess.com: un fichero = una respuesta, sin repartir partidas entre meses. La fecha de inicio sigue en `played_at_utc`. Corrige lo que decía F-009 (mes de la partida). |
+| Chess.com: un mes se cierra 2 días después de terminar (F-011) | Chess.com refresca los datos cada 12–24 h: una partida de la última noche del mes puede publicarse ya en el mes siguiente. Coste: los dos primeros días de cada mes se pide uno más. |
+| Chess.com: reescribir el fichero del mes solo si cambia (F-011) | Sin partidas nuevas no se toca el disco (ni la fecha de modificación que pueda vigilar la app lectora). |
+| Chess.com: usuario guardado con `user`, como los tokens (F-011) | Mantiene el patrón de los demás recolectores y deja el `ExecStart` de systemd sin datos personales. |
+| Chess.com: recuento con `/stats` solo como aviso | No está documentado. Con datos reales (2026-12-13) cuadra exactamente con las puntuables (742 de 743; la otra es amistosa), pero se actualiza con retraso: justo después de jugar puede no cuadrar. |
 | `chess_games` sin hora de fin ni duración | Decisión del usuario (F-009): en partidas antiguas (o importadas) ese dato no existe y no se puede obtener. Lo que sí envíe la plataforma (`lastMoveAt` en Lichess, `end_time` en Chess.com) queda en `raw_json` y en el fichero en bruto: se podría añadir después con una migración, sin volver a pedir nada. |
 | Lichess: cursor limitado por la partida en curso más antigua (F-010) | `since` filtra por inicio y solo salen las terminadas: sin el límite, una partida larga (correspondencia) que acaba después de otras más nuevas se perdería. Alternativa descartada: vigilar `/api/account/playing` (necesita token y devuelve como mucho 50). |
 | Lichess: tandas de 300 con commit por tanda, sin *streaming* | Un corte no pierde lo ya traído y no hay que manejar un stream a medias. 300 partidas tardan unos segundos. |
@@ -434,7 +501,7 @@ Piezas de `tests/conftest.py`:
   todas las peticiones en `calls`.
 - `FakeSleep` y `FakeClock`: registran las pausas sin esperar.
 - `sync(source, **opciones)`: ejecuta `run_sync` con todo lo anterior.
-- `isolated_home` (autouse): `HOME` temporal y variables `GARMIN_*` y `STRAVA_*` borradas,
+- `isolated_home` (autouse): `HOME` temporal y variables `GARMIN_*`, `STRAVA_*`, `LICHESS_API_TOKEN` y `CHESSCOM_USERNAME` borradas,
   para que ningún test lea ni escriba la clave o los tokens reales.
 - `FakeHTTP` (en `test_personal_api.py`): sesión `requests` falsa con rutas
   y emisión de JWT.
@@ -455,6 +522,7 @@ Piezas de `tests/conftest.py`:
 | `test_common.py` | Migraciones, BD de solo lectura, escritura atómica, lock, redacción. |
 | `test_chess_schema.py` | Migración v2→v3 conservando datos, inserción idempotente por `(source, game_id)`, mismo id en dos plataformas, campos nulos, `CHECK` que sí fallan, utilidades de `common/chess.py`, `merge_ndjson` sin duplicados ni temporales. |
 | `test_lichess.py` | Con `FakeLichess` (`tests/lichess_fakes.py`): primera sync (filas, NDJSON por mes, cursor, `sync_runs`), incremental sin reescribir, corte en la 2.ª tanda y reanudación, partida por correspondencia en curso que fija el cursor y entra al terminar, `--limit`, `--full` sin duplicar, dry-run sin escrituras, aviso de recuento, `--user` sin token, 401 y 429, línea ilegible. Conversión (sin PGN, abortada, contra el ordenador, cuenta ajena). Token (prioridades, 0600, validar antes de guardar), CLI sin argumento de token, redacción `lip_`, cliente HTTP (parámetros, cabeceras, errores, usuario no válido). |
+| `test_chesscom.py` | Con `FakeChesscom` (`tests/chesscom_fakes.py`): utilidades de meses, primera sync con el mes abierto que fija el cursor, reescritura solo si cambia, cambio de mes y cierre a los 2 días, partida *daily* en el mes de fin, ids `live`/`daily` sin colisión, `--full`, dry-run sin escrituras, recuento (y fallo de `/stats`), usuario inexistente y 429, mes ilegible que fija el cursor. Conversión (alternativas de fecha y resultado), prioridad del usuario, subcomando `user`, `sync` sin usuario, cliente HTTP (URLs y errores). |
 | `test_runner.py` | `common/runner.py` con un recolector mínimo sin cola: `sync_runs` y estado, dry-run sin escrituras, clasificación de cada tipo de parada, lock propio, `parse_formats`. |
 | `test_cli.py` | Valores por defecto, validación y que no exista ningún argumento de credenciales. |
 | `test_strava_sync.py` | Strava de principio a fin con `FakeStrava`: primera sincronización y layout, duplicados por `external_id` y por hora, parada incremental, dry-run sin escrituras, `--full` reanudable por cursor, `--since/--until`, actividad manual sin streams, límite diario, 429, reanudación con ficheros ya escritos, `--formats`, locks separados, enlace al recomprobar. |
@@ -498,7 +566,7 @@ Su API y su autenticación cambian a menudo:
 ### Añadir un recolector
 
 Strava es el ejemplo a seguir para actividades (con cola de descarga);
-Lichess, para fuentes cuyo listado ya trae el dato entero (ajedrez):
+Lichess y Chess.com, para fuentes cuyo listado ya trae el dato entero (ajedrez):
 
 1. `trail_harvest/collectors/<nombre>/` con su `__main__.py` y su `cli.py`
    (`python -m trail_harvest.collectors.<nombre>`), y su script en
@@ -540,6 +608,7 @@ editor marca `garminconnect` como no instalado.
 | Timer de systemd de usuario en vez de cron | El PC no está encendido a horas fijas: con cron se perdían ejecuciones. `OnStartupSec=5min` da una por arranque, con la red ya levantada (F-023). |
 | Garmin y Strava en un solo servicio, en ese orden | Strava enlaza lo que Garmin acaba de traer en vez de descargarlo. El prefijo `-` evita que un fallo de Garmin impida Strava. |
 | Lichess en el mismo servicio, al final (F-010) | No depende de Garmin ni de Strava. Sin partidas nuevas es una tanda de ~1 s. Usa el token guardado para saber la cuenta, así que el `ExecStart` no lleva `--user`. |
+| Chess.com en el mismo servicio, después de Lichess (F-011) | Tampoco depende de nadie. Sin partidas nuevas son 4 peticiones (~3 s). Usa el usuario guardado con `user`: el `ExecStart` no lleva datos personales. |
 | *Linger* activado | Sin él, el gestor de usuario (y los 5 minutos) empiezan al iniciar sesión, no al encender. |
 
 ## 11. Pendiente e ideas

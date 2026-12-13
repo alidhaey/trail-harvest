@@ -557,14 +557,18 @@ def known_game_ids(conn: sqlite3.Connection, source: str, ids: Sequence[str]) ->
     return found
 
 
-def chess_game_count(conn: sqlite3.Connection, source: str, account: str | None = None) -> int:
-    if account is None:
-        row = conn.execute("SELECT COUNT(*) FROM chess_games WHERE source = ?", (source,)).fetchone()
-    else:
-        row = conn.execute(
-            "SELECT COUNT(*) FROM chess_games WHERE source = ? AND account = ?", (source, account)
-        ).fetchone()
-    return int(row[0])
+def chess_game_count(
+    conn: sqlite3.Connection, source: str, account: str | None = None, *, rated: bool | None = None
+) -> int:
+    """Partidas de ``source`` (y de ``account``; solo puntuables o amistosas con ``rated``)."""
+    sql, params = "SELECT COUNT(*) FROM chess_games WHERE source = ?", [source]
+    if account is not None:
+        sql += " AND account = ?"
+        params.append(account)
+    if rated is not None:
+        sql += " AND rated = ?"
+        params.append(int(rated))
+    return int(conn.execute(sql, params).fetchone()[0])
 
 
 # --------------------------------------------------------------------------- #
