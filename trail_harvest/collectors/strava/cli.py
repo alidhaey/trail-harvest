@@ -1,4 +1,4 @@
-"""CLI: ``python -m trail_harvest.collectors.strava {auth,sync}``."""
+"""CLI: ``python -m trail_harvest.collectors.strava {auth,sync,relink}``."""
 
 from __future__ import annotations
 
@@ -35,6 +35,8 @@ from .auth import (
 )
 from .client import AuthRequiredError, RateBudget, StravaApiSource, StravaSource, new_session
 from .models import DEFAULT_FORMATS, Format, SyncOptions
+from .relink import report as report_relink
+from .relink import run_relink
 from .sync import (
     EXIT_AUTH,
     EXIT_INTERRUPTED,
@@ -144,6 +146,20 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"datos de las actividades exclusivas: {', '.join(f.value for f in Format)}. "
         "Por defecto: todos",
     )
+
+    p_relink = sub.add_parser(
+        "relink",
+        help="enlaza con Garmin exclusivas ya descargadas (en local, sin pedir nada a Strava)",
+        description=(
+            "Repasa las actividades de Strava descargadas como exclusivas y sin enlazar, "
+            "con las mismas reglas de duplicado que sync, contra las actividades de Garmin "
+            "de la BD. Si encuentra la misma actividad, la enlaza (activity_links) y "
+            "conserva sus ficheros. Se puede repetir sin efectos."
+        ),
+    )
+    p_relink.add_argument("--data-dir", type=Path, required=True, help="carpeta raíz de datos y BD (la misma que Garmin)")
+    p_relink.add_argument("--dry-run", action="store_true", help="solo informa; no escribe nada")
+    p_relink.add_argument("-v", "--verbose", action="store_true", help="log detallado")
     return parser
 
 
@@ -260,11 +276,37 @@ def cmd_sync(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     return result.exit_code
 
 
+def cmd_relink(args: argparse.Namespace) -> int:
+    data_dir = args.data_dir.expanduser()
+    # Sin BD no hay nada que enlazar: no se crea ni la carpeta de logs.
+    writes = not args.dry_run and db.db_path(data_dir).is_file()
+    setup_logging(verbose=args.verbose, log_dir=data_dir / "logs" if writes else None, name="strava")
+    signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
+    try:
+        result = run_relink(data_dir, dry_run=args.dry_run)
+    except FileNotFoundError as e:
+        log.error("%s", e)
+        return EXIT_USAGE
+    except AlreadyRunningError as e:
+        log.error("%s", e)
+        return EXIT_LOCKED
+    except db.SchemaTooNewError as e:
+        log.error("%s", e)
+        return EXIT_USAGE
+    except KeyboardInterrupt:
+        log.warning("Interrumpido: los enlaces ya creados se conservan; relanza para seguir.")
+        return EXIT_INTERRUPTED
+    report_relink(result, dry_run=args.dry_run)
+    return result.exit_code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "auth":
         return cmd_auth(args)
+    if args.command == "relink":
+        return cmd_relink(args)
     return cmd_sync(args, parser)
 
 

@@ -151,17 +151,23 @@ falta detectarlas y decidir con qué reglas (hora de inicio, duración,
 distancia).
 
 #### F-025 · Revincular actividades ya descargadas
-- Estado: idea · Creada: 2026-12-12 · Origen: F-014
+- Estado: en curso (rama `feature/F-025-strava-relink`) · Creada: 2026-12-12 · Origen: F-014
 
 Hoy los duplicados se buscan al listar y justo antes de descargar. Si las
 reglas mejoran o Garmin trae la actividad después, una exclusiva ya
 descargada se queda sin enlazar.
-- [ ] Subcomando (p. ej. `strava relink`) que repase las exclusivas
+- [x] Subcomando (p. ej. `strava relink`) que repase las exclusivas
       descargadas contra Garmin y cree los enlaces, conservando los ficheros.
 - Caso real: los 2 tramos de la multideporte del 2019-07-21 (Strava
   2549888466 y 2549888405 → Garmin 3866640556). Enlazados a mano en la BD
   el 2026-12-12 (`external_id`, conservando sus ficheros); el subcomando
   sigue haciendo falta para casos futuros.
+- Hecho: `strava relink --data-dir … [--dry-run]`, en local y sin pedir nada
+  a Strava. Mismas reglas que `sync` (`find_garmin_duplicate`), con el
+  detalle guardado (`device_name`) además del resumen. Solo añade la fila de
+  `activity_links`; conserva ficheros, `local_path` y estado. Idempotente;
+  lock de Strava. Contrato: un duplicado enlazado después de descargarse
+  conserva su carpeta (README). Tests sin red en `test_strava_relink.py`.
 
 ### Bugs
 

@@ -12,7 +12,7 @@ Recolectores disponibles:
 | Recolector | Comando |
 |---|---|
 | Garmin Connect: actividades | `python -m trail_harvest.collectors.garmin` (y `extract-originals`, [mantenimiento local](#escenario-4-extraer-el-original-de-zips-ya-descargados-extract-originals)) |
-| Strava: actividades (API v3) | `python -m trail_harvest.collectors.strava` |
+| Strava: actividades (API v3) | `python -m trail_harvest.collectors.strava` (y `relink`, [mantenimiento local](#escenario-4-enlazar-exclusivas-ya-descargadas-relink)) |
 | Lichess: partidas de ajedrez | `python -m trail_harvest.collectors.lichess` |
 | Chess.com: partidas de ajedrez | `python -m trail_harvest.collectors.chesscom` |
 | Todos seguidos, con un fichero de configuración | `python -m trail_harvest sync --all` ([ver](#todos-a-la-vez-sync---all)) |
@@ -542,6 +542,34 @@ sqlite3 $DATA/trail-harvest.db "UPDATE activities SET status = 'pending', attemp
   WHERE source = 'strava' AND status = 'error';"
 ```
 
+#### Escenario 4: enlazar exclusivas ya descargadas (`relink`)
+
+Los duplicados de Garmin se buscan al listar y justo antes de descargar. Si
+una actividad se descargó como exclusiva y **después** Garmin trae la misma
+(o mejoran las reglas de duplicado), se queda sin enlazar. `relink` las
+repasa **en local**, sin pedir nada a Strava ni necesitar autorización:
+
+```bash
+# 1. Ver qué enlazaría (no escribe nada: ni BD, ni log)
+$TS relink --data-dir $DATA --dry-run
+
+# 2. Copia de la BD por si acaso, y enlace real
+cp $DATA/trail-harvest.db $DATA/trail-harvest.db.bak-$(date +%F)
+$TS relink --data-dir $DATA
+```
+
+- Revisa las actividades de Strava descargadas (con carpeta) y sin enlazar,
+  con **las mismas reglas que `sync`** (ver *Comportamiento con la API*)
+  contra las actividades de Garmin de la BD. Usa también el detalle
+  guardado (`activity.json`), que dice con qué dispositivo se grabó.
+- Al enlazar solo añade la fila de `activity_links`: **conserva** los
+  ficheros, la carpeta (`local_path`) y el estado.
+- **Se puede repetir sin efectos**: lo ya enlazado no se vuelve a mirar.
+- Usa el lock de Strava: si hay un `sync` de Strava en marcha, sale con
+  código 4 (uno de Garmin no molesta). Sin BD en `--data-dir`, código 2.
+- Conviene lanzarlo después de un `sync` de Garmin que haya traído
+  actividades antiguas. El log va al de Strava del día.
+
 ### Opciones de `sync` (Strava)
 
 | Opción | Por defecto | Descripción |
@@ -559,7 +587,7 @@ sqlite3 $DATA/trail-harvest.db "UPDATE activities SET status = 'pending', attemp
 | `--tokens-dir PATH` | `~/.config/strava` | Dónde está `trail-harvest.json`. |
 | `-v`, `--verbose` | | Log detallado en consola. |
 
-`auth` admite `--client-id`, `--manual`, `--no-browser` y `--port`.
+`auth` admite `--client-id`, `--manual`, `--no-browser` y `--port`; `relink`, `--data-dir`, `--dry-run` y `-v`.
 
 ### Comportamiento con la API (Strava)
 
@@ -1082,7 +1110,10 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
   Garmin, `start_date_local` en Strava).
 - Las actividades de Strava que son duplicados de Garmin no tienen carpeta:
   están en `activities` con `status='done'`, `local_path` `NULL` y una fila
-  en `activity_links`.
+  en `activity_links`. Excepción: las que se descargaron como exclusivas y
+  se enlazaron después (`relink`, F-025) **conservan** su carpeta y sus
+  ficheros. Para saber si una actividad es un duplicado, mira
+  `activity_links`, no `local_path`.
 - `streams.json` es lo que devuelve Strava con `key_by_type=true`: un objeto
   `{"time": {"data": [...]}, "latlng": {"data": [[lat, lon], ...]}, ...}`.
   `activity.gpx` lo genera trail-harvest (`creator="trail-harvest …"`).
@@ -1147,7 +1178,7 @@ Convenciones:
 | `distance_m` | REAL | Distancia en metros. |
 | `duration_s` | REAL | Duración en segundos (Strava: `elapsed_time`). |
 | `summary_json` | TEXT | Resumen completo del listado (JSON). |
-| `local_path` | TEXT | Carpeta de la actividad (relativa). `NULL` hasta que se descarga, y siempre en los duplicados enlazados. |
+| `local_path` | TEXT | Carpeta de la actividad (relativa). `NULL` hasta que se descarga, y en los duplicados enlazados al listar o antes de descargar. Un duplicado enlazado después de descargarse (`relink`) conserva la suya. |
 | `status` | TEXT | `pending` · `done` · `error`. |
 | `error_msg` | TEXT | Último error, si `status='error'`. |
 | `attempts` | INTEGER | Intentos de descarga terminados (con éxito o error). |
@@ -1201,7 +1232,10 @@ leerla.
 
 PK: `(source, activity_id, linked_source, linked_activity_id)`. Para una
 "línea de vida" sin duplicados, basta con quitar las actividades que
-aparecen como `(source, activity_id)` en esta tabla.
+aparecen como `(source, activity_id)` en esta tabla. Los enlaces se crean al
+listar, antes de descargar o con `relink` (F-025), siempre con los mismos
+métodos; un duplicado puede tener ficheros propios si se descargó antes de
+enlazarse.
 
 #### `chess_games`: una fila por partida de ajedrez *(v3)*
 
@@ -1298,12 +1332,13 @@ trail_harvest/
 │   ├── models.py     # opciones, resultado, partida de Chess.com → chess_games
 │   └── sync.py       # ChesscomCollector: meses, cursor con margen, recuento
 ├── collectors/strava/
-│   ├── cli.py        # argparse: auth / sync
+│   ├── cli.py        # argparse: auth / sync / relink
 │   ├── auth.py       # OAuth2: servidor local de callback, tokens, renovación
 │   ├── client.py     # protocolo StravaSource, cliente HTTP, presupuesto, errores
 │   ├── listing.py    # listado con cursor `before`, detección de duplicados
 │   ├── download.py   # descarga, layout, GPX desde streams
 │   ├── sync.py       # StravaCollector: duplicados, recomprobación, presupuesto
+│   ├── relink.py     # relink: enlazar con Garmin exclusivas ya descargadas
 │   └── models.py     # dataclasses, enums, origen probable
 └── common/
     ├── runner.py     # base común de un sync: lock, sync_runs, ritmo, parada, resumen
