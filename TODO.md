@@ -123,11 +123,6 @@ Comprobado que los FIT contienen el recorrido (mensajes `record` con
 `position_lat`/`position_long`). Generar un GeoJSON/GPX local, sin pedir
 nada a Garmin, para facilitar la lectura a la app.
 
-#### F-019 · Lock portable
-- Estado: idea · Creada: 2026-12-12 · Origen: F-001
-
-El lock usa `fcntl`: solo funciona en Linux/macOS.
-
 #### F-022 · Aprovechar la exportación ZIP de la cuenta de Strava
 - Estado: idea · Creada: 2026-12-12 · Origen: conversación (F-013)
 
@@ -593,6 +588,16 @@ descargada se queda sin enlazar.
   enlaces nuevos. Ninguna tiene una actividad de Garmin a menos de 1 h
   (332 de Polar, 2017-02 – 2019-05, y 2 de Runtastic, 2018-09-10): no hay
   casos al límite de las reglas.
+
+#### F-019 · Lock portable
+- Estado: descartada · Creada: 2026-12-12 · Origen: F-001
+- Cerrada: 2026-12-13
+- Motivo: la solución está pensada para Linux (timer de systemd, permisos
+  0600/0700, escritura atómica con fsync del directorio, SIGTERM) y también
+  funciona en macOS. La portabilidad a Windows no es un objetivo y exigiría
+  mucho más que cambiar el lock.
+
+El lock usa `fcntl`: solo funciona en Linux/macOS.
 
 ### Bugs
 
