@@ -83,9 +83,12 @@ rechaza la clave (porque ha caducado o la has borrado), `sync` sale con código 
 
 Limitaciones de la Personal API:
 - Oficialmente solo documenta la descarga del **fichero original** (zip/FIT),
-  el listado y el detalle. `gpx` y `tcx` se intentan por las rutas de
-  exportación de Garmin Connect. Si la API las rechaza (403/404), se registran
-  como `unavailable` y la actividad no falla.
+  el listado y el detalle. **`gpx` y `tcx` no están disponibles**: las rutas
+  de exportación de Garmin Connect responden 404 incluso en actividades con
+  GPS (verificado el 2026-12-13, F-016). Si se piden, quedan como
+  `unavailable` y la actividad no falla, pero cuesta una petición por
+  actividad y formato. El recorrido completo está en el FIT (y en
+  `original.gpx` en las actividades importadas). `json` (detalle) sí funciona.
 - Garmin no publica límites de uso: se aplica el mismo ritmo adaptativo
   que con el login.
 
@@ -141,8 +144,8 @@ $TH api-key
 # 2. Ver qué haría, sin escribir nada. --since lo acota para que sea rápido
 $TH sync --data-dir $DATA --since 2026-12-01 --dry-run
 
-# 3. Descarga real de 2 actividades, pidiendo también GPX, con log detallado
-$TH sync --data-dir $DATA --since 2026-12-01 --limit 2 --formats original gpx -v
+# 3. Descarga real de 2 actividades, con log detallado
+$TH sync --data-dir $DATA --since 2026-12-01 --limit 2 -v
 
 # 4. Revisar el resultado
 ls -R $DATA/garmin/activities | head -30
@@ -152,10 +155,10 @@ Qué tienes que ver:
 - En el paso 2, `Autenticación: clave de la Personal API` y la lista de
   actividades (id, fecha, tipo, nombre). El dry-run **no descarga ni escribe
   nada**: ni ficheros, ni BD, ni log. Solo hace las llamadas de listado.
-- En el paso 3, por cada actividad, `✓ original_zip, original_fit, gpx`
-  (`summary.json` se escribe siempre y no aparece en la lista).
-  Si aparece `no disponible: gpx`, la Personal API no permite GPX: en adelante
-  quita `--formats` (por defecto solo se baja el original).
+- En el paso 3, por cada actividad, `✓ original_zip, original_fit`
+  (`summary.json` se escribe siempre y no aparece en la lista). Con la clave
+  de la Personal API no pidas `--formats gpx` ni `tcx`: siempre salen
+  `no disponible` (ver *Limitaciones de la Personal API*).
 - Código de salida 0 (`echo $?`). Si es 3, revisa la clave. Si es 75, Garmin
   te está limitando: espera un rato.
 
@@ -302,7 +305,7 @@ $TH extract-originals --data-dir $DATA
 | `--batch-size N` | 50 | Actividades por lote. |
 | `--batch-pause-min` / `--batch-pause-max` | 60 / 180 s | Pausa larga aleatoria tras cada lote (ritmo base). |
 | `--max-cooldowns N` | 3 | Si Garmin sigue bloqueando: enfriamientos seguidos (30–60 min) antes de parar con código 75. `0` = parar enseguida (lo que usa el timer de systemd). |
-| `--formats` | `original` | `original`, `gpx`, `tcx`, `json`. Combinables: `--formats original gpx` o `--formats original,gpx`. |
+| `--formats` | `original` | `original`, `gpx`, `tcx`, `json`. Combinables: `--formats original json` o `--formats original,json`. Con la Personal API, `gpx` y `tcx` no están disponibles (404). |
 | `--auth` | `auto` | `auto`, `api-key` o `login` (ver *Autenticación*). |
 | `--api-key-file PATH` | `$GARMIN_PERSONAL_API_KEY` o `~/.config/garmin/connect-personal-api-key` | Fichero con la clave de la Personal API. |
 | `--tokens-dir PATH` | `~/.garminconnect` | Dónde están los tokens: los de `login` y la caché del token de la Personal API. |
@@ -949,7 +952,7 @@ sources = ["garmin", "strava", "lichess", "chesscom"]
 # Una sección opcional por fuente, con opciones de su `sync`:
 # el nombre de la opción con «_» en vez de «-»
 [garmin]
-formats = ["original", "gpx"]   # --formats original gpx
+formats = ["original", "json"]  # --formats original json
 max_delay = 8                   # --max-delay 8
 
 [lichess]
