@@ -56,18 +56,51 @@ Chess.com). Hoy cada recolector usa una sola cuenta, la del token o usuario
 guardado. El layout (`chess/<plataforma>/<cuenta>/`) y `chess_games.account`
 ya lo admiten; faltaría guardar varias credenciales y recorrerlas.
 
-#### F-012 · Recolector de FICS
-- Estado: idea · Creada: 2026-12-12 · Origen: F-005
+#### F-029 · Recolector de FICS por GameBot
+- Estado: refinada · Creada: 2026-12-13 · Origen: F-012
 
-No tiene API REST. El servidor solo guarda las últimas partidas (`history`
-por telnet); el histórico parece estar en ficsgames.org (PGN por jugador y
-año). **Verificar** qué permite, en qué formato y con qué límites antes de
-refinar.
+Traer **todas** las partidas propias de FICS sin depender de ficsgames.org,
+por GameBot en el servidor de juego (`freechess.org:5000`, telnet, como
+invitado: sin contraseña). Detalles de la API en F-012.
 
-- 2026-12-13: ficsgames.org **caído**. Por https no conecta (3 intentos,
-  hasta 45 s); por http solo contesta una redirección 301 a https. El
-  servidor de juego (`freechess.org:5000`) sí acepta conexiones; la web
-  `www.freechess.org` tampoco responde. Bloqueada hasta que vuelva.
+- [ ] Usuario: subcomando `fics user`, como en Chess.com
+      (`~/.config/trail-harvest/fics-user`, 0600; nunca en el repo).
+- [ ] Cliente telnet: login como invitado, silenciar `seek`/`shout`/
+      `cshout`/`pin`/`gin`, leer las respuestas de GameBot (`:`, `<gb>`)
+      separándolas de los mensajes del servidor. Protocolo propio para
+      testear con transcripciones falsas, sin red.
+- [ ] Listado: `history <cuenta> -bot` + `next -bot` (de más reciente a más
+      antigua) hasta `NoMoreGames` o hasta la primera partida ya guardada.
+      Nunca `-d` para paginar.
+- [ ] Jugadas: `examine -bot <id>`, `forward 999`, `moves`; inicio de la
+      partida del mensaje de GameBot. Comprobar que el número de medias
+      coincide con el del listado; si no, fallida y se reintenta.
+- [ ] Una partida a la vez, con pausas, guardando cada una (reanudable por
+      id). Si GameBot avisa de bloqueo, parar con código 75.
+- [ ] `chess_games` con `source='fics'`, `game_id` = id de GameBot. Fichero
+      en bruto por mes (`chess/fics/<cuenta>/YYYY/MM.<ext>`): decidir el
+      formato al empezar (las líneas de GameBot tal cual y/o un PGN
+      montado).
+- [ ] Recuento: puntuables por ritmo de `finger <cuenta>` frente a la BD.
+- [ ] Documentación (README por escenarios, DESARROLLO) y decidir si entra
+      en `sync --all`.
+- Primera descarga: ~1155 partidas, estimado 2–3 h; después, solo las
+  nuevas.
+- Antes de la primera descarga, esperar la respuesta de Ludens (F-030):
+  puede dar el PGN completo o el ritmo máximo para GameBot.
+
+#### F-030 · Tiempos por jugada de las partidas de FICS
+- Estado: idea · Creada: 2026-12-13 · Origen: F-012
+
+GameBot no da los tiempos de cada jugada (en la copia de examen salen a
+0:00); ficsgames.org sí los tenía en su PGN. Opciones: que vuelva la web, o
+pedírselos a Ludens. Se añadirían a las partidas de F-029 sin volver a
+pedir las jugadas.
+
+- 2026-12-13: correo enviado a Ludens (fics.ludens@gmail.com). Se le
+  pregunta si la web volverá, si puede pasar el PGN de todas las partidas
+  de la cuenta con tiempos (`%clk`) y, si no, si se pueden pedir una a una
+  por GameBot y a qué ritmo. **Esperando respuesta.**
 
 #### F-016 · Verificar GPX/TCX con la Personal API de Garmin
 - Estado: idea · Creada: 2026-12-12 · Origen: F-002
@@ -468,6 +501,62 @@ de una misma fuente pasan a F-028.
 
 `trail-harvest` sugiere solo deporte; con el ajedrez quizá convenga un
 nombre más general. Afecta al paquete, al repo y a la BD (`trail-harvest.db`).
+
+#### F-012 · Recolector de FICS
+- Estado: dividida → F-029, F-030
+- Creada: 2026-12-12 · Origen: F-005
+- Cerrada: 2026-12-13
+
+No tiene API REST. El servidor solo guarda las últimas partidas (`history`
+por telnet); el histórico parece estar en ficsgames.org (PGN por jugador y
+año). **Verificar** qué permite, en qué formato y con qué límites antes de
+refinar.
+
+- 2026-12-13: ficsgames.org **caído**. Por https no conecta (3 intentos,
+  hasta 45 s); por http solo contesta una redirección 301 a https. El
+  servidor de juego (`freechess.org:5000`) sí acepta conexiones; la web
+  `www.freechess.org` tampoco responde. Bloqueada hasta que vuelva.
+- 2026-12-13: ficsgames.org respondía con normalidad al menos hasta el
+  2026-08-12 (copias de archive.org). Lo mantienen voluntarios: seberg (autor
+  de GameBot) y Ludens (lo opera); contacto en su página *About*:
+  fics.ludens@gmail.com, o `message` a seberg/Ludens en FICS.
+- 2026-12-13: **alternativa sin la web: GameBot**, en el propio servidor
+  (`freechess.org:5000`, telnet), que responde también a invitados. Guarda
+  todas las partidas desde 2008 (salvo bughouse y contra invitados);
+  268.902.702 en total. Probado como invitado:
+  - `tell GameBot history JUGADOR -bot`: 20 partidas por tanda, de la más
+    reciente hacia atrás, una por línea (`<gb> id:blancas:negras:elo_b:elo_n:
+    resultado:variante:puntuable:tiempo:incremento:fin:ECO:medias:epoch`), y
+    `<gb> MoreGamesExist` / `NoMoreGames` al final. `tell GameBot next` da la
+    siguiente tanda; `-d <yyyy-mm-dd` salta atrás; filtros `-v`, `-r/-u`,
+    `-o`…
+  - `tell GameBot examine N` (o `examine -bot ID`) carga la partida en modo
+    examen; después `forward 999` y `moves` dan la lista de jugadas en SAN
+    (esperar unos segundos a que GameBot termine de cargarla).
+  - Limitaciones: no da PGN (hay que montarlo); en la copia de examen los
+    tiempos por jugada salen a 0:00; varios comandos por partida; GameBot
+    bloquea un rato a quien hace consultas lentas; texto por telnet mezclado
+    con mensajes del servidor (desactivar `seek`, `shout`, `pin`, `gin`).
+  - El historial del servidor (`history`) solo guarda las ~10 últimas
+    partidas; el `journal`, 26 huecos guardados a mano.
+- 2026-12-13, prueba con la cuenta del usuario (como invitado, sin guardar
+  nada):
+  - **Paginación:** `history JUGADOR -bot` y después **`next -bot`**
+    (sin `-bot`, `next` responde en el formato para personas, sin id). Cada
+    `next -bot` da las 20 anteriores, con ids nuevos, hasta `NoMoreGames`.
+    Cada consulta tarda menos de 1 s.
+  - **`-d` no sirve para paginar:** ignora la hora y filtra solo por día.
+    Un día con más de 20 partidas deja la consulta atascada (bucle real el
+    2026-12-13: el 2016-11-27 tiene más de 20). Si hiciera falta, se puede
+    partir con `-w`/`-b`, `-result` o `-ply`.
+  - **Recuento para comprobar:** `finger JUGADOR` da puntuables por ritmo
+    (blitz 680/407/65 = 1152, lightning 3). GameBot guarda además las no
+    puntuables.
+  - Antes del bucle salieron 483 partidas (blitz 5+5, de 2026-03 a
+    2016-11-27); hay más anteriores (mejor elo en 2015).
+
+Refinada el 2026-12-13: el histórico se saca de GameBot (F-029); los tiempos
+por jugada, que GameBot no da, quedan para F-030.
 
 #### F-014 · Enlaces entre fuentes de actividades
 - Estado: dividida · Creada: 2026-12-12 · Origen: F-005
