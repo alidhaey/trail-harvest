@@ -57,7 +57,8 @@ guardado. El layout (`chess/<plataforma>/<cuenta>/`) y `chess_games.account`
 ya lo admiten; faltaría guardar varias credenciales y recorrerlas.
 
 #### F-029 · Recolector de FICS por GameBot
-- Estado: refinada · Creada: 2026-12-13 · Origen: F-012
+- Estado: en espera · Creada: 2026-12-13 · Origen: F-012
+- En espera desde 2026-12-13: pendiente de la respuesta de Ludens (ver F-030).
 
 Traer **todas** las partidas propias de FICS sin depender de ficsgames.org,
 por GameBot en el servidor de juego (`freechess.org:5000`, telnet, como
