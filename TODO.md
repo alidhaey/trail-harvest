@@ -48,14 +48,6 @@ Descripción, decisiones, tareas (- [ ]).
 
 ### Funcionalidades e ideas
 
-#### F-027 · Varias cuentas por plataforma
-- Estado: idea · Creada: 2026-12-13 · Origen: F-007
-
-Sincronizar más de una cuenta de la misma plataforma (p. ej. dos usuarios de
-Chess.com). Hoy cada recolector usa una sola cuenta, la del token o usuario
-guardado. El layout (`chess/<plataforma>/<cuenta>/`) y `chess_games.account`
-ya lo admiten; faltaría guardar varias credenciales y recorrerlas.
-
 #### F-029 · Recolector de FICS por GameBot
 - Estado: en espera · Creada: 2026-12-13 · Origen: F-012
 - En espera desde 2026-12-13: pendiente de la respuesta de Ludens (ver F-030).
@@ -604,6 +596,18 @@ El lock usa `fcntl`: solo funciona en Linux/macOS.
 
 Garmin no publica límites. Con logs de ejecuciones reales (bloqueos y
 factor), ajustar el ritmo base o `speedup_after`.
+
+#### F-027 · Varias cuentas por plataforma
+- Estado: descartada · Creada: 2026-12-13 · Origen: F-007
+- Cerrada: 2026-12-13
+- Motivo: es un sistema personal y el usuario no tiene varias cuentas en
+  ninguna fuente. El layout (`chess/<plataforma>/<cuenta>/`) y
+  `chess_games.account` ya lo admitirían si algún día hiciera falta.
+
+Sincronizar más de una cuenta de la misma plataforma (p. ej. dos usuarios de
+Chess.com). Hoy cada recolector usa una sola cuenta, la del token o usuario
+guardado. El layout (`chess/<plataforma>/<cuenta>/`) y `chess_games.account`
+ya lo admiten; faltaría guardar varias credenciales y recorrerlas.
 
 ### Bugs
 
