@@ -75,13 +75,6 @@ refinar.
   servidor de juego (`freechess.org:5000`) sí acepta conexiones; la web
   `www.freechess.org` tampoco responde. Bloqueada hasta que vuelva.
 
-#### F-015 · Importar el histórico de Polar
-- Estado: idea · Creada: 2026-12-12 · Origen: F-005
-
-Primero **revisar si la cuenta de Polar Flow sigue existiendo** y si permite
-exportar los datos. Tendría los registros originales, mejores que las copias
-que llegaron a Strava a través de terceros.
-
 #### F-016 · Verificar GPX/TCX con la Personal API de Garmin
 - Estado: idea · Creada: 2026-12-12 · Origen: F-002
 
@@ -128,17 +121,6 @@ app tendría que descomprimirlo.
       de datos del README.
 - Relacionada: F-018 (generar GPX/GeoJSON a partir del FIT).
 
-#### F-021 · Importar el histórico de Runtastic (adidas Running)
-- Estado: idea · Creada: 2026-12-12 · Origen: F-020
-
-En 2015–2017 se usó la app Runtastic (después adidas Running). Esas
-actividades están en Garmin solo como GPX importados (F-020).
-- [ ] Revisar si la cuenta de Runtastic / adidas Running sigue existiendo y
-      si permite exportar los datos (formato, qué incluye: pulso, vueltas…).
-- Si existe, la exportación original podría tener más datos que los GPX de
-  Garmin. Se enlazarían con las copias de Garmin (y de Strava, si llegaron)
-  mediante F-014.
-
 #### F-022 · Aprovechar la exportación ZIP de la cuenta de Strava
 - Estado: idea · Creada: 2026-12-12 · Origen: conversación (F-013)
 
@@ -154,12 +136,13 @@ complemento.
 - El número del nombre del fichero es el ID de atleta: sirve para comprobar
   que `strava auth` autoriza la cuenta correcta.
 
-#### F-024 · Enlaces entre otras fuentes y duplicados dentro de una fuente
-- Estado: idea · Creada: 2026-12-12 · Origen: F-014
+#### F-028 · Duplicados dentro de una misma fuente
+- Estado: idea · Creada: 2026-12-13 · Origen: F-024
 
-`activity_links` ya existe (esquema v2) y Strava enlaza con Garmin. Falta:
-- [ ] Otras parejas: Polar ↔ Strava (F-015), Runtastic ↔ Garmin/Strava (F-021).
-- [ ] Duplicados dentro de una misma fuente (la misma actividad subida dos veces).
+La misma actividad subida dos veces a una fuente (p. ej. dos copias en
+Strava o en Garmin). `activity_links` (esquema v2) ya permite enlazarlas;
+falta detectarlas y decidir con qué reglas (hora de inicio, duración,
+distancia).
 
 #### F-025 · Revincular actividades ya descargadas
 - Estado: idea · Creada: 2026-12-12 · Origen: F-014
@@ -446,6 +429,42 @@ varias cuentas por plataforma, a F-027.
 - Decidido al empezar (2026-12-13): el servicio sin `-` (opción B): si una
   fuente falla, queda `failed`; `sync --all` devuelve el primer código
   distinto de 0. También `sync FUENTE…` y log propio `logs/all-*.log`.
+
+#### F-015 · Importar el histórico de Polar
+- Estado: descartada · Creada: 2026-12-12 · Origen: F-005
+- Cerrada: 2026-12-13
+- Motivo: el usuario se dio de baja en Polar; ya no hay cuenta de la que exportar.
+
+Primero **revisar si la cuenta de Polar Flow sigue existiendo** y si permite
+exportar los datos. Tendría los registros originales, mejores que las copias
+que llegaron a Strava a través de terceros.
+
+#### F-021 · Importar el histórico de Runtastic (adidas Running)
+- Estado: descartada · Creada: 2026-12-12 · Origen: F-020
+- Cerrada: 2026-12-13
+- Motivo: Runtastic (adidas Running) cerró el servicio. Esas actividades
+  solo quedan como GPX importados en Garmin (F-020).
+
+En 2015–2017 se usó la app Runtastic (después adidas Running). Esas
+actividades están en Garmin solo como GPX importados (F-020).
+- [ ] Revisar si la cuenta de Runtastic / adidas Running sigue existiendo y
+      si permite exportar los datos (formato, qué incluye: pulso, vueltas…).
+- Si existe, la exportación original podría tener más datos que los GPX de
+  Garmin. Se enlazarían con las copias de Garmin (y de Strava, si llegaron)
+  mediante F-014.
+
+#### F-024 · Enlaces entre otras fuentes y duplicados dentro de una fuente
+- Estado: dividida → F-028
+- Creada: 2026-12-12 · Origen: F-014
+- Cerrada: 2026-12-13
+
+`activity_links` ya existe (esquema v2) y Strava enlaza con Garmin. Falta:
+- [ ] Otras parejas: Polar ↔ Strava (F-015), Runtastic ↔ Garmin/Strava (F-021).
+- [ ] Duplicados dentro de una misma fuente (la misma actividad subida dos veces).
+
+Al descartar F-015 (Polar) y F-021 (Runtastic) el 2026-12-13, las otras
+parejas dejan de tener sentido: no habrá esas fuentes. Los duplicados dentro
+de una misma fuente pasan a F-028.
 
 #### F-014 · Enlaces entre fuentes de actividades
 - Estado: dividida · Creada: 2026-12-12 · Origen: F-005
