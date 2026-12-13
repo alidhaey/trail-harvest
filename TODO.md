@@ -67,34 +67,6 @@ Descripción, decisiones, tareas (- [ ]).
 `trail-harvest` sugiere solo deporte; con el ajedrez quizá convenga un
 nombre más general. Afecta al paquete, al repo y a la BD (`trail-harvest.db`).
 
-#### F-011 · Recolector de Chess.com
-- Estado: en curso (`feature/F-011-chesscom`) · Creada: 2026-12-12 · Origen: F-005 · Depende de: F-006, F-009
-
-- API pública *Published-Data*, sin autenticación:
-  `/pub/player/{usuario}/games/archives` → meses;
-  `/pub/player/{usuario}/games/{YYYY}/{MM}` → JSON con PGN.
-- Cursor `last_archive_month`: los meses cerrados no cambian; solo se vuelve
-  a pedir el mes en curso.
-- Peticiones siempre en serie (en paralelo responde 429). User-Agent
-  genérico, sin datos personales.
-- Decidido al empezar (2026-12-13):
-  - [x] Usuario: subcomando `chesscom user` que lo valida con Chess.com y lo
-        guarda en `~/.config/trail-harvest/chesscom-user` (600), como los
-        tokens de los demás; también `CHESSCOM_USERNAME` y `--user`. Nunca en
-        el repo (el servicio de systemd no lleva `--user`).
-  - [x] Fichero en bruto por mes de **fin** de la partida (el del archivo de
-        Chess.com), no de inicio: corregir README y `common/chess.py`.
-  - [x] Al cambiar de mes, volver a pedir el anterior una última vez. Chess.com
-        refresca los datos cada 12–24 h: un mes se da por cerrado cuando han
-        pasado 2 días desde su fin.
-  - [x] Reescribir el fichero del mes solo si la respuesta ha cambiado.
-  - [x] Correspondencia: no hay hueco, porque el archivo solo trae partidas
-        terminadas y por mes de fin.
-- Prueba real (2026-12-13): 743 partidas (2021/04–2026/12) en 21 meses,
-  1 min; recuento de `/stats` 742 = puntuables en la BD (no cuenta
-  amistosas). Segunda sync: 1 mes pedido, 0 nuevas, ningún fichero
-  reescrito. Añadido al servicio de systemd, después de Lichess.
-
 #### F-012 · Recolector de FICS
 - Estado: idea · Creada: 2026-12-12 · Origen: F-005
 
@@ -407,6 +379,35 @@ obtención de datos).
       ficheros sin tocar. El token no aparece en el log.
 - [x] Añadido al servicio de systemd (tercer `ExecStart`, después de Strava; decisión 2026-12-13).
 
+
+#### F-011 · Recolector de Chess.com
+- Estado: implementada · Creada: 2026-12-12 · Origen: F-005 · Depende de: F-006, F-009
+- Cerrada: 2026-12-13 · Rama: `feature/F-011-chesscom` · Commit: `8b835e3`
+
+- API pública *Published-Data*, sin autenticación:
+  `/pub/player/{usuario}/games/archives` → meses;
+  `/pub/player/{usuario}/games/{YYYY}/{MM}` → JSON con PGN.
+- Cursor `last_archive_month`: los meses cerrados no cambian; solo se vuelve
+  a pedir el mes en curso.
+- Peticiones siempre en serie (en paralelo responde 429). User-Agent
+  genérico, sin datos personales.
+- Decidido al empezar (2026-12-13):
+  - [x] Usuario: subcomando `chesscom user` que lo valida con Chess.com y lo
+        guarda en `~/.config/trail-harvest/chesscom-user` (600), como los
+        tokens de los demás; también `CHESSCOM_USERNAME` y `--user`. Nunca en
+        el repo (el servicio de systemd no lleva `--user`).
+  - [x] Fichero en bruto por mes de **fin** de la partida (el del archivo de
+        Chess.com), no de inicio: corregir README y `common/chess.py`.
+  - [x] Al cambiar de mes, volver a pedir el anterior una última vez. Chess.com
+        refresca los datos cada 12–24 h: un mes se da por cerrado cuando han
+        pasado 2 días desde su fin.
+  - [x] Reescribir el fichero del mes solo si la respuesta ha cambiado.
+  - [x] Correspondencia: no hay hueco, porque el archivo solo trae partidas
+        terminadas y por mes de fin.
+- Prueba real (2026-12-13): 743 partidas (2021/04–2026/12) en 21 meses,
+  1 min; recuento de `/stats` 742 = puntuables en la BD (no cuenta
+  amistosas). Segunda sync: 1 mes pedido, 0 nuevas, ningún fichero
+  reescrito. Añadido al servicio de systemd, después de Lichess.
 
 #### F-014 · Enlaces entre fuentes de actividades
 - Estado: dividida · Creada: 2026-12-12 · Origen: F-005
