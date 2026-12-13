@@ -48,23 +48,6 @@ Descripción, decisiones, tareas (- [ ]).
 
 ### Funcionalidades e ideas
 
-#### F-026 · Fichero de configuración y `sync --all`
-- Estado: en curso (`feature/F-026-config-sync-all`) · Creada: 2026-12-13 · Origen: F-007
-
-- [x] `~/.config/trail-harvest/config.toml` (o `--config`), leído con
-      `tomllib`: `data_dir`, `sources` (qué recolectores y en qué orden) y
-      una sección opcional por fuente con las opciones de su `sync`
-      (`[garmin] formats = [...]`). **Sin cuentas**: cada recolector usa la
-      de su token o usuario guardado. **Sin secretos**: siguen aparte, 0600.
-- [x] `python -m trail_harvest sync --all`: lanza cada recolector de
-      `sources` en orden (Garmin antes que Strava), cada uno con su ritmo,
-      su lock y su log. El fallo de uno no impide los demás.
-- [x] El servicio de systemd (F-023) pasa a un único `ExecStart` con
-      `sync --all`.
-- Decidido al empezar (2026-12-13): el servicio sin `-` (opción B): si una
-  fuente falla, queda `failed`; `sync --all` devuelve el primer código
-  distinto de 0. También `sync FUENTE…` y log propio `logs/all-*.log`.
-
 #### F-027 · Varias cuentas por plataforma
 - Estado: idea · Creada: 2026-12-13 · Origen: F-007
 
@@ -445,6 +428,24 @@ Al empezarla (2026-12-13) se decidió **no poner cuentas en el TOML**: desde
 F-010 y F-011 cada recolector sabe la cuenta por su token o usuario guardado,
 y ninguno sincroniza varias cuentas en una ejecución. Lo demás pasa a F-026;
 varias cuentas por plataforma, a F-027.
+
+#### F-026 · Fichero de configuración y `sync --all`
+- Estado: implementada · Creada: 2026-12-13 · Origen: F-007
+- Cerrada: 2026-12-13 · Rama: `feature/F-026-config-sync-all` · Commit: `aa0e99b`
+
+- [x] `~/.config/trail-harvest/config.toml` (o `--config`), leído con
+      `tomllib`: `data_dir`, `sources` (qué recolectores y en qué orden) y
+      una sección opcional por fuente con las opciones de su `sync`
+      (`[garmin] formats = [...]`). **Sin cuentas**: cada recolector usa la
+      de su token o usuario guardado. **Sin secretos**: siguen aparte, 0600.
+- [x] `python -m trail_harvest sync --all`: lanza cada recolector de
+      `sources` en orden (Garmin antes que Strava), cada uno con su ritmo,
+      su lock y su log. El fallo de uno no impide los demás.
+- [x] El servicio de systemd (F-023) pasa a un único `ExecStart` con
+      `sync --all`.
+- Decidido al empezar (2026-12-13): el servicio sin `-` (opción B): si una
+  fuente falla, queda `failed`; `sync --all` devuelve el primer código
+  distinto de 0. También `sync FUENTE…` y log propio `logs/all-*.log`.
 
 #### F-014 · Enlaces entre fuentes de actividades
 - Estado: dividida · Creada: 2026-12-12 · Origen: F-005
