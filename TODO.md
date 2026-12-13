@@ -95,13 +95,6 @@ pedir las jugadas.
   de la cuenta con tiempos (`%clk`) y, si no, si se pueden pedir una a una
   por GameBot y a qué ritmo. **Esperando respuesta.**
 
-#### F-016 · Verificar GPX/TCX con la Personal API de Garmin
-- Estado: idea · Creada: 2026-12-12 · Origen: F-002
-
-La Personal API solo documenta el original; GPX y TCX se intentan por las
-rutas de exportación. Comprobar con la API real y ajustar la documentación.
-(Poco urgente: los FIT ya contienen el recorrido completo; ver F-018.)
-
 #### F-018 · Exportar el recorrido del FIT a GeoJSON/GPX
 - Estado: idea · Creada: 2026-12-12 · Origen: conversación (FIT con GPS)
 
@@ -615,6 +608,19 @@ La misma actividad subida dos veces a una fuente (p. ej. dos copias en
 Strava o en Garmin). `activity_links` (esquema v2) ya permite enlazarlas;
 falta detectarlas y decidir con qué reglas (hora de inicio, duración,
 distancia).
+
+#### F-016 · Verificar GPX/TCX con la Personal API de Garmin
+- Estado: implementada · Creada: 2026-12-12 · Origen: F-002
+- Cerrada: 2026-12-13 · Rama: `feature/F-016-gpx-tcx-personal-api` · Commit: `65e0a0e`
+
+La Personal API solo documenta el original; GPX y TCX se intentan por las
+rutas de exportación. Comprobar con la API real y ajustar la documentación.
+(Poco urgente: los FIT ya contienen el recorrido completo; ver F-018.)
+- Resultado (2026-12-13): la primera prueba real (2026-12-12) no servía: las
+  2 actividades eran de ciclismo en sala, sin GPS. Repetida con una con GPS
+  (24046110022, ciclismo de montaña de 24 km): GPX y TCX → **404** (no 403).
+  Con la Personal API no hay GPX/TCX de Garmin; el recorrido está en el FIT
+  (F-018). Documentado en README y DESARROLLO; sin cambios de código.
 
 ### Bugs
 
