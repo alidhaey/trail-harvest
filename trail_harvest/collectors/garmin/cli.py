@@ -1,4 +1,4 @@
-"""CLI: ``python -m trail_harvest.collectors.garmin {login,sync}``."""
+"""CLI: ``python -m trail_harvest.collectors.garmin {login,api-key,sync,extract-originals}``."""
 
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ from ...common.logging_setup import setup_logging
 from ...common.pacing import TransientError
 from .auth import DEFAULT_TOKENS_DIR, interactive_login, open_session
 from .client import AuthRequiredError, GarminConnectSource, GarminSource
+from .extract import report as report_extract
+from .extract import run_extract
 from .models import AuthMode, Format, SyncOptions
 from .personal_api import (
     API_KEY_ENV_VAR,
@@ -158,6 +160,20 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"formatos: {', '.join(f.value for f in Format)}. Combinables "
         "(--formats original gpx o --formats original,gpx). Por defecto: original",
     )
+
+    p_extract = sub.add_parser(
+        "extract-originals",
+        help="extrae en local el original (.fit/.gpx/.tcx) de los zips ya descargados",
+        description=(
+            "Recorre las actividades de Garmin ya descargadas cuyo original.zip no se "
+            "extrajo (p. ej. GPX importados de Runtastic) y guarda original.gpx, "
+            "original.tcx u original.fit junto al zip. No pide nada a Garmin. Se puede "
+            "repetir sin efectos."
+        ),
+    )
+    p_extract.add_argument("--data-dir", type=Path, required=True, help="carpeta raíz de datos y BD")
+    p_extract.add_argument("--dry-run", action="store_true", help="solo informa; no escribe nada")
+    p_extract.add_argument("-v", "--verbose", action="store_true", help="log detallado")
     return parser
 
 
@@ -299,6 +315,30 @@ def cmd_sync(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     return result.exit_code
 
 
+def cmd_extract_originals(args: argparse.Namespace) -> int:
+    data_dir = args.data_dir.expanduser()
+    # Sin BD no hay nada que reprocesar: no se crea ni la carpeta de logs.
+    writes = not args.dry_run and db.db_path(data_dir).is_file()
+    setup_logging(verbose=args.verbose, log_dir=data_dir / "logs" if writes else None)
+    signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
+    try:
+        result = run_extract(data_dir, dry_run=args.dry_run)
+    except FileNotFoundError as e:
+        log.error("%s", e)
+        return EXIT_USAGE
+    except AlreadyRunningError as e:
+        log.error("%s", e)
+        return EXIT_LOCKED
+    except db.SchemaTooNewError as e:
+        log.error("%s", e)
+        return EXIT_USAGE
+    except KeyboardInterrupt:
+        log.warning("Interrumpido: lo ya extraído queda registrado; relanza para seguir.")
+        return EXIT_INTERRUPTED
+    report_extract(result, dry_run=args.dry_run)
+    return result.exit_code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -306,6 +346,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_login(args)
     if args.command == "api-key":
         return cmd_api_key(args)
+    if args.command == "extract-originals":
+        return cmd_extract_originals(args)
     return cmd_sync(args, parser)
 
 

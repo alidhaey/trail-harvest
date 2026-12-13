@@ -452,6 +452,38 @@ def mark_done(
         )
 
 
+def add_files(
+    conn: sqlite3.Connection,
+    source: str,
+    activity_id: str,
+    files: Sequence[FileRecord],
+    *,
+    now: str | None = None,
+) -> None:
+    """Añade (o sustituye) ficheros de una actividad sin tocar los demás ni su estado.
+
+    Para mantenimiento local (F-020): ``mark_done`` rehace la lista entera y
+    cuenta un intento; aquí solo cambian las filas de los formatos dados.
+    """
+    now = now or utc_now_iso()
+    with conn:
+        conn.executemany(
+            """
+            INSERT INTO files (source, activity_id, format, rel_path, size_bytes,
+                               sha256, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (source, activity_id, format) DO UPDATE SET
+                rel_path = excluded.rel_path, size_bytes = excluded.size_bytes,
+                sha256 = excluded.sha256, status = excluded.status,
+                created_at = excluded.created_at
+            """,
+            [
+                (source, activity_id, f.format, f.rel_path, f.size_bytes, f.sha256, f.status, now)
+                for f in files
+            ],
+        )
+
+
 def mark_linked(
     conn: sqlite3.Connection,
     source: str,

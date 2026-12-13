@@ -7,10 +7,11 @@ import json
 import zipfile
 from pathlib import Path
 
+from trail_harvest.collectors.garmin.client import SourceError
 from trail_harvest.collectors.garmin.models import Format
 from trail_harvest.common import db
 
-from .conftest import FakeSource, fit_bytes, make_activity
+from .conftest import FakeSource, fit_bytes, gpx_bytes, make_activity, zip_of
 
 
 def _files(data_dir: Path, activity_id: str) -> dict[str, dict]:  # type: ignore[type-arg]
@@ -99,3 +100,118 @@ def test_corrupt_zip_marks_error(sync, data_dir: Path) -> None:
     result = sync(BadZip([make_activity(43, "2026-02-02")]))
     assert result.failed == 1
     assert not (data_dir / "garmin/activities/2026/02/43/original.zip").exists()
+
+
+# --- F-020: original GPX/TCX dentro del zip --------------------------------- #
+
+
+def test_zip_with_single_gpx_extracts_original_gpx(sync, data_dir: Path) -> None:
+    """Actividad de Runtastic importada en Garmin: el zip solo trae un GPX."""
+    source = FakeSource([make_activity(7258, "2016-05-01", type_key="cycling")])
+    source.originals["7258"] = zip_of({"7258_ACTIVITY.gpx": gpx_bytes("7258")})
+
+    result = sync(source)
+
+    assert result.downloaded == 1 and result.failed == 0
+    act_dir = data_dir / "garmin/activities/2016/05/7258"
+    assert sorted(p.name for p in act_dir.iterdir()) == ["original.gpx", "original.zip", "summary.json"]
+    assert (act_dir / "original.gpx").read_bytes() == gpx_bytes("7258")
+    files = _files(data_dir, "7258")
+    assert set(files) == {"original_zip", "original_gpx", "summary"}
+    assert files["original_gpx"]["rel_path"] == "garmin/activities/2016/05/7258/original.gpx"
+    assert files["original_gpx"]["size_bytes"] == len(gpx_bytes("7258"))
+    assert files["original_gpx"]["status"] == "done"
+
+
+def test_original_gpx_does_not_replace_garmin_gpx_export(sync, data_dir: Path) -> None:
+    """``original_gpx`` (el fichero subido) y ``gpx`` (exportación de Garmin) conviven."""
+    source = FakeSource([make_activity(7259, "2016-05-02")])
+    source.originals["7259"] = zip_of({"7259_ACTIVITY.gpx": gpx_bytes("7259")})
+
+    sync(source, formats=(Format.ORIGINAL, Format.GPX))
+
+    act_dir = data_dir / "garmin/activities/2016/05/7259"
+    assert (act_dir / "original.gpx").read_bytes() == gpx_bytes("7259")
+    assert (act_dir / "activity.gpx").read_bytes() == b"<gpx id='7259'/>"
+    files = _files(data_dir, "7259")
+    assert files["original_gpx"]["rel_path"].endswith("/original.gpx")
+    assert files["gpx"]["rel_path"].endswith("/activity.gpx")
+    assert files["original_gpx"]["sha256"] != files["gpx"]["sha256"]
+
+
+def test_zip_with_single_tcx_extracts_original_tcx(sync, data_dir: Path) -> None:
+    tcx = b'<?xml version="1.0"?><TrainingCenterDatabase/>'
+    source = FakeSource([make_activity(61, "2016-06-01")])
+    source.originals["61"] = zip_of({"61_ACTIVITY.TCX": tcx})  # extensión en mayúsculas
+
+    sync(source)
+
+    act_dir = data_dir / "garmin/activities/2016/06/61"
+    assert (act_dir / "original.tcx").read_bytes() == tcx
+    assert set(_files(data_dir, "61")) == {"original_zip", "original_tcx", "summary"}
+
+
+def test_zip_with_other_single_file_keeps_only_zip(sync, data_dir: Path) -> None:
+    source = FakeSource([make_activity(62, "2016-06-02")])
+    source.originals["62"] = zip_of({"62_ACTIVITY.csv": b"a,b\n"})
+
+    sync(source)
+
+    act_dir = data_dir / "garmin/activities/2016/06/62"
+    assert sorted(p.name for p in act_dir.iterdir()) == ["original.zip", "summary.json"]
+
+
+def test_zip_with_gpx_and_fit_keeps_only_zip(sync, data_dir: Path) -> None:
+    source = FakeSource([make_activity(63, "2016-06-03")])
+    source.originals["63"] = zip_of({"a.gpx": gpx_bytes("63"), "a.fit": fit_bytes("63")})
+
+    sync(source)
+
+    act_dir = data_dir / "garmin/activities/2016/06/63"
+    assert sorted(p.name for p in act_dir.iterdir()) == ["original.zip", "summary.json"]
+
+
+def test_loose_gpx_without_zip_is_saved_as_original_gpx(sync, data_dir: Path) -> None:
+    """Si Garmin entregara el GPX sin comprimir, se guarda tal cual (como el FIT suelto)."""
+    source = FakeSource([make_activity(64, "2016-06-04")])
+    source.originals["64"] = b"\xef\xbb\xbf\n" + gpx_bytes("64")  # con BOM y salto de línea
+
+    result = sync(source)
+
+    assert result.downloaded == 1 and result.failed == 0
+    act_dir = data_dir / "garmin/activities/2016/06/64"
+    assert sorted(p.name for p in act_dir.iterdir()) == ["original.gpx", "summary.json"]
+    assert (act_dir / "original.gpx").read_bytes() == source.originals["64"]
+    assert set(_files(data_dir, "64")) == {"original_gpx", "summary"}
+
+
+def test_loose_tcx_without_zip_is_saved_as_original_tcx(sync, data_dir: Path) -> None:
+    tcx = b'<?xml version="1.0"?>\n<TrainingCenterDatabase xmlns="x"/>'
+    source = FakeSource([make_activity(65, "2016-06-05")])
+    source.originals["65"] = tcx
+
+    sync(source)
+
+    assert (data_dir / "garmin/activities/2016/06/65/original.tcx").read_bytes() == tcx
+    assert set(_files(data_dir, "65")) == {"original_tcx", "summary"}
+
+
+def test_loose_gpx_is_reused_when_retrying(sync, data_dir: Path) -> None:
+    source = FakeSource([make_activity(66, "2016-06-06")])
+    source.originals["66"] = gpx_bytes("66")
+    source.detail_errors["66"].append(SourceError("detalle roto"))
+    assert sync(source, formats=(Format.ORIGINAL, Format.JSON)).failed == 1
+    assert (data_dir / "garmin/activities/2016/06/66/original.gpx").exists()
+
+    source.calls.clear()
+    assert sync(source, formats=(Format.ORIGINAL, Format.JSON)).downloaded == 1
+    assert ("download", "66", Format.ORIGINAL) not in source.calls  # no se vuelve a pedir
+    assert set(_files(data_dir, "66")) == {"original_gpx", "json", "summary"}
+
+
+def test_other_xml_is_still_an_invalid_original(sync, data_dir: Path) -> None:
+    source = FakeSource([make_activity(67, "2016-06-07")])
+    source.originals["67"] = b"<html><body>Error</body></html>"
+
+    assert sync(source).failed == 1
+    assert not list((data_dir / "garmin/activities/2016/06/67").glob("original.*"))

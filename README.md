@@ -11,7 +11,7 @@ Recolectores disponibles:
 
 | Recolector | Comando |
 |---|---|
-| Garmin Connect: actividades | `python -m trail_harvest.collectors.garmin` |
+| Garmin Connect: actividades | `python -m trail_harvest.collectors.garmin` (y `extract-originals`, [mantenimiento local](#escenario-4-extraer-el-original-de-zips-ya-descargados-extract-originals)) |
 | Strava: actividades (API v3) | `python -m trail_harvest.collectors.strava` |
 | Lichess: partidas de ajedrez | `python -m trail_harvest.collectors.lichess` |
 | Chess.com: partidas de ajedrez | `python -m trail_harvest.collectors.chesscom` |
@@ -255,6 +255,38 @@ sqlite3 $DATA/trail-harvest.db "UPDATE activities SET status = 'pending', attemp
 **Clave caducada.** La clave de la Personal API dura como mucho un año, y
 Garmin avisa por email una semana antes. Cuando caduque, `sync` sale con
 código 3: crea otra clave y vuelve a ejecutar `$TH api-key`.
+
+#### Escenario 4: extraer el original de zips ya descargados (`extract-originals`)
+
+El `original.zip` de una actividad importada en Garmin (p. ej. una grabación
+de Runtastic) no trae un FIT, sino un único `<id>_ACTIVITY.gpx` (o `.tcx`).
+Desde F-020, `sync` lo extrae como `original.gpx` / `original.tcx`, igual que
+`original.fit`. Para las actividades descargadas **antes**, que solo tienen el
+zip, hay un paso de mantenimiento que trabaja **en local**, sin pedir nada a
+Garmin y sin necesitar autenticación:
+
+```bash
+# 1. Ver qué haría (no escribe nada: ni ficheros, ni BD, ni log)
+$TH extract-originals --data-dir $DATA --dry-run
+
+# 2. Copia de la BD por si acaso, y extracción real
+cp $DATA/trail-harvest.db $DATA/trail-harvest.db.bak-$(date +%F)
+$TH extract-originals --data-dir $DATA
+```
+
+- Recorre las actividades de Garmin `done` que tienen `original.zip` y ningún
+  original extraído (`original_fit`, `original_gpx` ni `original_tcx`). Si el
+  zip trae un único `.fit`, `.gpx` o `.tcx`, lo guarda junto al zip y lo
+  registra en `files`; si trae varios ficheros, lo deja solo como zip.
+- Antes de usar cada zip comprueba que su hash coincide con el de `files`. Un
+  zip que falta o no coincide cuenta como fallido (código 1) y se sigue con
+  las demás.
+- **Se puede repetir sin efectos**: la segunda vez no encuentra nada que
+  extraer. No cambia el estado, los intentos ni las demás filas de `files`.
+- Usa el mismo lock que `sync` de Garmin: si hay un `sync` en marcha, sale
+  con código 4. Sin BD en `--data-dir`, código 2.
+- El resumen dice cuántos ha extraído, cuántos zips no tienen un único
+  original y cuántos han fallido. El log va al de Garmin del día.
 
 ### Opciones de `sync`
 
@@ -1031,6 +1063,8 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
 ├── garmin/activities/YYYY/MM/<activity_id>/
 │   ├── original.zip     # fichero original tal cual lo entrega Garmin
 │   ├── original.fit     # FIT extraído (si el zip contiene un único .fit)
+│   ├── original.gpx     # GPX extraído (si el zip contiene un único .gpx: actividades importadas)
+│   ├── original.tcx     # TCX extraído (si el zip contiene un único .tcx: actividades importadas)
 │   ├── activity.gpx     # si se pidió gpx y existe
 │   ├── activity.tcx     # si se pidió tcx y existe
 │   ├── activity.json    # si se pidió json: detalle completo de la actividad
@@ -1052,8 +1086,15 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
 - `streams.json` es lo que devuelve Strava con `key_by_type=true`: un objeto
   `{"time": {"data": [...]}, "latlng": {"data": [[lat, lon], ...]}, ...}`.
   `activity.gpx` lo genera trail-harvest (`creator="trail-harvest …"`).
-- Si el zip trae varios ficheros, solo se guarda `original.zip`. Si Garmin
-  devuelve un FIT suelto, solo `original.fit`.
+- Si el zip trae un único `.fit`, `.gpx` o `.tcx`, se guarda además
+  extraído (`original.fit`, `original.gpx` u `original.tcx`); como mucho
+  hay uno de los tres. Si trae varios ficheros, solo se guarda
+  `original.zip`. Si Garmin devuelve el original sin comprimir (un FIT, GPX
+  o TCX suelto), solo `original.fit`, `original.gpx` u `original.tcx`, sin zip.
+- `original.gpx` (el fichero que se subió a Garmin, p. ej. desde Runtastic,
+  con su `creator` original) **no** es lo mismo que `activity.gpx` (una
+  exportación que genera Garmin si se pide `--formats gpx`). Pueden existir
+  los dos.
 - Todos los ficheros se escriben de forma atómica (temporal + `rename`). Una
   actividad solo figura como `done` cuando todos sus ficheros están en disco.
 - La lista exacta de ficheros de cada actividad está en la tabla `files`: es
@@ -1120,7 +1161,7 @@ Convenciones:
 | Columna | Tipo | Descripción |
 |---|---|---|
 | `source`, `activity_id` | TEXT | FK a `activities`. |
-| `format` | TEXT | Garmin: `original_zip`, `original_fit`, `gpx`, `tcx`, `json`, `summary`. Strava: `detail`, `streams`, `laps`, `gpx`, `summary`. |
+| `format` | TEXT | Garmin: `original_zip`, `original_fit`, `original_gpx`, `original_tcx`, `gpx`, `tcx`, `json`, `summary`. Strava: `detail`, `streams`, `laps`, `gpx`, `summary`. `original_gpx`/`original_tcx` (F-020) son el original extraído del zip; `gpx`/`tcx`, las exportaciones de Garmin. Una app que no los conozca puede ignorarlos: los demás formatos no cambian. |
 | `rel_path` | TEXT | Ruta relativa del fichero (`NULL` si no está disponible). |
 | `size_bytes` | INTEGER | Tamaño. |
 | `sha256` | TEXT | Hash del contenido. |
@@ -1202,6 +1243,14 @@ JOIN files f ON f.source = a.source AND f.activity_id = a.activity_id
 WHERE a.status = 'done' AND f.format = 'original_fit' AND f.status = 'done'
 ORDER BY a.start_time_utc DESC;
 
+-- Original de cada actividad de Garmin: el FIT o, si no hay, el GPX/TCX importado
+SELECT a.start_time_local, a.name, f.format, f.rel_path
+FROM activities a
+JOIN files f ON f.source = a.source AND f.activity_id = a.activity_id
+WHERE a.source = 'garmin' AND f.status = 'done'
+  AND f.format IN ('original_fit', 'original_gpx', 'original_tcx')
+ORDER BY a.start_time_utc;
+
 -- ¿Cuánto falta, por fuente?
 SELECT source, status, COUNT(*) FROM activities GROUP BY source, status;
 
@@ -1229,12 +1278,13 @@ trail_harvest/
 ├── cli.py            # sync --all / sync FUENTE…: lanza los recolectores seguidos
 ├── config.py         # config.toml: data_dir, sources y opciones por fuente
 ├── collectors/garmin/
-│   ├── cli.py        # argparse: api-key / login / sync
+│   ├── cli.py        # argparse: api-key / login / sync / extract-originals
 │   ├── personal_api.py # Personal API: clave, caché del token, cliente HTTP
 │   ├── auth.py       # login: credenciales, MFA, sesión solo con tokens
 │   ├── client.py     # protocolo GarminSource, adaptador garminconnect, errores
 │   ├── listing.py    # paginación, parada incremental, filtro de fechas
 │   ├── download.py   # descarga de una actividad, layout, escritura atómica
+│   ├── extract.py    # extract-originals: extraer en local el original de zips ya descargados
 │   ├── sync.py       # GarminCollector: listado y descarga (sobre common/runner.py)
 │   └── models.py     # dataclasses y enums
 ├── collectors/lichess/

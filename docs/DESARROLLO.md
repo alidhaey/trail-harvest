@@ -20,7 +20,7 @@ El uso diario está en el [README](../README.md).
 ## 2. Arquitectura
 
 ```
-                    cli.py  (argparse: api-key / login / sync)
+                    cli.py  (argparse: api-key / login / sync / extract-originals)
                        │
                        ▼
                     sync.py  (GarminCollector: listado y descarga propios de Garmin)
@@ -97,7 +97,8 @@ meses en vez de por tandas:
 | `collectors/garmin/cli.py` | Argumentos, validación, elección del método de autenticación, códigos de salida. |
 | `collectors/garmin/sync.py` | `GarminCollector`: fase de listado (incremental y `--full` con offset), descarga de una actividad, textos del dry-run y estimación. `run_sync` delega en `common/runner.py`. |
 | `collectors/garmin/listing.py` | Paginación: parada incremental, modo `--full` con callback por página, filtro de fechas. |
-| `collectors/garmin/download.py` | Una actividad: formatos, extracción del FIT, reutilización de ficheros ya escritos, `summary.json`. |
+| `collectors/garmin/download.py` | Una actividad: formatos, extracción del original del zip (`.fit`, `.gpx` o `.tcx`: `extract_single_original`), reutilización de ficheros ya escritos, `summary.json`. |
+| `collectors/garmin/extract.py` | `extract-originals` (F-020): extrae en local el original de los zips ya descargados que no lo tenían, sin pedir nada a Garmin. |
 | `collectors/garmin/client.py` | Protocolo `GarminSource`, excepciones propias, traducción de errores de `garminconnect`, adaptador `GarminConnectSource`. |
 | `collectors/garmin/auth.py` | Login SSO + MFA (subcomando `login`) y sesión solo con tokens. |
 | `collectors/garmin/personal_api.py` | Clave de la Personal API, caché del token, cliente HTTP `PersonalApiSource`. |
@@ -170,6 +171,34 @@ entre sí: Strava solo conoce a Garmin a través de la BD (`source='garmin'`).
 
 Un corte que no es culpa de la actividad (Ctrl+C, 429 persistente, sesión
 caducada, error de disco) **no cambia su estado ni cuenta como intento**.
+
+### Mantenimiento local: `extract-originals` (Garmin, F-020)
+
+Las actividades importadas en Garmin (58 grabaciones de Runtastic de
+2015–2017 en los datos reales) traen en su `original.zip` un único
+`<id>_ACTIVITY.gpx`, sin FIT. Runtastic ya no existe: ese GPX es la única
+copia que queda. Desde F-020 `download_activity` lo extrae como
+`original.gpx` (o `original.tcx`), y `extract-originals` repara las ya
+descargadas:
+
+1. Sin BD → código 2. `--dry-run`: BD en solo lectura, sin lock ni log.
+   Si no, el **mismo lock que `sync`** (`.lock`) y migraciones.
+2. Candidatas (`extract.candidates`): Garmin, `status='done'`, con
+   `original_zip` en `files` y sin ningún `original_fit`/`original_gpx`/
+   `original_tcx` `done`. Se revisan de la más antigua a la más reciente.
+3. Por cada una: lee el zip de disco, comprueba su sha256 contra `files`,
+   `extract_single_original` (la misma función que la descarga). Varios
+   ficheros u otra extensión → se salta (solo zip). Zip que falta, no
+   coincide o está roto → fallida (código 1) y sigue.
+4. `write_extracted` (también compartida con la descarga): si el fichero ya
+   está en disco con el mismo contenido se reutiliza; si no, escritura
+   atómica. Después `db.add_files`: un *upsert* de esas filas, sin borrar
+   las demás ni cambiar estado, intentos o fechas de la actividad (a
+   diferencia de `mark_done`).
+
+Idempotencia: una segunda ejecución no encuentra candidatas (salvo los zips
+múltiples, que se vuelven a saltar). Un corte entre escribir y registrar
+deja el fichero en disco; la siguiente lo reutiliza y lo registra.
 
 ### Diferencias en Strava
 
@@ -472,6 +501,10 @@ Garmin:
 | Cliente propio para la Personal API | El paquete oficial no está en PyPI con ese nombre y su `HttpError` no conserva cabeceras (no hay `Retry-After`). Son ~100 líneas sobre `requests`. |
 | Tabla `files` en vez de una columna `formats` | La app puede consultar exactamente qué ficheros existen (ruta, tamaño, hash, `unavailable`). |
 | Guardar `original.zip` **y** `original.fit` | Decisión del usuario: el zip es la copia fiel; el FIT es lo que la app lee directamente. |
+| Extraer también un `.gpx`/`.tcx` único como `original.gpx`/`original.tcx` (F-020) | Las actividades importadas (Runtastic) no tienen FIT; sin esto la app tendría que descomprimir el zip. Formatos nuevos `original_gpx`/`original_tcx`, distintos de `gpx`/`tcx` (exportaciones generadas por Garmin), para no pisarlos y para que la app sepa cuál es el fichero subido. Solo amplía el contrato: no hay migración (`files.format` es texto libre). |
+| Reproceso como subcomando aparte (`extract-originals`), no dentro de `sync` (F-020) | Es un arreglo puntual del histórico: no tiene sentido recorrer los zips en cada arranque. Al no tocar la red, no necesita autenticación ni ritmo. No se registra en `sync_runs` (`mode` solo admite `sync`/`dry-run` y cambiar el `CHECK` exige reconstruir la tabla). |
+| GPX/TCX suelto (sin zip) como `original.gpx`/`.tcx` (F-020) | No se ha visto nunca, pero ya se admitía el FIT suelto: sin esto, la actividad quedaría en `error` cinco veces. Se reconoce por el contenido (`<gpx`, `<TrainingCenterDatabase` al principio); cualquier otro XML sigue siendo un original no válido. |
+| Comprobar el sha256 del zip antes de extraer (F-020) | Es la única copia de esos GPX: si el zip en disco no es el que se descargó, mejor avisar que registrar algo dudoso. |
 | Carpeta `YYYY/MM` por fecha **local** | Decisión del usuario: coincide con cómo se recuerdan las actividades. |
 | `activity_id` como `TEXT` | Válido para cualquier plataforma (Strava…). |
 | Rutas relativas a `--data-dir` | Se puede mover la carpeta sin romper la BD. |
@@ -512,8 +545,9 @@ Garmin:
 Piezas de `tests/conftest.py`:
 
 - `FakeSource`: imita `GarminSource`. Inyecta errores por llamada
-  (`list_errors`, `download_errors[(id, fmt)]`, `unavailable`) y registra
-  todas las peticiones en `calls`.
+  (`list_errors`, `download_errors[(id, fmt)]`, `unavailable`), permite
+  otro original por actividad (`originals[id]`, con `zip_of` y `gpx_bytes`)
+  y registra todas las peticiones en `calls`.
 - `FakeSleep` y `FakeClock`: registran las pausas sin esperar.
 - `sync(source, **opciones)`: ejecuta `run_sync` con todo lo anterior.
 - `isolated_home` (autouse): `HOME` temporal y variables `GARMIN_*`, `STRAVA_*`, `LICHESS_API_TOKEN` y `CHESSCOM_USERNAME` borradas,
@@ -531,7 +565,8 @@ Piezas de `tests/conftest.py`:
 | `test_resume.py` | Fallo de una actividad y reintento, Ctrl+C a mitad de actividad, reutilización de ficheros, máximo de intentos. |
 | `test_backoff.py` | Backoff ante 429, `Retry-After`, parada con código 75, jitter en cada petición, pausas de lote. |
 | `test_adaptive_pace.py` | Frenar al primer 429, ritmo recordado entre ejecuciones, recuperación tras una racha (también repartida entre ejecuciones), enfriamientos, tope del factor, dry-run sin escrituras. |
-| `test_download.py` | Layout, fecha local, formatos `unavailable`, zip con varios ficheros, zip corrupto. |
+| `test_download.py` | Layout, fecha local, formatos `unavailable`, zip con varios ficheros, zip corrupto. F-020: zip con un único GPX (`original_gpx`) o TCX (`original_tcx`, extensión en mayúsculas), `original.gpx` y `activity.gpx` juntos sin pisarse, zip con otro fichero o con GPX y FIT (solo zip), GPX y TCX sueltos sin zip (con BOM), reutilización del GPX suelto al reintentar, otro XML (página de error) sigue siendo error. |
+| `test_extract_originals.py` | `extract-originals` (F-020) sobre actividades descargadas como antes de F-020: candidatas, extracción y registro sin tocar el resto de `files` ni la actividad, segunda ejecución sin cambios, dry-run sin escrituras, corte entre escribir y registrar, fichero a medias, zip que falta o con otro hash, FIT sin registrar, solo `done`, lock compartido con `sync`, CLI (log y códigos 0/2/4). |
 | `test_client.py` | Traducción de excepciones de `garminconnect` y adaptador. |
 | `test_personal_api.py` | Clave, caché del token, renovación, 401/403/429/5xx, sync completo sobre la Personal API, subcomando `api-key`. |
 | `test_common.py` | Migraciones, BD de solo lectura, escritura atómica, lock, redacción. |
