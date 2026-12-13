@@ -15,6 +15,7 @@ Recolectores disponibles:
 | Strava: actividades (API v3) | `python -m trail_harvest.collectors.strava` |
 | Lichess: partidas de ajedrez | `python -m trail_harvest.collectors.lichess` |
 | Chess.com: partidas de ajedrez | `python -m trail_harvest.collectors.chesscom` |
+| Todos seguidos, con un fichero de configuración | `python -m trail_harvest sync --all` ([ver](#todos-a-la-vez-sync---all)) |
 
 Previsto: partidas de ajedrez de FICS. Las funcionalidades, ideas y bugs previstos y cerrados se registran
 en [TODO.md](TODO.md).
@@ -847,6 +848,65 @@ Los códigos de salida son los de Garmin (ver arriba). El log va a
 
 ---
 
+## Todos a la vez (`sync --all`)
+
+```bash
+.venv/bin/python -m trail_harvest sync --all --data-dir ~/datos/trail-harvest
+```
+
+Lanza el `sync` de cada recolector, uno detrás de otro: Garmin, Strava,
+Lichess y Chess.com. Es lo que ejecuta el [servicio de systemd](#ejecución-automática-systemd).
+Cada uno funciona exactamente igual que por separado: su ritmo, su lock, su
+log y su resumen. Antes hay que haber hecho la autenticación de cada uno
+(`api-key`, `auth`, `token`, `user`).
+
+- **El fallo de uno no impide los demás.** Al final, un resumen con el
+  código de salida de cada fuente. `sync --all` sale con 0 si todas fueron
+  bien y, si no, con el primer código distinto de 0 (mismos códigos que los
+  recolectores). Ctrl+C para la fuente en curso y no lanza las siguientes
+  (código 130).
+- **Antes de lanzar nada**, comprueba que las opciones de todas las fuentes
+  son válidas: un error en el fichero sale con código 2 sin tocar nada.
+- **Solo algunas:** `sync lichess chesscom --data-dir …`, en el orden dado.
+- `--dry-run`, `-v` y `--max-cooldowns N` se pasan a todas las fuentes
+  (`--max-cooldowns` manda sobre el fichero).
+- Su propio log (cabeceras y resumen) va a `<data-dir>/logs/all-YYYY-MM-DD.log`;
+  el de cada fuente, al suyo de siempre.
+
+### Fichero de configuración (opcional)
+
+Sin fichero, `sync --all` lanza las cuatro fuentes con sus valores por
+defecto y hace falta `--data-dir`. Para cambiar eso, crea
+`~/.config/trail-harvest/config.toml` (u otro, con `--config`):
+
+```toml
+# Carpeta de datos (--data-dir manda sobre ella)
+data_dir = "~/datos/trail-harvest"
+
+# Qué fuentes lanza --all y en qué orden (Garmin antes que Strava)
+sources = ["garmin", "strava", "lichess", "chesscom"]
+
+# Una sección opcional por fuente, con opciones de su `sync`:
+# el nombre de la opción con «_» en vez de «-»
+[garmin]
+formats = ["original", "gpx"]   # --formats original gpx
+max_delay = 8                   # --max-delay 8
+
+[lichess]
+batch_size = 500                # --batch-size 500
+```
+
+- `true` equivale a poner la opción (`full = true` → `--full`); `false`, a
+  no ponerla. Una lista da varios valores.
+- **Sin cuentas ni secretos.** Cada recolector usa la cuenta de su token o
+  usuario guardado, y los secretos siguen en sus ficheros `0600`. `user`,
+  `data_dir`, `dry_run` y `verbose` no se admiten dentro de una sección.
+- Una clave desconocida, una fuente que no existe o una opción que el
+  recolector no acepta dan código 2 con un mensaje que dice dónde está el
+  error.
+
+---
+
 ## Ejecución automática (systemd)
 
 El PC no está encendido a horas fijas, así que en vez de cron se usa un
@@ -856,14 +916,17 @@ arrancar. Las unidades están en [deploy/systemd/](deploy/systemd/):
 | Unidad | Qué hace |
 |---|---|
 | `trail-harvest.timer` | `OnStartupSec=5min`: lanza el servicio una vez por arranque. |
-| `trail-harvest.service` | `oneshot`: `garmin sync`, después `strava sync`, `lichess sync` y `chesscom sync`, todos con `--max-cooldowns 0` y sin `--limit`. |
+| `trail-harvest.service` | `oneshot`: un único [`sync --all`](#todos-a-la-vez-sync---all) (Garmin, Strava, Lichess y Chess.com) con `--max-cooldowns 0`. |
 
 - **Garmin va primero** para que Strava encuentre en la BD lo que acaba de
   bajar y lo enlace en vez de descargarlo. Lichess y Chess.com no dependen
   de ninguno y van al final.
-- Cada paso lleva el prefijo `-`: si uno falla (sin red, bloqueo, sesión
-  caducada), los siguientes se ejecutan igual. Por eso el servicio siempre termina en
-  verde; los fallos se ven en el journal y en `sync_runs`.
+- Si una fuente falla (sin red, bloqueo, sesión caducada), las siguientes
+  se ejecutan igual, pero **el servicio queda `failed`** con el código de la
+  primera que falló: se ve en `systemctl --user --failed` y en el `status`
+  sin mirar el journal. El resumen del journal dice qué fuente y por qué.
+  Un corte de red puntual también lo deja `failed` hasta el siguiente
+  arranque.
 - Sin terminal (`StandardInput=null`): si falta la sesión de Garmin, la
   autorización de Strava o el token de Lichess, sale con código 3 en vez de
   quedarse esperando. Se arregla a mano con `$TH api-key` / `$TS auth` /
@@ -873,8 +936,10 @@ arrancar. Las unidades están en [deploy/systemd/](deploy/systemd/):
 - Corre con `Nice=10` e E/S en clase `idle` para que no se note.
 - Las rutas usan `%h` (tu `$HOME`): repositorio en
   `~/repositorios/trail-harvest` y datos en `~/datos/trail-harvest`. Si los
-  tienes en otro sitio, edita `WorkingDirectory`, `DATA_DIR` y las cuatro
-  `ExecStart` del `.service`.
+  tienes en otro sitio, edita `WorkingDirectory`, `DATA_DIR` y el
+  `ExecStart` del `.service`. El `--data-dir` del servicio manda sobre el
+  `data_dir` del fichero de configuración; las fuentes, su orden y sus
+  opciones salen del fichero.
 
 > **`--user` no es un usuario de la sincronización.** Significa «las unidades
 > de mi usuario» (quien ejecuta el comando): la sincronización corre con tu
@@ -902,7 +967,7 @@ basta con `systemctl --user daemon-reload`.
 ```bash
 systemctl --user list-unit-files 'trail-harvest*'  # timer «enabled», servicio «linked»
 systemctl --user list-timers --all                 # todos tus timers: próxima y última ejecución
-systemctl --user status trail-harvest.service      # última ejecución y código de cada paso
+systemctl --user status trail-harvest.service      # última ejecución y su código
 ls -l ~/.config/systemd/user/                      # enlaces al repo
 loginctl show-user "$USER" -p Linger               # Linger=yes
 ```
@@ -929,6 +994,9 @@ journalctl --user -u trail-harvest -b         # salida de este arranque
 journalctl --user -u trail-harvest -b -1      # la del arranque anterior
 journalctl --user -u trail-harvest -f         # seguirla en directo
 ```
+
+Si alguna fuente falla, `systemctl --user start` termina con «Job for
+trail-harvest.service failed»: el detalle está en el resumen del journal.
 
 En `journalctl`, `-u` filtra por unidad y `-b` por arranque (sin `-b`, todos).
 Desde otro usuario o como root, el equivalente es
@@ -959,6 +1027,7 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
 ├── logs/strava-YYYY-MM-DD.log
 ├── logs/lichess-YYYY-MM-DD.log
 ├── logs/chesscom-YYYY-MM-DD.log
+├── logs/all-YYYY-MM-DD.log         # sync --all: cabeceras y resumen
 ├── garmin/activities/YYYY/MM/<activity_id>/
 │   ├── original.zip     # fichero original tal cual lo entrega Garmin
 │   ├── original.fit     # FIT extraído (si el zip contiene un único .fit)
@@ -1157,6 +1226,8 @@ ORDER BY a.start_time_utc;
 
 ```
 trail_harvest/
+├── cli.py            # sync --all / sync FUENTE…: lanza los recolectores seguidos
+├── config.py         # config.toml: data_dir, sources y opciones por fuente
 ├── collectors/garmin/
 │   ├── cli.py        # argparse: api-key / login / sync
 │   ├── personal_api.py # Personal API: clave, caché del token, cliente HTTP

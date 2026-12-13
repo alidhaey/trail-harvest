@@ -66,6 +66,19 @@ Lichess (`collectors/lichess/`) es más sencillo: no hay cola ni descarga.
      LichessApiSource (client.py: token opcional, exportación NDJSON)
 ```
 
+Por encima de los recolectores, `trail_harvest/cli.py` (`python -m
+trail_harvest sync --all`, F-026) los lanza seguidos llamando al `main()` de
+cada CLI, con los argumentos que salen de `config.py`:
+
+```
+          cli.py  (sync --all | sync FUENTE…)
+            │  ── config.py (config.toml → data_dir, sources, opciones → argv)
+            ├─► garmin/cli.main(["sync", …])
+            ├─► strava/cli.main([...])     cada uno: su lock, su log, su resumen
+            ├─► lichess/cli.main([...])
+            └─► chesscom/cli.main([...])
+```
+
 Chess.com (`collectors/chesscom/`) sigue el mismo esquema que Lichess, por
 meses en vez de por tandas:
 
@@ -96,6 +109,8 @@ meses en vez de por tandas:
 | `collectors/strava/download.py` | Una actividad exclusiva: `activity.json`, `streams.json`, `laps.json`, `activity.gpx` desde streams. |
 | `collectors/strava/sync.py` | `StravaCollector`: listado con reparto exclusivas/duplicados, recomprobación antes de descargar (`before_item`), origen tras la descarga (`after_done`), política `daily_limit` y estimación por presupuesto. |
 | `collectors/strava/models.py` | `RemoteActivity` (hora local sin la `Z` falsa), `Format`, `guess_origin`, `garmin_id_from_external`. |
+| `cli.py` | `sync --all` / `sync FUENTE…`: plan (fuentes y `argv` de cada una), validación previa con el parser de cada recolector, ejecución seguida aislando fallos, resumen y código de salida. |
+| `config.py` | `config.toml` con `tomllib`: `data_dir`, `sources`, una sección de opciones por fuente (`options_to_argv`); rechaza cuentas, claves desconocidas y valores anidados. |
 | `common/runner.py` | Base común de una ejecución (F-006): `Collector` (lo que aporta cada recolector), `run()` (lock, migraciones, `sync_runs`, ritmo persistido, dry-run, clasificación de la parada, resumen), `download_phase` genérica, códigos de salida, `parse_formats`. |
 | `common/db.py` | Esquema, migraciones (`PRAGMA user_version`), consultas, enlaces entre fuentes, `chess_games` (v3: `ChessGameRecord`, `insert_chess_games`, `known_game_ids`). Genérico por `source`. |
 | `common/chess.py` | Utilidades de ajedrez para los recolectores: `my_color`, `my_result`, `pgn_result`, `epoch_to_iso`, `raw_rel_path` (layout en bruto) y `merge_ndjson` (añadir partidas al fichero del mes sin duplicar, atómico). |
@@ -523,6 +538,7 @@ Piezas de `tests/conftest.py`:
 | `test_chess_schema.py` | Migración v2→v3 conservando datos, inserción idempotente por `(source, game_id)`, mismo id en dos plataformas, campos nulos, `CHECK` que sí fallan, utilidades de `common/chess.py`, `merge_ndjson` sin duplicados ni temporales. |
 | `test_lichess.py` | Con `FakeLichess` (`tests/lichess_fakes.py`): primera sync (filas, NDJSON por mes, cursor, `sync_runs`), incremental sin reescribir, corte en la 2.ª tanda y reanudación, partida por correspondencia en curso que fija el cursor y entra al terminar, `--limit`, `--full` sin duplicar, dry-run sin escrituras, aviso de recuento, `--user` sin token, 401 y 429, línea ilegible. Conversión (sin PGN, abortada, contra el ordenador, cuenta ajena). Token (prioridades, 0600, validar antes de guardar), CLI sin argumento de token, redacción `lip_`, cliente HTTP (parámetros, cabeceras, errores, usuario no válido). |
 | `test_chesscom.py` | Con `FakeChesscom` (`tests/chesscom_fakes.py`): utilidades de meses, primera sync con el mes abierto que fija el cursor, reescritura solo si cambia, cambio de mes y cierre a los 2 días, partida *daily* en el mes de fin, ids `live`/`daily` sin colisión, `--full`, dry-run sin escrituras, recuento (y fallo de `/stats`), usuario inexistente y 429, mes ilegible que fija el cursor. Conversión (alternativas de fecha y resultado), prioridad del usuario, subcomando `user`, `sync` sin usuario, cliente HTTP (URLs y errores). |
+| `test_sync_all.py` | `config.toml` (sin fichero, fichero por defecto y explícito, TOML roto, cada error de validación, `options_to_argv`), que las opciones generadas valen para los parsers reales, y `sync --all` con recolectores falsos: orden y argumentos, fuentes con nombre y precedencia de `--max-cooldowns`/`--dry-run`/`-v`, fallos que no paran a los demás y primer código, error inesperado, Ctrl+C que para las siguientes, opciones inválidas detectadas antes de lanzar nada, log propio (no en dry-run). |
 | `test_runner.py` | `common/runner.py` con un recolector mínimo sin cola: `sync_runs` y estado, dry-run sin escrituras, clasificación de cada tipo de parada, lock propio, `parse_formats`. |
 | `test_cli.py` | Valores por defecto, validación y que no exista ningún argumento de credenciales. |
 | `test_strava_sync.py` | Strava de principio a fin con `FakeStrava`: primera sincronización y layout, duplicados por `external_id` y por hora, parada incremental, dry-run sin escrituras, `--full` reanudable por cursor, `--since/--until`, actividad manual sin streams, límite diario, 429, reanudación con ficheros ya escritos, `--formats`, locks separados, enlace al recomprobar. |
@@ -606,9 +622,13 @@ python3 -m venv --without-pip .venv && pip --python .venv/bin/python install -e 
 En VS Code, selecciona `.venv/bin/python` como intérprete. Si no, el
 editor marca `garminconnect` como no instalado.
 | Timer de systemd de usuario en vez de cron | El PC no está encendido a horas fijas: con cron se perdían ejecuciones. `OnStartupSec=5min` da una por arranque, con la red ya levantada (F-023). |
-| Garmin y Strava en un solo servicio, en ese orden | Strava enlaza lo que Garmin acaba de traer en vez de descargarlo. El prefijo `-` evita que un fallo de Garmin impida Strava. |
+| Garmin y Strava en un solo servicio, en ese orden | Strava enlaza lo que Garmin acaba de traer en vez de descargarlo. El prefijo `-` evitaba que un fallo de Garmin impidiera Strava (desde F-026 lo hace `sync --all`). |
 | Lichess en el mismo servicio, al final (F-010) | No depende de Garmin ni de Strava. Sin partidas nuevas es una tanda de ~1 s. Usa el token guardado para saber la cuenta, así que el `ExecStart` no lleva `--user`. |
 | Chess.com en el mismo servicio, después de Lichess (F-011) | Tampoco depende de nadie. Sin partidas nuevas son 4 peticiones (~3 s). Usa el usuario guardado con `user`: el `ExecStart` no lleva datos personales. |
+| `sync --all` en el mismo proceso, llamando al `main()` de cada CLI (F-026) | Reutiliza tal cual la validación, los mensajes y los códigos de cada recolector, sin otra capa de opciones. Cada uno reconfigura el logging, así que el orquestador recupera el suyo (`all-*.log`) entre fuentes. Alternativa descartada: subprocesos (más lento y más difícil de testear, sin ventaja: los locks y las BD ya son por recolector). |
+| Fichero de configuración sin cuentas ni secretos (F-026) | Las cuentas salen del token o usuario guardado de cada recolector (F-010, F-011): un solo sitio para cada dato. Los secretos siguen en sus ficheros 0600. Varias cuentas: F-027. |
+| Opciones del fichero = opciones del `sync` (`min_delay` → `--min-delay`) | Nada nuevo que aprender ni que mantener: el fichero admite lo que admite cada CLI, y el parser del recolector es quien lo valida, antes de lanzar ninguna fuente. |
+| Servicio de systemd: un solo `sync --all`, sin `-` (F-026) | Decisión del usuario (opción B): si una fuente falla, el servicio queda `failed` y se ve en `systemctl --user --failed`. `sync --all` sigue con las demás, así que no se pierde nada; devuelve el código de la primera que falló. Coste: un corte de red puntual también lo marca `failed` hasta el siguiente arranque. |
 | *Linger* activado | Sin él, el gestor de usuario (y los 5 minutos) empiezan al iniciar sesión, no al encender. |
 
 ## 11. Pendiente e ideas

@@ -1,0 +1,199 @@
+"""CLI: ``python -m trail_harvest sync (--all | FUENTE...)`` (F-026).
+
+Lanza el ``sync`` de cada recolector, uno detrás de otro y en el mismo
+proceso, con las opciones del fichero de configuración. Cada uno conserva su
+ritmo, su lock y su log; el fallo de uno no impide los demás.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import signal
+import sys
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from types import FrameType
+
+from .common.logging_setup import setup_logging
+from .common.runner import (
+    EXIT_AUTH,
+    EXIT_INTERRUPTED,
+    EXIT_ITEMS_FAILED,
+    EXIT_LOCKED,
+    EXIT_OK,
+    EXIT_TEMPFAIL,
+    EXIT_USAGE,
+)
+from .config import DEFAULT_CONFIG_FILE, KNOWN_SOURCES, Config, ConfigError, load_config
+
+log = logging.getLogger("trail_harvest.all")
+
+Main = Callable[[list[str]], int]
+Parse = Callable[[list[str]], object]
+
+EXIT_TEXT = {
+    EXIT_OK: "ok",
+    EXIT_ITEMS_FAILED: "con fallos (se reintentarán)",
+    EXIT_USAGE: "opciones no válidas",
+    EXIT_AUTH: "falta autenticarse (ver su README)",
+    EXIT_LOCKED: "ya había otra ejecución",
+    EXIT_TEMPFAIL: "límite o servicio no disponible",
+    EXIT_INTERRUPTED: "interrumpido",
+}
+
+
+def _collectors() -> dict[str, tuple[Main, Parse]]:
+    """``main`` y parser de cada recolector (importados aquí, no al cargar)."""
+    from .collectors.chesscom import cli as chesscom
+    from .collectors.garmin import cli as garmin
+    from .collectors.lichess import cli as lichess
+    from .collectors.strava import cli as strava
+
+    mods = {"garmin": garmin, "strava": strava, "lichess": lichess, "chesscom": chesscom}
+    return {name: (m.main, m.build_parser().parse_args) for name, m in mods.items()}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m trail_harvest",
+        description="Sincroniza varios recolectores seguidos con un fichero de configuración.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("sync", help="sincroniza las fuentes configuradas")
+    which = p.add_mutually_exclusive_group(required=True)
+    which.add_argument("--all", action="store_true", help="todas las de `sources` del fichero, en su orden")
+    which.add_argument("fuentes", nargs="*", default=[], metavar="FUENTE", help=f"solo estas: {', '.join(KNOWN_SOURCES)}")
+    p.add_argument("--config", type=Path, help=f"fichero de configuración (por defecto: {DEFAULT_CONFIG_FILE}, si existe)")
+    p.add_argument("--data-dir", type=Path, help="carpeta raíz de datos (manda sobre data_dir del fichero)")
+    p.add_argument("--dry-run", action="store_true", help="solo informa; ningún recolector escribe nada")
+    p.add_argument(
+        "--max-cooldowns",
+        type=int,
+        help="enfriamientos antes de parar, para todas las fuentes (manda sobre el fichero)",
+    )
+    p.add_argument("-v", "--verbose", action="store_true", help="log detallado")
+    return parser
+
+
+def plan(args: argparse.Namespace, config: Config) -> tuple[Path, list[tuple[str, list[str]]]]:
+    """Fuentes a lanzar y los argumentos de cada ``sync``. ``ConfigError`` si no se puede."""
+    data_dir = args.data_dir.expanduser() if args.data_dir else config.data_dir
+    if data_dir is None:
+        raise ConfigError("falta la carpeta de datos: --data-dir o data_dir en el fichero de configuración")
+    if args.all:
+        sources = list(config.sources)
+    else:
+        unknown = [s for s in args.fuentes if s not in KNOWN_SOURCES]
+        if unknown:
+            raise ConfigError(f"fuente desconocida: {', '.join(unknown)} (válidas: {', '.join(KNOWN_SOURCES)})")
+        sources = list(dict.fromkeys(args.fuentes))
+    if not sources:
+        raise ConfigError("no hay ninguna fuente que sincronizar")
+
+    runs = []
+    for source in sources:
+        argv = ["sync", "--data-dir", str(data_dir), *config.argv(source)]
+        if args.max_cooldowns is not None:
+            argv += ["--max-cooldowns", str(args.max_cooldowns)]  # el último gana en argparse
+        if args.dry_run:
+            argv.append("--dry-run")
+        if args.verbose:
+            argv.append("-v")
+        runs.append((source, argv))
+    return data_dir, runs
+
+
+def _sigterm_as_interrupt(signum: int, frame: FrameType | None) -> None:
+    raise KeyboardInterrupt
+
+
+def _own_logging(args: argparse.Namespace, data_dir: Path) -> None:
+    # Cada recolector reconfigura el logging con su fichero: se recupera el propio.
+    setup_logging(verbose=args.verbose, log_dir=None if args.dry_run else data_dir / "logs", name="all")
+
+
+def run_all(
+    args: argparse.Namespace,
+    config: Config,
+    collectors: Mapping[str, tuple[Main, Parse]] | None = None,
+) -> int:
+    try:
+        data_dir, runs = plan(args, config)
+    except ConfigError as e:
+        setup_logging(verbose=args.verbose, log_dir=None, name="all")
+        log.error("%s", e)
+        return EXIT_USAGE
+    collectors = collectors if collectors is not None else _collectors()
+    _own_logging(args, data_dir)
+    log.info(
+        "sync %s: %s%s",
+        "--all" if args.all else "",
+        ", ".join(s for s, _ in runs),
+        f" (configuración: {config.path})" if config.path else " (sin fichero de configuración)",
+    )
+
+    # Antes de lanzar nada: que las opciones de todas las fuentes sean válidas.
+    for source, argv in runs:
+        try:
+            collectors[source][1](argv)
+        except SystemExit:
+            log.error("Opciones no válidas para %s (sección [%s] del fichero): %s", source, source, " ".join(argv[3:]))
+            return EXIT_USAGE
+
+    results: list[tuple[str, int]] = []
+    for source, argv in runs:
+        _own_logging(args, data_dir)  # el recolector anterior dejó el logging en su fichero
+        log.info("")
+        log.info("══ %s ══", source)
+        try:
+            code = collectors[source][0](argv)
+        except SystemExit as e:
+            code = e.code if isinstance(e.code, int) else EXIT_ITEMS_FAILED
+        except KeyboardInterrupt:
+            code = EXIT_INTERRUPTED
+        except Exception:  # noqa: BLE001 - un recolector roto no debe parar a los demás
+            _own_logging(args, data_dir)
+            log.exception("Error inesperado en %s", source)
+            code = EXIT_ITEMS_FAILED
+        results.append((source, code))
+        if code == EXIT_INTERRUPTED:
+            break
+
+    _own_logging(args, data_dir)
+    return report(results, [s for s, _ in runs])
+
+
+def report(results: list[tuple[str, int]], planned: list[str]) -> int:
+    """Resumen por fuente. Devuelve 0 si todas fueron bien; si no, el primer código distinto de 0."""
+    log.info("")
+    log.info("── Resumen (sync de %d fuentes) ─────────────", len(planned))
+    for source, code in results:
+        log.info("%-9s: %3d  %s", source, code, EXIT_TEXT.get(code, "error"))
+    for source in planned[len(results) :]:
+        log.info("%-9s:      no se lanzó", source)
+    return next((code for _, code in results if code != EXIT_OK), EXIT_OK)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.all and not args.fuentes:
+        parser.error("indica --all o alguna FUENTE")
+    if args.max_cooldowns is not None and args.max_cooldowns < 0:
+        parser.error("--max-cooldowns debe ser >= 0")
+    try:
+        config = load_config(args.config)
+    except ConfigError as e:
+        setup_logging(verbose=args.verbose, log_dir=None, name="all")
+        log.error("%s", e)
+        return EXIT_USAGE
+    signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
+    try:
+        return run_all(args, config)
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+
+
+if __name__ == "__main__":
+    sys.exit(main())
