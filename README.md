@@ -13,8 +13,9 @@ Recolectores disponibles:
 |---|---|
 | Garmin Connect: actividades | `python -m trail_harvest.collectors.garmin` |
 | Strava: actividades (API v3) | `python -m trail_harvest.collectors.strava` |
+| Lichess: partidas de ajedrez | `python -m trail_harvest.collectors.lichess` |
 
-Previstos: partidas de ajedrez de Lichess, Chess.com y FICS. Las funcionalidades, ideas y bugs previstos y cerrados se registran
+Previstos: partidas de ajedrez de Chess.com y FICS. Las funcionalidades, ideas y bugs previstos y cerrados se registran
 en [TODO.md](TODO.md).
 
 ---
@@ -35,7 +36,7 @@ python3 -m venv .venv
 Dependencias: `garminconnect` (serie 0.3.x, ≥ 0.3.22), `curl_cffi` y
 `requests` (que ya instala `garminconnect`). Nada más.
 
-Tests (sin red: los clientes de Garmin y Strava se sustituyen por unos falsos):
+Tests (sin red: los clientes de Garmin, Strava y Lichess se sustituyen por unos falsos):
 
 ```bash
 .venv/bin/python -m pytest
@@ -234,7 +235,7 @@ ya conocida, así que es rápido. Si hay un backfill a medias, te avisa para que
 lo continúes con `--full`.
 
 **Dejarlo automático**: lo lanza un timer de systemd 5 minutos después de
-encender el PC, primero Garmin y luego Strava. Ver
+encender el PC: primero Garmin, luego Strava y luego Lichess. Ver
 [Ejecución automática (systemd)](#ejecución-automática-systemd).
 
 El log de cada día queda en `$DATA/logs/`. Si una ejecución empieza mientras
@@ -562,6 +563,150 @@ Los códigos de salida son los de Garmin (ver arriba). El 3 significa
 
 ---
 
+## Lichess
+
+Recoge **todas tus partidas de ajedrez de Lichess** por su API: una fila por
+partida en `chess_games` y el NDJSON original, un fichero por mes, en
+`chess/lichess/<cuenta>/`. No hay cola de descarga: la exportación ya trae
+la partida entera (jugadores, resultado, apertura, PGN, relojes).
+
+- **Token opcional.** Sin token funciona igual, pero más despacio: unas 25
+  partidas/s frente a 60/s con token descargando las propias.
+- **Partidas en curso** (también las de correspondencia): no se guardan
+  hasta que terminan, pero no se pierden. El cursor no avanza más allá de
+  la más antigua que siga abierta.
+- **Sin análisis ni precisión**: no se piden (decisión de F-009/F-010).
+
+### 1. Token (opcional, una vez)
+
+1. Créalo en <https://lichess.org/account/oauth/token> **sin marcar ningún
+   permiso** (*scope*). Para exportar tus partidas no hace falta ninguno, y
+   un token sin permisos no sirve para nada más si se filtrara.
+2. Guárdalo:
+
+   ```bash
+   .venv/bin/python -m trail_harvest.collectors.lichess token
+   ```
+
+   Lo pide sin mostrarlo, comprueba con Lichess que es válido (y de qué
+   cuenta es) y lo guarda en `~/.config/trail-harvest/lichess-token` con
+   permisos `0600`. También vale la variable `LICHESS_API_TOKEN`, que tiene
+   prioridad sobre el fichero, u otro fichero con `--token-file`. **Nunca**
+   se pasa como argumento. En el log aparece como `lip_[REDACTED]`.
+
+Con token, `sync` sabe tu usuario sin que se lo digas. Sin token, hay que
+indicarlo con `--user`.
+
+### 2. Guía de uso por escenarios
+
+```bash
+cd ~/repositorios/trail-harvest
+TL=".venv/bin/python -m trail_harvest.collectors.lichess"
+DATA=~/datos/trail-harvest          # el MISMO --data-dir que Garmin y Strava
+```
+
+#### Escenario 1: primer uso (probar que funciona)
+
+```bash
+# 1. Guardar el token (opcional; sin él, añade --user TU_USUARIO a cada sync)
+$TL token
+
+# 2. Ver qué hay, sin escribir nada: lista TODO tu histórico de Lichess
+$TL sync --data-dir $DATA --dry-run
+
+# 3. Guardar solo 5 partidas, con log detallado
+$TL sync --data-dir $DATA --limit 5 -v
+
+# 4. Revisar el resultado
+ls -R $DATA/chess/lichess | head
+sqlite3 $DATA/trail-harvest.db "SELECT played_at_utc, speed, white, black, result, my_result
+  FROM chess_games WHERE source = 'lichess' ORDER BY played_at_utc;"
+```
+
+Qué tienes que ver:
+- En el paso 2, `Autenticación: token personal` (o `anónima`), `Exportando
+  partidas de <cuenta>…`, una línea por tanda (`hasta AAAA-MM-DD: N
+  recibidas, +N nuevas`) y `Partidas nuevas de <cuenta> en Lichess: N` con
+  las 20 más recientes. Al final, el **recuento**: lo que dice Lichess
+  frente a lo que habría en la BD.
+- En el paso 3, `--limit 5 alcanzado.` y 5 filas en `chess_games`.
+
+#### Escenario 2: traer todo el histórico
+
+```bash
+$TL sync --data-dir $DATA
+```
+
+Pide las partidas de 300 en 300 (`--batch-size`), de la más antigua a la
+más reciente, y guarda cada tanda (ficheros y BD) antes de pedir la
+siguiente. Si se corta (Ctrl+C, sin red, 429), **relanza el mismo comando**:
+sigue desde la última tanda guardada. Con miles de partidas tarda unos
+minutos.
+
+#### Escenario 3: usos siguientes
+
+**Bajar lo nuevo:** el mismo `$TL sync --data-dir $DATA`. Solo pide lo
+posterior a la última vez. Si no hay nada nuevo, no escribe nada.
+
+**Consultas útiles:**
+
+```bash
+# Partidas por ritmo y resultado
+sqlite3 $DATA/trail-harvest.db "SELECT speed, my_result, COUNT(*) FROM chess_games
+  WHERE source = 'lichess' GROUP BY speed, my_result;"
+
+# Últimas ejecuciones
+sqlite3 $DATA/trail-harvest.db "SELECT started_at, found, failed, stopped_reason, exit_code
+  FROM sync_runs WHERE source = 'lichess' ORDER BY id DESC LIMIT 5;"
+```
+
+**Si el recuento no cuadra** (`Lichess cuenta N partidas …; en la BD hay
+M`): repasa todo el histórico con `--full`. No duplica nada: solo añade lo
+que falte. Lichess no documenta qué incluye exactamente su número (por
+ejemplo, partidas importadas), así que una diferencia pequeña y estable
+puede ser normal.
+
+**Automático**: el [timer de systemd](#ejecución-automática-systemd) lo
+lanza en cada arranque, después de Garmin y Strava. Sin partidas nuevas
+tarda ~1 s.
+
+**Token caducado o revocado:** `sync` sale con código 3. Crea otro y repite
+`$TL token`.
+
+### Opciones de `sync` (Lichess)
+
+| Opción | Por defecto | Descripción |
+|---|---|---|
+| `--data-dir PATH` | *(obligatoria)* | Carpeta raíz. La misma que Garmin y Strava. |
+| `--user NOMBRE` | el dueño del token | Cuenta de Lichess. Obligatoria sin token. |
+| `--dry-run` | | Solo informa: no escribe ficheros, BD ni log. |
+| `--limit N` | sin límite | Máximo de partidas nuevas a guardar. La siguiente ejecución sigue donde se quedó. |
+| `--full` | | Ignora el cursor y repasa todo el histórico (sin duplicar). |
+| `--batch-size N` | 300 | Partidas por petición (1–1000). |
+| `--max-cooldowns N` | 1 | Si Lichess sigue limitando (429): enfriamientos (10–20 min) antes de parar con código 75. |
+| `--token-file PATH` | `$LICHESS_API_TOKEN` o `~/.config/trail-harvest/lichess-token` | Fichero del token. |
+| `-v`, `--verbose` | | Log detallado en consola. |
+
+### Comportamiento con la API (Lichess)
+
+- **Una petición a la vez**, con 1–3 s de pausa entre tandas.
+- **429**: espera 1 minuto (lo que pide Lichess) y reintenta, con el mismo
+  ritmo adaptativo que Garmin y Strava (`sync_state` con `source='lichess'`).
+- **5xx o red**: reintentos con backoff; si persiste, código 75 con lo ya
+  guardado intacto.
+- **401/403** (token rechazado): código 3. **404**: el usuario no existe.
+- **Partida ilegible** en la exportación: se cuenta como fallida (código 1)
+  y se sigue con el resto.
+- **Cursor** (`sync_state`, clave `cursor_ms:<cuenta>`): instante de inicio
+  desde el que pedir la próxima vez. Si hay partidas en curso, se queda en
+  la más antigua de ellas: mientras dure una partida por correspondencia,
+  cada sync vuelve a pedir desde su inicio (lo ya guardado se ignora).
+
+Los códigos de salida son los de Garmin (ver arriba). El 3 significa «crea
+otro token y ejecuta `token`». El log va a `<data-dir>/logs/lichess-YYYY-MM-DD.log`.
+
+---
+
 ## Ejecución automática (systemd)
 
 El PC no está encendido a horas fijas, así que en vez de cron se usa un
@@ -571,20 +716,23 @@ arrancar. Las unidades están en [deploy/systemd/](deploy/systemd/):
 | Unidad | Qué hace |
 |---|---|
 | `trail-harvest.timer` | `OnStartupSec=5min`: lanza el servicio una vez por arranque. |
-| `trail-harvest.service` | `oneshot`: `garmin sync` y después `strava sync`, los dos con `--max-cooldowns 0` y sin `--limit`. |
+| `trail-harvest.service` | `oneshot`: `garmin sync`, después `strava sync` y después `lichess sync`, todos con `--max-cooldowns 0` y sin `--limit`. |
 
 - **Garmin va primero** para que Strava encuentre en la BD lo que acaba de
-  bajar y lo enlace en vez de descargarlo.
-- Cada paso lleva el prefijo `-`: si Garmin falla (sin red, bloqueo, sesión
-  caducada), Strava se ejecuta igual. Por eso el servicio siempre termina en
+  bajar y lo enlace en vez de descargarlo. Lichess no depende de ninguno y
+  va al final.
+- Cada paso lleva el prefijo `-`: si uno falla (sin red, bloqueo, sesión
+  caducada), los siguientes se ejecutan igual. Por eso el servicio siempre termina en
   verde; los fallos se ven en el journal y en `sync_runs`.
-- Sin terminal (`StandardInput=null`): si falta la sesión de Garmin o la
-  autorización de Strava, sale con código 3 en vez de quedarse esperando.
-  Se arregla a mano con `$TH api-key` / `$TS auth`.
+- Sin terminal (`StandardInput=null`): si falta la sesión de Garmin, la
+  autorización de Strava o el token de Lichess, sale con código 3 en vez de
+  quedarse esperando. Se arregla a mano con `$TH api-key` / `$TS auth` /
+  `$TL token`. Lichess usa el token guardado para saber la cuenta; sin
+  token, su paso termina con código 2 (falta `--user`) y los demás siguen.
 - Corre con `Nice=10` e E/S en clase `idle` para que no se note.
 - Las rutas usan `%h` (tu `$HOME`): repositorio en
   `~/repositorios/trail-harvest` y datos en `~/datos/trail-harvest`. Si los
-  tienes en otro sitio, edita `WorkingDirectory`, `DATA_DIR` y las dos
+  tienes en otro sitio, edita `WorkingDirectory`, `DATA_DIR` y las tres
   `ExecStart` del `.service`.
 
 > **`--user` no es un usuario de la sincronización.** Significa «las unidades
@@ -668,6 +816,7 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
 ├── trail-harvest.db
 ├── logs/garmin-YYYY-MM-DD.log
 ├── logs/strava-YYYY-MM-DD.log
+├── logs/lichess-YYYY-MM-DD.log
 ├── garmin/activities/YYYY/MM/<activity_id>/
 │   ├── original.zip     # fichero original tal cual lo entrega Garmin
 │   ├── original.fit     # FIT extraído (si el zip contiene un único .fit)
@@ -698,7 +847,7 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
   actividad solo figura como `done` cuando todos sus ficheros están en disco.
 - La lista exacta de ficheros de cada actividad está en la tabla `files`: es
   mejor consultarla que suponer qué existe.
-- **Ajedrez** *(v3, aún sin recolector)*: `<plataforma>` es `lichess`,
+- **Ajedrez** *(v3; hoy, Lichess)*: `<plataforma>` es `lichess`,
   `chesscom` o `fics`; `<cuenta>`, el usuario propio en minúsculas; `YYYY/MM`,
   el mes **UTC** de la partida. El contenido es el que da la plataforma, sin
   tocar: `ndjson` (Lichess, una partida por línea), `json` (Chess.com, el
@@ -801,8 +950,8 @@ aparecen como `(source, activity_id)` en esta tabla.
 
 #### `chess_games`: una fila por partida de ajedrez *(v3)*
 
-La tabla existe desde la v3, pero estará vacía hasta que haya recolectores
-de ajedrez (Lichess, Chess.com). Las partidas no pasan por `activities` ni
+La tabla existe desde la v3. Hoy la rellena Lichess; Chess.com y FICS
+vendrán después. Las partidas no pasan por `activities` ni
 `files`: el listado ya trae la partida entera, así que no hay cola de descarga.
 
 | Columna | Tipo | Descripción |
@@ -872,6 +1021,11 @@ trail_harvest/
 │   ├── download.py   # descarga de una actividad, layout, escritura atómica
 │   ├── sync.py       # GarminCollector: listado y descarga (sobre common/runner.py)
 │   └── models.py     # dataclasses y enums
+├── collectors/lichess/
+│   ├── cli.py        # argparse: token / sync
+│   ├── client.py     # token (0600), cliente HTTP, exportación NDJSON, errores
+│   ├── models.py     # opciones, resultado, partida de Lichess → chess_games
+│   └── sync.py       # LichessCollector: tandas, cursor con partidas en curso, recuento
 ├── collectors/strava/
 │   ├── cli.py        # argparse: auth / sync
 │   ├── auth.py       # OAuth2: servidor local de callback, tokens, renovación

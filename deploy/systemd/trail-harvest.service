@@ -1,4 +1,4 @@
-# trail-harvest: sincroniza Garmin y después Strava (una ejecución).
+# trail-harvest: sincroniza Garmin, después Strava y después Lichess (una ejecución).
 # Lo lanza trail-harvest.timer 5 minutos después del arranque.
 # Instalación y uso: README.md, sección «Ejecución automática (systemd)».
 #
@@ -6,7 +6,7 @@
 # sitio (%h es tu $HOME).
 
 [Unit]
-Description=trail-harvest: sincroniza actividades de Garmin y Strava
+Description=trail-harvest: sincroniza actividades de Garmin y Strava y partidas de Lichess
 Documentation=file://%h/repositorios/trail-harvest/README.md
 
 [Service]
@@ -20,6 +20,8 @@ StandardInput=null
 # (bloqueo, sin red, sesión caducada) no impida ejecutar Strava.
 ExecStart=-%h/repositorios/trail-harvest/.venv/bin/python -m trail_harvest.collectors.garmin sync --data-dir ${DATA_DIR} --max-cooldowns 0
 ExecStart=-%h/repositorios/trail-harvest/.venv/bin/python -m trail_harvest.collectors.strava sync --data-dir ${DATA_DIR} --max-cooldowns 0
+# Lichess usa el token guardado (`lichess token`) para saber la cuenta.
+ExecStart=-%h/repositorios/trail-harvest/.venv/bin/python -m trail_harvest.collectors.lichess sync --data-dir ${DATA_DIR} --max-cooldowns 0
 # Segundo plano: que no se note mientras usas el PC.
 Nice=10
 IOSchedulingClass=idle
