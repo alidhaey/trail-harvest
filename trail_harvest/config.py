@@ -1,0 +1,121 @@
+"""Fichero de configuración de ``sync --all`` (F-026).
+
+``~/.config/trail-harvest/config.toml`` (o ``--config``)::
+
+    data_dir = "~/datos/trail-harvest"
+    sources = ["garmin", "strava", "lichess", "chesscom"]
+
+    [garmin]
+    formats = ["original", "gpx"]
+    max_cooldowns = 1
+
+Cada sección es opcional y lleva opciones del ``sync`` de esa fuente, con
+``_`` en vez de ``-`` (``min_delay`` → ``--min-delay``). Sin cuentas (cada
+recolector usa la de su token o usuario guardado) y sin secretos (siguen en
+sus ficheros 0600). Sin fichero, valen los valores por defecto.
+"""
+
+from __future__ import annotations
+
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+DEFAULT_CONFIG_FILE = Path("~/.config/trail-harvest/config.toml")
+
+# Orden por defecto: Garmin antes que Strava, para que Strava enlace lo que
+# Garmin acaba de traer en vez de descargarlo.
+KNOWN_SOURCES = ("garmin", "strava", "lichess", "chesscom")
+
+# Las decide sync --all o no van en el fichero (cuentas: F-026).
+RESERVED_OPTIONS = {
+    "data_dir": "va arriba del todo, fuera de las secciones",
+    "dry_run": "se pasa a sync --all",
+    "verbose": "se pasa a sync --all (-v)",
+    "user": "las cuentas no van en el fichero: guárdala con el subcomando de la fuente",
+}
+
+
+class ConfigError(Exception):
+    """El fichero de configuración no es válido."""
+
+
+@dataclass(frozen=True)
+class Config:
+    data_dir: Path | None = None
+    sources: tuple[str, ...] = KNOWN_SOURCES
+    options: dict[str, dict[str, Any]] = field(default_factory=dict)
+    path: Path | None = None  # fichero leído; None si no había
+
+    def argv(self, source: str) -> list[str]:
+        """Opciones de la sección ``[source]`` como argumentos de su ``sync``."""
+        return options_to_argv(self.options.get(source, {}))
+
+
+def options_to_argv(options: dict[str, Any]) -> list[str]:
+    argv: list[str] = []
+    for key, value in options.items():
+        flag = "--" + key.replace("_", "-")
+        if value is True:
+            argv.append(flag)
+        elif value is False:
+            continue
+        elif isinstance(value, list):
+            argv += [flag, *(str(v) for v in value)]
+        else:
+            argv += [flag, str(value)]
+    return argv
+
+
+def load_config(path: Path | None = None) -> Config:
+    """Lee y valida el fichero. Sin ``path``, el de por defecto si existe."""
+    explicit = path is not None
+    path = (path or DEFAULT_CONFIG_FILE).expanduser()
+    if not path.exists():
+        if explicit:
+            raise ConfigError(f"no existe el fichero de configuración {path}")
+        return Config()
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        raise ConfigError(f"{path}: {e}") from e
+    return parse_config(data, path)
+
+
+def parse_config(data: dict[str, Any], path: Path | None = None) -> Config:
+    where = f"{path}: " if path else ""
+    data = dict(data)
+
+    data_dir = data.pop("data_dir", None)
+    if data_dir is not None and (not isinstance(data_dir, str) or not data_dir.strip()):
+        raise ConfigError(f"{where}data_dir debe ser una ruta (texto)")
+
+    sources = data.pop("sources", list(KNOWN_SOURCES))
+    if not isinstance(sources, list) or not all(isinstance(s, str) for s in sources):
+        raise ConfigError(f"{where}sources debe ser una lista de nombres")
+    for s in sources:
+        if s not in KNOWN_SOURCES:
+            raise ConfigError(f"{where}fuente desconocida en sources: {s!r} (válidas: {', '.join(KNOWN_SOURCES)})")
+    if len(set(sources)) != len(sources):
+        raise ConfigError(f"{where}sources repite alguna fuente")
+
+    options: dict[str, dict[str, Any]] = {}
+    for key, value in data.items():
+        if key not in KNOWN_SOURCES:
+            raise ConfigError(f"{where}clave desconocida {key!r}")
+        if not isinstance(value, dict):
+            raise ConfigError(f"{where}[{key}] debe ser una sección")
+        for opt, v in value.items():
+            if opt in RESERVED_OPTIONS:
+                raise ConfigError(f"{where}[{key}] {opt}: {RESERVED_OPTIONS[opt]}")
+            if isinstance(v, dict) or (isinstance(v, list) and any(isinstance(x, (dict, list)) for x in v)):
+                raise ConfigError(f"{where}[{key}] {opt}: valor no admitido")
+        options[key] = dict(value)
+
+    return Config(
+        data_dir=Path(data_dir).expanduser() if data_dir else None,
+        sources=tuple(sources),
+        options=options,
+        path=path,
+    )

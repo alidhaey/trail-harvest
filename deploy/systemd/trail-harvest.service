@@ -1,4 +1,4 @@
-# trail-harvest: sincroniza Garmin, después Strava, Lichess y Chess.com (una ejecución).
+# trail-harvest: sincroniza Garmin, después Strava, Lichess y Chess.com (sync --all).
 # Lo lanza trail-harvest.timer 5 minutos después del arranque.
 # Instalación y uso: README.md, sección «Ejecución automática (systemd)».
 #
@@ -15,15 +15,12 @@ WorkingDirectory=%h/repositorios/trail-harvest
 Environment=DATA_DIR=%h/datos/trail-harvest
 # Sin terminal: si falta la sesión, sale con error en vez de preguntar.
 StandardInput=null
-# Garmin primero, para que Strava encuentre en la BD lo que acaba de bajar
-# y lo enlace en vez de descargarlo. El «-» hace que un fallo de Garmin
-# (bloqueo, sin red, sesión caducada) no impida ejecutar Strava.
-ExecStart=-%h/repositorios/trail-harvest/.venv/bin/python -m trail_harvest.collectors.garmin sync --data-dir ${DATA_DIR} --max-cooldowns 0
-ExecStart=-%h/repositorios/trail-harvest/.venv/bin/python -m trail_harvest.collectors.strava sync --data-dir ${DATA_DIR} --max-cooldowns 0
-# Lichess usa el token guardado (`lichess token`) para saber la cuenta.
-ExecStart=-%h/repositorios/trail-harvest/.venv/bin/python -m trail_harvest.collectors.lichess sync --data-dir ${DATA_DIR} --max-cooldowns 0
-# Chess.com usa el usuario guardado (`chesscom user`).
-ExecStart=-%h/repositorios/trail-harvest/.venv/bin/python -m trail_harvest.collectors.chesscom sync --data-dir ${DATA_DIR} --max-cooldowns 0
+# Un solo paso: sync --all lanza Garmin, Strava, Lichess y Chess.com, en el
+# orden de `sources` en ~/.config/trail-harvest/config.toml (sin fichero, ese
+# mismo). Garmin va antes que Strava para que Strava enlace lo que Garmin acaba
+# de bajar. El fallo de uno no impide los demás, y sin «-»: si alguno falla,
+# el servicio queda «failed» (systemctl --user --failed) con el primer código.
+ExecStart=%h/repositorios/trail-harvest/.venv/bin/python -m trail_harvest sync --all --data-dir ${DATA_DIR} --max-cooldowns 0
 # Segundo plano: que no se note mientras usas el PC.
 Nice=10
 IOSchedulingClass=idle
