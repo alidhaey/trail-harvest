@@ -127,32 +127,6 @@ nada a Garmin, para facilitar la lectura a la app.
 
 El lock usa `fcntl`: solo funciona en Linux/macOS.
 
-#### F-020 · Extraer el original GPX/TCX cuando el zip no trae FIT
-- Estado: en curso (rama `feature/F-020-original-gpx-tcx`) · Creada: 2026-12-12 · Origen: primera sincronización completa (2026-12-12)
-
-Observado en la primera sincronización: las actividades más antiguas
-(agosto de 2015 – febrero de 2017, 58, todas de ciclismo) no tienen FIT. Su `original.zip` contiene un único `<id>_ACTIVITY.gpx`. Se importaron en
-Garmin Connect años después (identificadores `7258…`, sin dispositivo
-asociado). Por su `creator="Runtastic: …"` y sus nombres
-(`runtastic_AAAAMMDD_HHMM`), **son grabaciones de la app Runtastic**,
-confirmado por el usuario (ver F-021). Hoy solo se guarda el zip, así que la
-app tendría que descomprimirlo.
-
-- [x] Si el zip contiene un único fichero `.gpx` o `.tcx`, extraerlo como
-      `original.gpx` / `original.tcx`, igual que ya se hace con `original.fit`.
-- [x] Registrarlo en `files` con el formato `original_gpx` / `original_tcx`.
-- [x] Reprocesar **en local** las actividades ya descargadas (subcomando o
-      paso de mantenimiento que recorra los `original.zip` sin FIT), sin
-      volver a pedir nada a Garmin.
-- [x] Actualizar el layout y la lista de formatos de `files` en el contrato
-      de datos del README.
-- Hecho: subcomando `extract-originals` (`--dry-run`; idempotente; mismo
-  lock que `sync`; comprueba el sha256 del zip). Además, si Garmin
-  devuelve un GPX/TCX suelto (sin zip), se guarda como `original.gpx`/`.tcx`,
-  igual que el FIT suelto. Tests sin red en
-  `test_download.py` y `test_extract_originals.py`.
-- Relacionada: F-018 (generar GPX/GeoJSON a partir del FIT).
-
 #### F-022 · Aprovechar la exportación ZIP de la cuenta de Strava
 - Estado: idea · Creada: 2026-12-12 · Origen: conversación (F-013)
 
@@ -577,6 +551,36 @@ dato más original.
 - Lo que falta sigue en F-024 (otras parejas y duplicados dentro de una
   fuente) y F-025 (revincular).
 
+
+#### F-020 · Extraer el original GPX/TCX cuando el zip no trae FIT
+- Estado: implementada · Creada: 2026-12-12 · Origen: primera sincronización completa (2026-12-12)
+- Cerrada: 2026-12-13 · Rama: `feature/F-020-original-gpx-tcx` · Commit: `1407282`
+
+Observado en la primera sincronización: las actividades más antiguas
+(agosto de 2015 – febrero de 2017, 58: 57 de ciclismo y 1 de carrera) no tienen FIT. Su `original.zip` contiene un único `<id>_ACTIVITY.gpx`. Se importaron en
+Garmin Connect años después (identificadores `7258…`, sin dispositivo
+asociado). Por su `creator="Runtastic: …"` y sus nombres
+(`runtastic_AAAAMMDD_HHMM`), **son grabaciones de la app Runtastic**,
+confirmado por el usuario (ver F-021). Hoy solo se guarda el zip, así que la
+app tendría que descomprimirlo.
+
+- [x] Si el zip contiene un único fichero `.gpx` o `.tcx`, extraerlo como
+      `original.gpx` / `original.tcx`, igual que ya se hace con `original.fit`.
+- [x] Registrarlo en `files` con el formato `original_gpx` / `original_tcx`.
+- [x] Reprocesar **en local** las actividades ya descargadas (subcomando o
+      paso de mantenimiento que recorra los `original.zip` sin FIT), sin
+      volver a pedir nada a Garmin.
+- [x] Actualizar el layout y la lista de formatos de `files` en el contrato
+      de datos del README.
+- Hecho: subcomando `extract-originals` (`--dry-run`; idempotente; mismo
+  lock que `sync`; comprueba el sha256 del zip). Además, si Garmin
+  devuelve un GPX/TCX suelto (sin zip), se guarda como `original.gpx`/`.tcx`,
+  igual que el FIT suelto. Tests sin red en
+  `test_download.py` y `test_extract_originals.py`.
+- Aplicado a los datos reales (2026-12-13), tras copiar la BD
+  (`trail-harvest.db.bak-f020-2026-12-13`): 58 `original.gpx` extraídos,
+  0 fallidos; un segundo dry-run ya no encuentra nada.
+- Relacionada: F-018 (generar GPX/GeoJSON a partir del FIT).
 
 ### Bugs
 
