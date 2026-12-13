@@ -54,6 +54,18 @@ Strava (`collectors/strava/`) tiene la misma forma:
               StravaTokens (auth.py: OAuth2, renovación con refresh token)
 ```
 
+Lichess (`collectors/lichess/`) es más sencillo: no hay cola ni descarga.
+
+```
+                    cli.py  (token / sync)
+                       │
+                    sync.py  (LichessCollector: todo ocurre en el listado)
+                       │     ── common/chess.py (color/resultado, NDJSON del mes)
+             LichessSource (Protocol, client.py)
+                       │
+     LichessApiSource (client.py: token opcional, exportación NDJSON)
+```
+
 | Módulo | Responsabilidad |
 |---|---|
 | `collectors/garmin/cli.py` | Argumentos, validación, elección del método de autenticación, códigos de salida. |
@@ -171,6 +183,41 @@ Ojo: en `garmin_ping_<n>`, `n` **no** es el id de la actividad en Garmin
 (es otro identificador interno), así que esas actividades se emparejan por
 hora. Las reglas salen de revisar los no emparejados del primer dry-run real
 (2026-12-12): 1200 en Strava → 864 enlazadas y 336 exclusivas.
+
+### Diferencias en Lichess
+
+- **Sin cola.** `LichessCollector` redefine `download_phase`, `remaining` y
+  `queued` (vacíos) y `has_queue = False`; todo ocurre en `listing_phase`.
+  Las partidas van a `chess_games`, no a `activities`.
+- **Exportación por tandas.** `GET /api/games/user/{usuario}` con
+  `sort=dateAsc`, `max=--batch-size`, `since=<cursor>`, `ongoing=true`,
+  `pgnInJson`, `opening` y `clocks`. Cada tanda se lee entera (unos
+  segundos) y se guarda antes de pedir la siguiente, con
+  `since = createdAt de la última + 1`. Termina cuando una tanda trae menos
+  de `max`.
+- **Orden de escritura por tanda:** primero `merge_ndjson` en el fichero del
+  mes (atómico, sin duplicar por `id`), después `insert_chess_games` y el
+  cursor en una transacción. Si se corta entre medias, la siguiente ejecución
+  repite la tanda sin efectos.
+- **Cursor y partidas en curso.** `sync_state['cursor_ms:<cuenta>']`. Las
+  partidas en curso (`status` `created`/`started`) no se guardan, y el
+  cursor se limita a `min(siguiente since, createdAt de la en curso más
+  antigua)`. Motivo: `since` filtra por el inicio de la partida y por
+  defecto solo salen las terminadas; sin este límite, una partida por
+  correspondencia que empezó antes que otras ya guardadas no se descargaría
+  nunca. Coste: mientras siga abierta, cada sync vuelve a pedir desde su
+  inicio.
+- **`--limit`** corta en la primera partida nueva que no cabe y deja el
+  cursor justo antes de ella.
+- **Resultado.** La etiqueta `Result` del PGN manda. Sin PGN: `winner` →
+  `1-0`/`0-1`; `aborted`, `noStart`, `unknownFinish` → `*`; cualquier otra
+  terminada sin ganador → tablas. Contra el ordenador, el rival se guarda
+  como `Stockfish nivel N`.
+- **Recuento.** El perfil (`/api/account` con token, `/api/user/{usuario}`
+  con `--user`) da el nombre exacto de la cuenta (se guarda así en
+  `account`) y `count.all`. Al terminar sin `--limit`, si BD + en curso <
+  `count.all`, avisa y sugiere `--full`. Solo avisa: Lichess no documenta
+  qué incluye ese número.
 
 ## 4. Garantías y cómo se consiguen
 
@@ -311,6 +358,20 @@ Garmin:
   por `getpass` o `STRAVA_CLIENT_SECRET`. `client_secret=` está en el filtro
   de redacción del log.
 
+### Lichess (token personal, opcional)
+
+- Se crea **sin scopes** en lichess.org/account/oauth/token: exportar las
+  propias partidas no necesita ninguno (verificado en la especificación
+  OpenAPI), y un token sin scopes no permite nada si se filtra.
+- `token` lo pide con `getpass` (o lo lee de la entrada estándar sin
+  terminal), lo valida con `GET /api/account` y solo entonces lo guarda en
+  `~/.config/trail-harvest/lichess-token` (0600, directorio 0700). También
+  `LICHESS_API_TOKEN` (prioridad sobre el fichero salvo `--token-file`).
+  Nunca como argumento (`test_cli_never_accepts_token_as_argument`).
+- `Authorization: Bearer <token>`; sin token, peticiones anónimas (más
+  lentas). 401/403 → `AuthRequiredError` (código 3). El filtro de
+  redacción oculta `lip_…` en cualquier parte del mensaje.
+
 ### Login (garminconnect 0.3.x)
 
 - Desde la 0.3 ya no usa `garth`. Tokens en `<tokens-dir>/garmin_tokens.json`,
@@ -353,6 +414,9 @@ Garmin:
 | `chess_games`: `ON CONFLICT DO NOTHING`, no `INSERT OR IGNORE` | `OR IGNORE` también descarta en silencio las filas que no cumplen un `CHECK`: un fallo al convertir `my_color`/`my_result` se perdería sin error. |
 | Ficheros en bruto de ajedrez por mes UTC | Chess.com archiva por mes UTC; con el mismo corte, su respuesta mensual se guarda tal cual. Lichess acumula su NDJSON en el mismo layout (`merge_ndjson`). |
 | `chess_games` sin hora de fin ni duración | Decisión del usuario (F-009): en partidas antiguas (o importadas) ese dato no existe y no se puede obtener. Lo que sí envíe la plataforma (`lastMoveAt` en Lichess, `end_time` en Chess.com) queda en `raw_json` y en el fichero en bruto: se podría añadir después con una migración, sin volver a pedir nada. |
+| Lichess: cursor limitado por la partida en curso más antigua (F-010) | `since` filtra por inicio y solo salen las terminadas: sin el límite, una partida larga (correspondencia) que acaba después de otras más nuevas se perdería. Alternativa descartada: vigilar `/api/account/playing` (necesita token y devuelve como mucho 50). |
+| Lichess: tandas de 300 con commit por tanda, sin *streaming* | Un corte no pierde lo ya traído y no hay que manejar un stream a medias. 300 partidas tardan unos segundos. |
+| Lichess: comprobar el recuento solo como aviso | `count.all` no está documentado (¿importadas?, ¿abortadas?). Se ajustará con datos reales. |
 | `chess_games.raw_path` (no estaba en el diseño inicial de F-009) | Como `activities.local_path`: la app sabe en qué fichero está cada partida sin recalcular la ruta. |
 | Base común como clase `Collector` con ganchos (F-006) | Cada recolector redefine solo lo suyo (listado, descarga, textos); el ciclo de vida, la parada y el resumen están en un único sitio. El listado se queda en cada recolector porque su cursor es distinto (offset, `before`, timestamp) y los de ajedrez no tienen cola en dos fases. |
 | Strava: un único fichero de tokens con el Client Secret | El secreto hace falta en cada renovación. Un fichero 0600 es lo mismo que la clave de Garmin. |
@@ -390,6 +454,7 @@ Piezas de `tests/conftest.py`:
 | `test_personal_api.py` | Clave, caché del token, renovación, 401/403/429/5xx, sync completo sobre la Personal API, subcomando `api-key`. |
 | `test_common.py` | Migraciones, BD de solo lectura, escritura atómica, lock, redacción. |
 | `test_chess_schema.py` | Migración v2→v3 conservando datos, inserción idempotente por `(source, game_id)`, mismo id en dos plataformas, campos nulos, `CHECK` que sí fallan, utilidades de `common/chess.py`, `merge_ndjson` sin duplicados ni temporales. |
+| `test_lichess.py` | Con `FakeLichess` (`tests/lichess_fakes.py`): primera sync (filas, NDJSON por mes, cursor, `sync_runs`), incremental sin reescribir, corte en la 2.ª tanda y reanudación, partida por correspondencia en curso que fija el cursor y entra al terminar, `--limit`, `--full` sin duplicar, dry-run sin escrituras, aviso de recuento, `--user` sin token, 401 y 429, línea ilegible. Conversión (sin PGN, abortada, contra el ordenador, cuenta ajena). Token (prioridades, 0600, validar antes de guardar), CLI sin argumento de token, redacción `lip_`, cliente HTTP (parámetros, cabeceras, errores, usuario no válido). |
 | `test_runner.py` | `common/runner.py` con un recolector mínimo sin cola: `sync_runs` y estado, dry-run sin escrituras, clasificación de cada tipo de parada, lock propio, `parse_formats`. |
 | `test_cli.py` | Valores por defecto, validación y que no exista ningún argumento de credenciales. |
 | `test_strava_sync.py` | Strava de principio a fin con `FakeStrava`: primera sincronización y layout, duplicados por `external_id` y por hora, parada incremental, dry-run sin escrituras, `--full` reanudable por cursor, `--since/--until`, actividad manual sin streams, límite diario, 429, reanudación con ficheros ya escritos, `--formats`, locks separados, enlace al recomprobar. |
@@ -432,7 +497,8 @@ Su API y su autenticación cambian a menudo:
 
 ### Añadir un recolector
 
-Strava es el ejemplo a seguir:
+Strava es el ejemplo a seguir para actividades (con cola de descarga);
+Lichess, para fuentes cuyo listado ya trae el dato entero (ajedrez):
 
 1. `trail_harvest/collectors/<nombre>/` con su `__main__.py` y su `cli.py`
    (`python -m trail_harvest.collectors.<nombre>`), y su script en
@@ -456,7 +522,8 @@ Strava es el ejemplo a seguir:
      `before_item`/`after_done` (Strava), `summary_counts`, `estimate_hint`.
    - **Sin cola en dos fases** (el listado ya trae el dato entero, como en
      ajedrez): todo en `listing_phase`, y `download_phase` y `remaining`
-     redefinidos. `tests/test_runner.py` tiene un ejemplo mínimo.
+     redefinidos. `tests/test_runner.py` tiene un ejemplo mínimo y
+     `collectors/lichess/sync.py`, uno real.
    - Su `SyncResult` hereda de `runner.RunResult`.
 6. Si añade tablas o columnas, sigue el procedimiento de cambio de esquema.
 
@@ -472,6 +539,7 @@ En VS Code, selecciona `.venv/bin/python` como intérprete. Si no, el
 editor marca `garminconnect` como no instalado.
 | Timer de systemd de usuario en vez de cron | El PC no está encendido a horas fijas: con cron se perdían ejecuciones. `OnStartupSec=5min` da una por arranque, con la red ya levantada (F-023). |
 | Garmin y Strava en un solo servicio, en ese orden | Strava enlaza lo que Garmin acaba de traer en vez de descargarlo. El prefijo `-` evita que un fallo de Garmin impida Strava. |
+| Lichess en el mismo servicio, al final (F-010) | No depende de Garmin ni de Strava. Sin partidas nuevas es una tanda de ~1 s. Usa el token guardado para saber la cuenta, así que el `ExecStart` no lleva `--user`. |
 | *Linger* activado | Sin él, el gestor de usuario (y los 5 minutos) empiezan al iniciar sesión, no al encender. |
 
 ## 11. Pendiente e ideas

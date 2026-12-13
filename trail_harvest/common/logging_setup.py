@@ -11,6 +11,8 @@ from pathlib import Path
 _REDACTIONS: list[tuple[re.Pattern[str], str]] = [
     # JWT (tokens DI / JWT_WEB / bearer de la Personal API)
     (re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]*"), "[REDACTED-JWT]"),
+    # Tokens personales de Lichess (lip_…), estén donde estén
+    (re.compile(r"\blip_[A-Za-z0-9_-]+"), "lip_[REDACTED]"),
     # Cabeceras "ApiKey <clave>" / "Bearer <token>"
     (re.compile(r"\b(ApiKey|Bearer)\s+[^\s\"',}]+"), r"\1 [REDACTED]"),
     # pares clave=valor / "clave": "valor" con nombres sensibles

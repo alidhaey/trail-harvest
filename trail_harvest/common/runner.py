@@ -148,6 +148,9 @@ class Collector(ABC):
     # Textos de la fase de descarga
     queue_label: ClassVar[str] = "Pendientes en cola"
     pending_label: ClassVar[str] = "pendientes"
+    # False en los recolectores sin cola de descarga (ajedrez): el resumen no
+    # muestra «Descargadas» ni «Quedan en cola».
+    has_queue: ClassVar[bool] = True
 
     def __init__(self, options: Any) -> None:
         self.options = options
@@ -382,9 +385,11 @@ class Collector(ABC):
         for line in self.summary_counts(result):
             log.info("%s", line)
         if result.mode == "sync":
-            log.info("Descargadas        : %d", result.downloaded)
+            if self.has_queue:
+                log.info("Descargadas        : %d", result.downloaded)
             log.info("Fallidas           : %d", result.failed)
-            log.info("Quedan en cola     : %d", result.remaining)
+            if self.has_queue:
+                log.info("Quedan en cola     : %d", result.remaining)
         log.info("Tiempo total       : %s", format_duration(result.elapsed_s))
         if result.rate_limits or result.pace_factor > 1:
             log.info(
@@ -394,7 +399,7 @@ class Collector(ABC):
                 result.cooldowns,
                 result.pace_factor,
             )
-        if result.remaining and result.estimated_remaining_s is not None:
+        if self.has_queue and result.remaining and result.estimated_remaining_s is not None:
             log.info(
                 "Estimación restante: ~%s de descarga%s",
                 format_duration(result.estimated_remaining_s),

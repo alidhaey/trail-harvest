@@ -68,12 +68,12 @@ Descripción, decisiones, tareas (- [ ]).
 nombre más general. Afecta al paquete, al repo y a la BD (`trail-harvest.db`).
 
 #### F-010 · Recolector de Lichess
-- Estado: refinada · Creada: 2026-12-12 · Origen: F-005 · Depende de: F-006, F-009
+- Estado: en curso (`feature/F-010-lichess`) · Creada: 2026-12-12 · Origen: F-005 · Depende de: F-006, F-009
 
 - API: `GET /api/games/user/{usuario}` devuelve un *stream* NDJSON con
   `since`/`until` (ms); opciones de relojes, aperturas y evaluaciones.
 - Cursor `last_game_ts`. Una petición a la vez; ante un 429, esperar 1 min.
-- [ ] Token personal (https://lichess.org/account/oauth/token):
+- [x] Token personal (https://lichess.org/account/oauth/token):
   - creado **sin scopes** (no hace falta para exportar las propias
     partidas, y si se filtra no permite hacer nada);
   - subcomando `lichess token`: lo pide sin mostrarlo, lo valida con
@@ -85,6 +85,17 @@ nombre más general. Afecta al paquete, al repo y a la BD (`trail-harvest.db`).
   - añadir el prefijo `lip_` al filtro de redacción de logs.
 - [ ] Verificar los límites de la exportación con y sin token (del orden de
       20 partidas/s anónimo y 60/s con token al descargar las propias).
+- [x] Recolector (`collectors/lichess/`): exportación por tandas de 300 con
+      commit por tanda; cursor `cursor_ms:<cuenta>` limitado por la partida en
+      curso más antigua (correspondencia, decisión 2026-12-13); aviso si
+      `count.all` del perfil no cuadra con la BD; `--user`, `--limit`, `--full`,
+      `--dry-run`. Documentado en README y DESARROLLO. 24 tests.
+- [x] Probar con la cuenta real (2026-12-13): dry-run y sync con token, 877
+      partidas (2021-05 a 2026-12) en 3 tandas y 22 s, 11 ficheros NDJSON;
+      `count.all` = 877, cuadra exacto (sin partidas en curso ni importadas,
+      así que aún no se sabe si las cuenta). Segunda sync: 0 nuevas, 1 s,
+      ficheros sin tocar. El token no aparece en el log.
+- [x] Añadido al servicio de systemd (tercer `ExecStart`, después de Strava; decisión 2026-12-13).
 
 #### F-011 · Recolector de Chess.com
 - Estado: refinada · Creada: 2026-12-12 · Origen: F-005 · Depende de: F-006, F-009
