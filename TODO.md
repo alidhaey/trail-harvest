@@ -56,12 +56,6 @@ Chess.com). Hoy cada recolector usa una sola cuenta, la del token o usuario
 guardado. El layout (`chess/<plataforma>/<cuenta>/`) y `chess_games.account`
 ya lo admiten; faltaría guardar varias credenciales y recorrerlas.
 
-#### F-008 · Renombrar el proyecto
-- Estado: idea · Creada: 2026-12-12 · Origen: F-005
-
-`trail-harvest` sugiere solo deporte; con el ajedrez quizá convenga un
-nombre más general. Afecta al paquete, al repo y a la BD (`trail-harvest.db`).
-
 #### F-012 · Recolector de FICS
 - Estado: idea · Creada: 2026-12-12 · Origen: F-005
 
@@ -465,6 +459,15 @@ actividades están en Garmin solo como GPX importados (F-020).
 Al descartar F-015 (Polar) y F-021 (Runtastic) el 2026-12-13, las otras
 parejas dejan de tener sentido: no habrá esas fuentes. Los duplicados dentro
 de una misma fuente pasan a F-028.
+
+#### F-008 · Renombrar el proyecto
+- Estado: descartada · Creada: 2026-12-12 · Origen: F-005
+- Cerrada: 2026-12-13
+- Motivo: el usuario prefiere mantener `trail-harvest`. Además, la carpeta de
+  datos y `trail-harvest.db` son parte del contrato que lee la otra app.
+
+`trail-harvest` sugiere solo deporte; con el ajedrez quizá convenga un
+nombre más general. Afecta al paquete, al repo y a la BD (`trail-harvest.db`).
 
 #### F-014 · Enlaces entre fuentes de actividades
 - Estado: dividida · Creada: 2026-12-12 · Origen: F-005
