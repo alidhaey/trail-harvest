@@ -110,12 +110,6 @@ La Personal API solo documenta el original; GPX y TCX se intentan por las
 rutas de exportación. Comprobar con la API real y ajustar la documentación.
 (Poco urgente: los FIT ya contienen el recorrido completo; ver F-018.)
 
-#### F-017 · Ajustar el ritmo con datos reales
-- Estado: idea · Creada: 2026-12-12 · Origen: F-004
-
-Garmin no publica límites. Con logs de ejecuciones reales (bloqueos y
-factor), ajustar el ritmo base o `speedup_after`.
-
 #### F-018 · Exportar el recorrido del FIT a GeoJSON/GPX
 - Estado: idea · Creada: 2026-12-12 · Origen: conversación (FIT con GPS)
 
@@ -598,6 +592,18 @@ descargada se queda sin enlazar.
   mucho más que cambiar el lock.
 
 El lock usa `fcntl`: solo funciona en Linux/macOS.
+
+#### F-017 · Ajustar el ritmo con datos reales
+- Estado: descartada · Creada: 2026-12-12 · Origen: F-004
+- Cerrada: 2026-12-13
+- Motivo: sin bloqueos en la carga completa (Garmin: 826 actividades en
+  2 h 7 min, ≈ 390/h; Strava: 336, limitado solo por su presupuesto de
+  15 min, sin 429) ni en las ejecuciones posteriores; factor ×1 en todas
+  las fuentes. No hay datos con los que ajustar y ya solo quedan
+  incrementales. Si aparecen bloqueos, se abrirá un bug con el log.
+
+Garmin no publica límites. Con logs de ejecuciones reales (bloqueos y
+factor), ajustar el ritmo base o `speedup_after`.
 
 ### Bugs
 
