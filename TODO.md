@@ -124,14 +124,6 @@ complemento.
 - El número del nombre del fichero es el ID de atleta: sirve para comprobar
   que `strava auth` autoriza la cuenta correcta.
 
-#### F-028 · Duplicados dentro de una misma fuente
-- Estado: idea · Creada: 2026-12-13 · Origen: F-024
-
-La misma actividad subida dos veces a una fuente (p. ej. dos copias en
-Strava o en Garmin). `activity_links` (esquema v2) ya permite enlazarlas;
-falta detectarlas y decidir con qué reglas (hora de inicio, duración,
-distancia).
-
 ### Bugs
 
 _(Ninguno abierto.)_
@@ -608,6 +600,21 @@ Sincronizar más de una cuenta de la misma plataforma (p. ej. dos usuarios de
 Chess.com). Hoy cada recolector usa una sola cuenta, la del token o usuario
 guardado. El layout (`chess/<plataforma>/<cuenta>/`) y `chess_games.account`
 ya lo admiten; faltaría guardar varias credenciales y recorrerlas.
+
+#### F-028 · Duplicados dentro de una misma fuente
+- Estado: descartada · Creada: 2026-12-13 · Origen: F-024
+- Cerrada: 2026-12-13
+- Motivo: revisados los datos reales (868 actividades de Garmin y 1200 de
+  Strava): ningún duplicado dentro de una misma fuente. Las actividades
+  cercanas son consecutivas (calentamiento de fuerza + ciclismo en sala;
+  arranque en falso + salida, en Runtastic) y las de misma duración y
+  distancia el mismo día son ida y vuelta. Si aparece alguno, se enlaza a
+  mano en `activity_links` o se abre una entrada nueva con el caso.
+
+La misma actividad subida dos veces a una fuente (p. ej. dos copias en
+Strava o en Garmin). `activity_links` (esquema v2) ya permite enlazarlas;
+falta detectarlas y decidir con qué reglas (hora de inicio, duración,
+distancia).
 
 ### Bugs
 
