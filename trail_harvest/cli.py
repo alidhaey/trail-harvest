@@ -46,11 +46,12 @@ EXIT_TEXT = {
 def _collectors() -> dict[str, tuple[Main, Parse]]:
     """``main`` y parser de cada recolector (importados aquí, no al cargar)."""
     from .collectors.chesscom import cli as chesscom
+    from .collectors.fics import cli as fics
     from .collectors.garmin import cli as garmin
     from .collectors.lichess import cli as lichess
     from .collectors.strava import cli as strava
 
-    mods = {"garmin": garmin, "strava": strava, "lichess": lichess, "chesscom": chesscom}
+    mods = {"garmin": garmin, "strava": strava, "lichess": lichess, "chesscom": chesscom, "fics": fics}
     return {name: (m.main, m.build_parser().parse_args) for name, m in mods.items()}
 
 

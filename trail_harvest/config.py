@@ -3,7 +3,7 @@
 ``~/.config/trail-harvest/config.toml`` (o ``--config``)::
 
     data_dir = "~/datos/trail-harvest"
-    sources = ["garmin", "strava", "lichess", "chesscom"]
+    sources = ["garmin", "strava", "lichess", "chesscom", "fics"]
 
     [garmin]
     formats = ["original", "gpx"]
@@ -26,7 +26,7 @@ DEFAULT_CONFIG_FILE = Path("~/.config/trail-harvest/config.toml")
 
 # Orden por defecto: Garmin antes que Strava, para que Strava enlace lo que
 # Garmin acaba de traer en vez de descargarlo.
-KNOWN_SOURCES = ("garmin", "strava", "lichess", "chesscom")
+KNOWN_SOURCES = ("garmin", "strava", "lichess", "chesscom", "fics")
 
 # Las decide sync --all o no van en el fichero (cuentas: F-026).
 RESERVED_OPTIONS = {
