@@ -719,6 +719,14 @@ con la web cuando vuelva. El protocolo de GameBot está en F-012 y F-029.
   la de la web: mismas 67 jugadas, misma cabecera y mismo inicio UTC. El
   respaldo completo (web caída → GameBot → la web lo completa) solo se ha
   probado con fakes: no se puede tirar la web a propósito.
+- 2026-12-14, **probado de punta a punta** sobre una copia de los datos
+  (BD y `chess/fics`) sin las 2 partidas de 2026, con la web inalcanzable
+  solo para el proceso (`HTTPS_PROXY` a un puerto cerrado; el telnet no
+  pasa por el proxy, como con una regla de firewall): 4 reintentos, GameBot
+  trae las 2 (`via='gamebot'`, inicio correcto, sin tiempos), código 75.
+  Sin el proxy: la web las sustituye (`Completadas (web): 2`, 53 y 67
+  tiempos), código 0, `2026/03.pgn` idéntico byte a byte al original y PGN
+  igual al de los datos reales. Destapó B-007.
 
 
 ### Bugs
@@ -757,3 +765,15 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
 #### B-006 · Los enfriamientos contaban como bloqueos nuevos en el resumen
 - Cerrada: 2026-12-12 · Rama: `main` · Commit: `a62ed99`
 - Corrección: `slow_down(new_block=False)` en los enfriamientos.
+
+#### B-007 · El log de FICS contaba como nuevas las partidas completadas por la web
+- Cerrada: 2026-12-14 · Rama: `fix/B-007-fics-log-completadas` · Commit: `3d140fc`
+- Síntoma: al volver la web tras el respaldo por GameBot, el log del año decía
+  `2026: 2 partidas, +2 nuevas` aunque no había ninguna nueva (eran 2
+  completadas; el resumen sí decía `Nuevas encontradas : 0`).
+- Cómo reproducirlo: prueba de punta a punta de F-032 (web caída, GameBot,
+  web de vuelta).
+- Causa: `_year` añadía las partidas de GameBot a la lista `new` antes de
+  escribir el log.
+- Corrección: se pasan a `_store` en una lista aparte; test en
+  `test_fics_gamebot.py`.
