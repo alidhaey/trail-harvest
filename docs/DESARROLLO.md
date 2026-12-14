@@ -130,14 +130,14 @@ FICS (`collectors/fics/`) es igual, por años, con dos clientes debajo:
 | `cli.py` | `sync --all` / `sync FUENTE…`: plan (fuentes y `argv` de cada una), validación previa con el parser de cada recolector, ejecución seguida aislando fallos, resumen y código de salida. |
 | `config.py` | `config.toml` con `tomllib`: `data_dir`, `sources`, una sección de opciones por fuente (`options_to_argv`); rechaza cuentas, claves desconocidas y valores anidados. |
 | `common/runner.py` | Base común de una ejecución (F-006): `Collector` (lo que aporta cada recolector), `run()` (lock, migraciones, `sync_runs`, ritmo persistido, dry-run, clasificación de la parada, resumen), `download_phase` genérica, códigos de salida, `parse_formats`. |
-| `common/db.py` | Esquema, migraciones (`PRAGMA user_version`), consultas, enlaces entre fuentes, `chess_games` (v3: `ChessGameRecord`, `insert_chess_games`, `known_game_ids`). Genérico por `source`. |
+| `common/db.py` | Esquema, migraciones (`PRAGMA user_version`), consultas, enlaces entre fuentes, `chess_games` (v3: `ChessGameRecord`, `insert_chess_games`, `replace_chess_games`, `known_game_ids`). Genérico por `source`. |
 | `common/chess.py` | Utilidades de ajedrez para los recolectores: `my_color`, `my_result`, `pgn_result`, `epoch_to_iso`, `raw_rel_path` (layout en bruto), `merge_ndjson` (añadir partidas al fichero del mes sin duplicar, atómico) y PGN: `pgn_tags`, `split_pgn` (normaliza CRLF), `merge_pgn` (sustituye por id, ordena por `Date`/`Time`, escribe solo si cambia). |
 | `collectors/chesscom/client.py` | Usuario (`find_user`, `save_user`, `check_username`), protocolo `ChesscomSource`, errores, cliente HTTP `ChesscomApiSource`. |
 | `collectors/chesscom/models.py` | `ChesscomGame` (partida → `ChessGameRecord`, mes del archivo), `SyncOptions`, `SyncResult`. |
 | `collectors/chesscom/sync.py` | `ChesscomCollector`: meses desde el cursor, `month_settled`, escritura solo si cambia, recuento con `/stats`. |
-| `collectors/fics/client.py` | Usuario (`find_user`, `save_user`, `check_username`), protocolo `FicsSource`, errores, `FicsWebClient` (cookie de visitante, zip, 404 con «No games»/«not in the database», `Retry-After`), `FicsTelnet` (invitado, *block mode*), `parse_finger`, `FicsLiveSource`. |
-| `collectors/fics/models.py` | `FicsGame` (partida PGN → `ChessGameRecord`), `server_time_to_utc` (Este/Pacífico), `speed_from_time_control`, `move_times` (`%emt`), `SyncOptions`, `SyncResult`. |
-| `collectors/fics/sync.py` | `FicsCollector`: años del actual hacia atrás, `year_settled`, años hechos, límite de 12 h para el abierto, parada por `finger`, `oldest`, ficheros por mes con `merge_pgn`, recuento. |
+| `collectors/fics/client.py` | Usuario (`find_user`, `save_user`, `check_username`), protocolo `FicsSource`, errores, `FicsWebClient` (cookie de visitante, zip, 404 con «No games»/«not in the database», `Retry-After`), `FicsTelnet` (invitado, *block mode*), `parse_finger`, GameBot (`GameBotEntry`, `GameBotSession`, `parse_history`, `parse_moves`, `gamebot_new`), `FicsLiveSource`. |
+| `collectors/fics/models.py` | `FicsGame` (partida PGN → `ChessGameRecord`, `via`), `server_time_to_utc`/`utc_to_server_time` (Este/Pacífico), `gamebot_start_to_utc`, `gamebot_pgn`, `speed_from_time_control`, `move_times` (`%emt`), `SyncOptions`, `SyncResult`. |
+| `collectors/fics/sync.py` | `FicsCollector`: años del actual hacia atrás, `year_settled`, años hechos, límite de 12 h para el abierto, parada por `finger`, `oldest`, ficheros por mes con `merge_pgn`, recuento, respaldo por GameBot y sustitución por la web. |
 | `common/pacing.py` | `Pacer` (pausas), `RetryingCaller` (reintentos), `TransientError`, políticas. |
 | `common/fsutil.py` | `atomic_write_bytes/json`, limpieza de temporales, `RunLock` (`flock`). |
 | `common/logging_setup.py` | Consola + fichero diario, filtro que elimina tokens, claves y contraseñas. |
@@ -363,7 +363,7 @@ ritmo ni autenticación.
   year=AAAA&month=0&movetimes=1` → zip con un PGN del año, con
   `{[%emt H:MM:SS]}` por jugada. `finger` sale del **servidor de juego**
   (`freechess.org:5000`, telnet, como invitado) y sirve para comprobar el
-  usuario y el recuento. GameBot no se usa (respaldo: F-032).
+  usuario y el recuento. GameBot, en el mismo servidor, solo como respaldo.
 - **Web.** Sin la cookie `fv` responde 302 a la portada: `FicsWebClient` pide
   la portada si no hay cookie, y si la descarga redirige la tira y repite una
   vez. 404 → año vacío («No games of X found in AAAA») o usuario inexistente
@@ -403,7 +403,29 @@ ritmo ni autenticación.
   ritmo (`lightning`/`blitz`/`standard`/`untimed`) o la variante
   (`crazyhouse`, `wild/fr` → `chess960`…); en las variantes, el ritmo sale
   de `TimeControl` con la regla de FICS (base + ⅔ del incremento). Elo 0 →
-  `NULL`. Sin `opening` ni `url`. `raw_json` = cabecera + `move_times_s`.
+  `NULL`. Sin `opening` ni `url`. `raw_json` = cabecera + `move_times_s` +
+  `via` (`web`).
+- **Respaldo por GameBot (F-032).** `_scan` captura `RetriesExhaustedError`
+  de categoría `server_error` al pedir un año y, en sync real y con
+  partidas de la cuenta en la BD, llama a `_fallback` antes de relanzarla
+  (la ejecución sigue acabando en 75). `client.gamebot_new` abre una sesión:
+  `tell GameBot history <cuenta> -bot` / `next -bot` (la respuesta llega
+  fuera del bloque, tras `(told GameBot)`, hasta `MoreGamesExist`/
+  `NoMoreGames`) y, por cada partida hasta la primera conocida,
+  `examine <posición en la página>` (el mensaje de GameBot da jugadores,
+  inicio **con zona** y final), `forward 999`, `moves` y `unexamine`.
+  Comprueba jugadores y número de medias jugadas frente al listado.
+  `models.gamebot_pgn` monta un PGN con la misma cabecera que la web (sin
+  RD, relojes ni `%emt`); `on_game` guarda cada partida al llegar
+  (`merge_pgn` + `insert_chess_games`, `via='gamebot'`, `move_times_s`
+  `null`). Una respuesta inesperada de GameBot (`GameBotError`) corta el
+  respaldo sin perder lo guardado. Cuando la web vuelve a dar el año,
+  `_year` detecta los ids con `via='gamebot'` y `db.replace_chess_games`
+  los sustituye; `merge_pgn` ya sustituía el fichero.
+- **El epoch de GameBot no se usa**: va desplazado +4 h (verano) o +5 h
+  (invierno) respecto a UTC (aplica dos veces la zona del Este; comprobado
+  con `history` del servidor). El inicio sale del mensaje de `examine`
+  (`Tue Mar 10, 12:52 PDT 2026`).
 
 ## 4. Garantías y cómo se consiguen
 
@@ -649,6 +671,8 @@ Garmin:
 | FICS: el año en curso como mucho cada 12 h | El servicio corre en cada arranque: varios al día darían descargas repetidas del mismo año sin nada nuevo. |
 | FICS: parada de la vuelta atrás por `finger` y `oldest` | La web no dice desde qué año hay partidas; pedir desde 1999 son ~28 peticiones, la mitad vacías. `oldest` evita además un `finger` (telnet) en cada arranque. Coste: amistosas anteriores a la primera puntuable no entrarían (`--full` las trae). |
 | FICS: fichero por mes UTC de inicio y `merge_pgn` (sustituir por id) | Mismo layout que Lichess. El año de la web es el de fin (aplazadas), así que un fichero por año no daría la fecha. Sustituir permite completar después una partida traída sin tiempos (F-032). |
+| FICS: GameBot solo trae novedades y solo si ya hay partidas (F-032) | Es un respaldo para no quedarse sin las partidas recientes mientras la web cae; el histórico entero por GameBot serían horas y sin tiempos. Una partida a la vez, 3–8 s entre ellas, como mucho 100 por ejecución. No ante un 429: la web responde, solo pide calma. |
+| FICS: la partida de GameBot se sustituye entera por la de la web | Sin `%emt`, RD ni relojes, la de GameBot es un subconjunto; probado con datos reales (2026-12-14): mismas jugadas y cabecera. Excepción a «una partida terminada no cambia». |
 | FICS: telnet en *block mode* | Separa la respuesta de cada comando de los mensajes sueltos sin silenciar canales ni heurísticas de prompt. |
 | `chess_games.raw_path` (no estaba en el diseño inicial de F-009) | Como `activities.local_path`: la app sabe en qué fichero está cada partida sin recalcular la ruta. |
 | Base común como clase `Collector` con ganchos (F-006) | Cada recolector redefine solo lo suyo (listado, descarga, textos); el ciclo de vida, la parada y el resumen están en un único sitio. El listado se queda en cada recolector porque su cursor es distinto (offset, `before`, timestamp) y los de ajedrez no tienen cola en dos fases. |
@@ -692,6 +716,7 @@ Piezas de `tests/conftest.py`:
 | `test_lichess.py` | Con `FakeLichess` (`tests/lichess_fakes.py`): primera sync (filas, NDJSON por mes, cursor, `sync_runs`), incremental sin reescribir, corte en la 2.ª tanda y reanudación, partida por correspondencia en curso que fija el cursor y entra al terminar, `--limit`, `--full` sin duplicar, dry-run sin escrituras, aviso de recuento, `--user` sin token, 401 y 429, línea ilegible. Conversión (sin PGN, abortada, contra el ordenador, cuenta ajena). Token (prioridades, 0600, validar antes de guardar), CLI sin argumento de token, redacción `lip_`, cliente HTTP (parámetros, cabeceras, errores, usuario no válido). |
 | `test_chesscom.py` | Con `FakeChesscom` (`tests/chesscom_fakes.py`): utilidades de meses, primera sync con el mes abierto que fija el cursor, reescritura solo si cambia, cambio de mes y cierre a los 2 días, partida *daily* en el mes de fin, ids `live`/`daily` sin colisión, `--full`, dry-run sin escrituras, recuento (y fallo de `/stats`), usuario inexistente y 429, mes ilegible que fija el cursor. Conversión (alternativas de fecha y resultado), prioridad del usuario, subcomando `user`, `sync` sin usuario, cliente HTTP (URLs y errores). |
 | `test_fics.py` | Con `FakeFics` y `FakeTelnetServer` (`tests/fics_fakes.py`): hora del servidor a UTC (EDT/EST/Pacífico y el día del cambio), ritmo por `TimeControl`, `%emt`, `year_settled`, `merge_pgn` (sustituir, ordenar, no reescribir). Primera sync que para por `finger` (filas, PGN sin CRLF, partida del 31/12 en el mes siguiente, estado), 12 h del año abierto, cambio de año, sin `finger` hasta el primer año una sola vez, `--full`, dry-run sin escrituras, aviso de recuento sin bughouse, usuario inexistente, 503 y 429 con lo anterior guardado, partida ilegible que deja el año abierto. Conversión (variantes, Elo 0, cuenta ajena), usuario (prioridades, 0600, `user` con `finger`), telnet (block mode con mensajes sueltos, prefijos, silencio, conexión rechazada) y web (cookie, renovación, zip, 404, 429 con `Retry-After`, red). |
+| `test_fics_gamebot.py` | F-032 con `FakeGameBotServer` (transcripciones como las reales, por trozos) y `FakeFics.gamebot`: inicio con zona → UTC y vuelta a la hora del servidor, `parse_history`/`parse_moves`, PGN igual que el de la web, paginación hasta la primera conocida (comandos exactos), límite y fin del historial, jugadores o jugadas que no cuadran, aviso de GameBot. Sync: respaldo con la web caída (código 75, filas `via='gamebot'`, fichero) y sustitución cuando vuelve; sin respaldo sin partidas, en dry-run o ante un 429; corte a mitad. |
 | `test_sync_all.py` | `config.toml` (sin fichero, fichero por defecto y explícito, TOML roto, cada error de validación, `options_to_argv`), que las opciones generadas valen para los parsers reales, y `sync --all` con recolectores falsos: orden y argumentos, fuentes con nombre y precedencia de `--max-cooldowns`/`--dry-run`/`-v`, fallos que no paran a los demás y primer código, error inesperado, Ctrl+C que para las siguientes, opciones inválidas detectadas antes de lanzar nada, log propio (no en dry-run). |
 | `test_runner.py` | `common/runner.py` con un recolector mínimo sin cola: `sync_runs` y estado, dry-run sin escrituras, clasificación de cada tipo de parada, lock propio, `parse_formats`. |
 | `test_cli.py` | Valores por defecto, validación y que no exista ningún argumento de credenciales. |
