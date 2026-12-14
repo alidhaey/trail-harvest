@@ -1613,3 +1613,19 @@ son idénticos.
 
 Strava solo usa `requests`. Comparte con Garmin `common/` (orquestación, BD, pausas y
 reintentos, escritura atómica, logging) y la misma BD.
+
+---
+
+## Licencia
+
+Copyright (C) 2026 alidhaey
+
+Este programa es software libre: puedes redistribuirlo y/o modificarlo bajo
+los términos de la **GNU General Public License** publicada por la Free
+Software Foundation, ya sea la versión 3 de la licencia o (a tu elección)
+cualquier versión posterior (`GPL-3.0-or-later`).
+
+Se distribuye con la esperanza de que sea útil, pero **sin ninguna
+garantía**; ni siquiera la garantía implícita de comerciabilidad o de
+idoneidad para un fin determinado. El texto completo está en
+[LICENSE](LICENSE).

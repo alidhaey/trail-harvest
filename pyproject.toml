@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "trail-harvest"
 version = "0.1.0"
 description = "Recolectores de mis propios datos de actividad (Garmin Connect, Strava...) y partidas de ajedrez"
 readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     # La API y la autenticación de garminconnect cambian a menudo: fijamos la
