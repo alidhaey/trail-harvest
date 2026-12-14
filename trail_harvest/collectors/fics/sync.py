@@ -10,6 +10,7 @@ ejecución recorre los años del actual hacia atrás:
 - un año **cerrado** (pasaron ``settle_days`` desde su fin) que ya se pidió
   no se vuelve a pedir (``sync_state['years_done:<cuenta>']``);
 - el año en curso se pide como mucho cada ``min_hours`` (12 h);
+- entre años, pausas de 45–90 s (la web limita: 429);
 - la primera vez, la vuelta atrás **para** en el primer año cerrado sin
   pedir si la BD ya tiene tantas puntuables como dice ``finger`` (sin
   bughouse): así no se piden los años anteriores a la cuenta. Si ``finger``

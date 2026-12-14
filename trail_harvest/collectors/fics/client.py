@@ -11,7 +11,10 @@ telnet (``finger``), y usuario guardado.
   sesión y, si la cookie caduca a mitad, otra vez.
 - 404 con «No games of X found in AAAA» = año sin partidas; con «Player X is
   not in the database» = el usuario no existe.
-- No publica límites. robots.txt cierra ``/download/games`` a los agentes:
+- No publica límites, pero los tiene: el 2026-12-14 respondió 429 tras 11
+  descargas en unos 5 minutos (pausas de 15–30 s). 429 → esperar
+  ``Retry-After`` o 5 minutos.
+- robots.txt cierra ``/download/games`` a los agentes:
   su uso para las partidas propias, con pausas y User-Agent propio, se
   consultó con Ludens (F-030). Una petición a la vez.
 
@@ -215,7 +218,7 @@ class FicsWebClient:
         except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError) as e:
             raise ServerError(f"{what}: error de red ({type(e).__name__})") from e
         if resp.status_code == 429:
-            raise RateLimitedError(f"{what}: HTTP 429", retry_after=RATE_LIMIT_WAIT_S)
+            raise RateLimitedError(f"{what}: HTTP 429", retry_after=_retry_after(resp))
         if 500 <= resp.status_code < 600:
             raise ServerError(f"{what}: HTTP {resp.status_code}")
         return resp
@@ -274,6 +277,12 @@ def _pgn_from_zip(body: bytes, what: str) -> str:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
         return raw.decode("latin-1")
+
+
+def _retry_after(resp: requests.Response) -> float:
+    """``Retry-After`` en segundos si la web lo manda; si no, 5 minutos."""
+    value = (getattr(resp, "headers", None) or {}).get("Retry-After", "")
+    return float(value) if value.strip().isdigit() else RATE_LIMIT_WAIT_S
 
 
 def new_session() -> requests.Session:

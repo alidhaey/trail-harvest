@@ -384,6 +384,7 @@ def _zip(text: str, name: str = "ficsgamesdb_micuenta_2026_movetimes.pgn") -> by
 class FakeResponse:
     def __init__(self, status: int, body: bytes = b"", cookie: bool = False) -> None:
         self.status_code = status
+        self.headers: dict[str, str] = {}
         self.content = body
         self.text = body.decode("utf-8", "replace")
         self.cookie = cookie
@@ -450,6 +451,17 @@ def test_web_client_errors(resp: FakeResponse, outcome: type[Exception] | None) 
     else:
         with pytest.raises(outcome):
             web.year("micuenta", 1999)
+
+
+def test_web_client_retry_after() -> None:
+    limited = FakeResponse(429)
+    limited.headers["Retry-After"] = "120"
+    with pytest.raises(RateLimitedError) as e:
+        FicsWebClient(session=FakeSession(FakeResponse(200, b"", cookie=True), limited)).year("micuenta", 2026)  # type: ignore[arg-type]
+    assert e.value.retry_after == 120
+    with pytest.raises(RateLimitedError) as e:
+        FicsWebClient(session=FakeSession(FakeResponse(200, b"", cookie=True), FakeResponse(429))).year("micuenta", 2026)  # type: ignore[arg-type]
+    assert e.value.retry_after == 300
 
 
 def test_web_client_network_error_and_bad_name() -> None:

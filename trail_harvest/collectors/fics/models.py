@@ -186,9 +186,10 @@ class SyncOptions:
     # El año en curso no se vuelve a pedir antes de estas horas.
     min_hours: float = 12.0
     first_year: int = FIRST_YEAR
-    # Valores internos (no expuestos en la CLI): la web es de voluntarios.
-    min_delay: float = 15.0  # pausa entre años
-    max_delay: float = 30.0
+    # Valores internos (no expuestos en la CLI): la web es de voluntarios y
+    # limita (429 tras 11 descargas en ~5 min con pausas de 15-30 s).
+    min_delay: float = 45.0  # pausa entre años
+    max_delay: float = 90.0
     batch_pause_min: float = 0.0
     batch_pause_max: float = 0.0
     max_attempts: int = 1
