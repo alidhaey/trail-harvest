@@ -48,12 +48,135 @@ Descripción, decisiones, tareas (- [ ]).
 
 ### Funcionalidades e ideas
 
-#### F-018 · Exportar el recorrido del FIT a GeoJSON/GPX
-- Estado: idea · Creada: 2026-12-12 · Origen: conversación (FIT con GPS)
+#### F-036 · Base común de la consolidación (fase 2)
+- Estado: en curso (`feature/F-035-consolidate-ajedrez`) · Creada: 2026-12-14 · Origen: conversación (F-033, F-034, F-035) · Fase: 2
 
+**Criterio (2026-12-14):** la sincronización descarga las actividades y
+partidas de los proveedores y las deja tal como llegan. Todo lo derivado
+(recorridos generados, registros unificados, el PGN único) es
+**consolidación**: un proceso aparte que solo lee lo descargado (ficheros y
+BD) y escribe en su propio directorio. `sync` nunca lee ni escribe lo
+consolidado, y la consolidación nunca modifica lo descargado ni la BD.
+
+Motivos: un fallo de la consolidación solo estropea su salida, que se borra
+y se regenera sin volver a pedir nada a los proveedores; lo descargado es lo
+único que hay que respaldar; las reglas de consolidación pueden cambiar sin
+tocar `sync`.
+
+Decidido (2026-12-14):
+- Lo consolidado va **dentro de `data_dir`**, en un subdirectorio propio que
+  `sync` no toca: por defecto **`<data_dir>/consolidate/`**. Se puede
+  cambiar desde `config.toml` (clave de primer nivel; una ruta relativa se
+  toma respecto a `data_dir`).
+- Se lanza con el subcomando **`consolidate`**, y el servicio de systemd
+  (F-023) lo ejecuta después de `sync --all` para que no quede desfasado.
+- Regeneración: **por defecto, solo lo que ha cambiado** desde la última
+  consolidación; con **`--full`** se regenera todo (mismo nombre que en
+  `sync`). Útil tras cambiar las reglas o si se borra el directorio.
+- Lo consolidado se refiere a actividades y partidas por **fuente + ID**, no
+  por rutas, para que no se rompa si se mueve `data_dir`.
+- Excepción consciente: el `activity.gpx` de Strava lo genera `sync` desde
+  los streams (es lo único que da la API como fichero de recorrido). Se
+  queda donde está.
+
+- [x] Clave en `config.toml`: `consolidate_dir` (primer nivel). No puede
+      ser la carpeta de datos ni estar en `garmin/`, `strava/`, `chess/` o
+      `logs/` (código 2).
+- [x] Cómo sabe qué ha cambiado: cada fichero se genera en memoria y se
+      compara con el que hay; solo se escribe (de forma atómica) si es
+      distinto. No guarda estado (la consolidación no escribe en la BD) y
+      detecta también cambios en las reglas de generación. Para las
+      actividades (F-034, un fichero por actividad) habrá que ver si basta
+      o hace falta algo más fino.
+- [x] Subcomando `python -m trail_harvest consolidate [--full] [--dry-run]
+      [-v]`, con `--config`/`--data-dir` como `sync`. BD en solo lectura;
+      log en `logs/consolidate-*.log`.
+- [x] systemd: `ExecStopPost` después de `sync --all`, para que se ejecute
+      también si alguna fuente falla.
+
+#### F-033 · Recorrido de las actividades de Garmin desde el FIT (GPX/GeoJSON)
+- Estado: idea · Creada: 2026-12-14 · Origen: F-018 · Fase: 2 · Depende de: F-036
+
+Primera pieza de la fase 2 (ficheros derivados de lo ya descargado).
 Comprobado que los FIT contienen el recorrido (mensajes `record` con
-`position_lat`/`position_long`). Generar un GeoJSON/GPX local, sin pedir
-nada a Garmin, para facilitar la lectura a la app.
+`position_lat`/`position_long`). Generar el recorrido en local, sin pedir
+nada a Garmin, para que todas las actividades tengan uno en el mismo
+formato: Strava ya genera `activity.gpx` desde los streams y en Garmin solo
+las importadas traen `original.gpx`.
+
+Según F-036, el recorrido se escribe en el directorio de consolidación (no
+en la carpeta de la actividad) y **no se registra en la BD**.
+- [ ] Decidir el formato (GPX como `activity.gpx` de Strava, GeoJSON o
+      ambos).
+
+#### F-034 · Actividades unificadas (Garmin + Strava): un fichero por actividad
+- Estado: idea · Creada: 2026-12-14 · Origen: F-018 · Fase: 2 · Depende de: F-033, F-036
+
+**Un fichero consolidado por actividad real** (decidido 2026-12-14; a
+diferencia del ajedrez, F-035, que es un único fichero), sin duplicados
+entre fuentes: una actividad que está en Garmin y en Strava (los enlaces de
+F-014/F-025 ya las identifican) da un solo fichero, con sus datos y su
+recorrido normalizado.
+
+Según F-036: un **proceso aparte** de la sincronización, que solo lee lo
+descargado (ficheros y BD) y escribe en el directorio de consolidación, sin
+modificar nada de lo que deja `sync`. Con un fichero por actividad, la
+regeneración por defecto de F-036 (solo lo cambiado) es directa: se
+reescriben solo las actividades nuevas o cambiadas.
+- [x] Fuente que manda (2026-12-14): **siempre la de origen**, en datos y
+      recorrido; la otra solo completa lo que a la de origen le falte. En la
+      práctica, la que `activity_links` marca como original
+      (`linked_source`, hoy siempre `garmin`). Datos a 2026-12-14: 866
+      enlazadas, todas Strava → Garmin (865 con `origin = garmin`, 1 sin
+      origen conocido); 334 exclusivas de Strava (332 `polar`, 2
+      `runtastic`), donde Strava es la única fuente.
+- [ ] Decidir el formato del fichero (p. ej. GeoJSON con el recorrido y los
+      datos como propiedades, o GPX + JSON).
+- [ ] Nombre y organización de los ficheros (por fecha, por ID…) y qué ID
+      usar cuando la actividad está en las dos fuentes.
+- [ ] Relación con F-033: ¿el recorrido de F-033 es un fichero aparte o
+      forma parte de este fichero por actividad?
+
+#### F-035 · Archivo unificado de partidas de ajedrez (FICS + Lichess + Chess.com)
+- Estado: en curso (`feature/F-035-consolidate-ajedrez`) · Creada: 2026-12-14 · Origen: F-018 (conversación) · Fase: 2 · Depende de: F-036
+
+Ahora las partidas se guardan por proveedor, cuenta y mes en
+`chess/<proveedor>/<cuenta>/`. Generar un PGN con todas las partidas, con
+cabeceras normalizadas (plataforma, hora en UTC, ritmo…).
+Independiente de F-033/F-034.
+
+**Principio (2026-12-14, general en F-036):** la sincronización deja los datos tal como los
+dan los proveedores; la unificación es un **proceso aparte** que solo los
+lee (`chess_games` y los ficheros de `chess/`) y genera un fichero
+consolidado **nuevo**, que es el que se usa. No modifica ni los ficheros de
+`chess/<proveedor>/` ni la BD; la normalización de cabeceras se aplica solo
+en el consolidado.
+- [x] Partición (2026-12-14): **un único PGN** con todas las partidas,
+      ordenadas por `played_at_utc`. Al ser un único fichero, cuando hay
+      partidas nuevas o cambiadas se **reescribe entero** desde
+      `chess_games`; si no hay cambios no se toca (por defecto de F-036),
+      y con `consolidate --full` se reescribe siempre. Volumen a
+      2026-12-14: 2.780 partidas (FICS 1.160, Lichess 877, Chess.com 743,
+      de 2010 a 2026), ~6 MB de PGN. Partir por año no aporta nada con este
+      volumen; si hiciera falta, se añadiría como opción.
+- [x] Chess960 (2026-12-14): **dentro del mismo fichero, tal como llegan**.
+      Las 8 partidas (Chess.com, diarias) ya traen `[Variant "Chess960"]`,
+      `[SetUp "1"]` y `[FEN …]` con enroque estilo Shredder-FEN (`GAga`).
+      Comprobado con python-chess 2.0: las 8 se leen enteras (jugadas
+      leídas = jugadas del texto, enroques correctos, los 5 mates
+      confirmados en el tablero final) y las 2.780 partidas de las tres
+      fuentes se leen sin errores. No probado con programas estrictos
+      (Scid o ChessBase antiguos, visores web, chess.js): si alguno falla,
+      opción para excluirlas.
+- [x] Cabeceras (2026-12-14, al implementar): las de cada partida **no se
+      tocan**; solo se añaden las que falten: `[Platform
+      "lichess|chesscom|fics"]`, `[PlatformGameId]` (= `game_id`, para
+      enlazar con la BD) y `[UTCDate]`/`[UTCTime]` desde `played_at_utc`
+      (solo faltan en FICS). `Site` no se cambia: FICS no tiene URL en la
+      BD y en Lichess ya es la URL.
+- [x] Fichero: `<consolidate_dir>/chess.pgn`. Probado con una copia de la
+      BD real: 2.780 partidas, ~6 MB; python-chess las lee todas sin
+      errores, con las 8 de Chess960, las cuatro etiquetas y en orden.
 
 #### F-022 · Aprovechar la exportación ZIP de la cuenta de Strava
 - Estado: idea · Creada: 2026-12-12 · Origen: conversación (F-013)
@@ -728,6 +851,17 @@ con la web cuando vuelva. El protocolo de GameBot está en F-012 y F-029.
   tiempos), código 0, `2026/03.pgn` idéntico byte a byte al original y PGN
   igual al de los datos reales. Destapó B-007.
 
+
+#### F-018 · Exportar el recorrido del FIT a GeoJSON/GPX
+- Estado: dividida → F-033, F-034, F-035 · Creada: 2026-12-12 · Origen: conversación (FIT con GPS)
+- Cerrada: 2026-12-14
+- Motivo: se enmarca en una fase 2 de ficheros derivados. El recorrido desde
+  el FIT pasa a F-033; el registro unificado de actividades, a F-034; el
+  archivo unificado de partidas de ajedrez, a F-035.
+
+Comprobado que los FIT contienen el recorrido (mensajes `record` con
+`position_lat`/`position_long`). Generar un GeoJSON/GPX local, sin pedir
+nada a Garmin, para facilitar la lectura a la app.
 
 ### Bugs
 
