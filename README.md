@@ -1015,10 +1015,19 @@ con pausas: media hora larga). No duplica nada.
 lanza en cada arranque, el último. Normalmente no pide nada (12 h) o pide
 un año (2 peticiones a la web y un `finger`).
 
-**Si la web no responde**: el sync termina con código 75 y lo intenta en la
-siguiente ejecución. El respaldo por GameBot (sin tiempos por jugada) está
-previsto en F-032. Si la caída dura, avisa a Ludens
-(<fics.ludens@gmail.com>): lo pidió él.
+**Si la web no responde** (5xx o sin red tras los reintentos): se traen las
+partidas **nuevas** por **GameBot**, en el servidor de juego (telnet, como
+invitado), una a una y sin tiempos por jugada. El sync termina igualmente
+con código 75 y la próxima ejecución vuelve a probar la web: cuando da esas
+partidas, **sustituyen** a las de GameBot (en la BD y en el fichero), ya con
+tiempos. Si la caída dura, avisa a Ludens (<fics.ludens@gmail.com>): lo
+pidió él.
+
+```bash
+# Partidas que siguen sin tiempos (traídas por GameBot)
+sqlite3 $DATA/trail-harvest.db "SELECT game_id, played_at_utc, white, black FROM chess_games
+  WHERE source = 'fics' AND json_extract(raw_json, '$.via') = 'gamebot';"
+```
 
 ### Opciones de `sync` (FICS)
 
@@ -1055,6 +1064,15 @@ previsto en F-032. Si la caída dura, avisa a Ludens
   pero conservan la fecha de inicio. Van al fichero del mes de su inicio.
 - **Partida ilegible** (sin `FICSGamesDBGameNo`): fallo (código 1); el año
   no se da por hecho y se vuelve a pedir la próxima vez.
+- **Respaldo por GameBot** (solo si la web no responde, no ante un 429, ni
+  en `--dry-run`, ni si aún no hay partidas tuyas en la BD): `history -bot`
+  y `next -bot` de la más reciente hacia atrás hasta la primera ya guardada;
+  por cada una, `examine`, `forward 999` y `moves`, con 3–8 s entre
+  partidas y como mucho 100 por ejecución. Se comprueba que los jugadores y
+  el número de jugadas coinciden con el listado. El inicio sale del mensaje
+  de GameBot, que lleva la zona horaria (el epoch de su listado va
+  desplazado y no se usa). Si GameBot avisa o falla, el respaldo se corta y
+  lo traído queda guardado.
 
 Los códigos de salida son los de Garmin (ver arriba). El log va a
 `<data-dir>/logs/fics-YYYY-MM-DD.log`.
@@ -1420,11 +1438,13 @@ La tabla existe desde la v3. La rellenan Lichess, Chess.com y FICS. Las partidas
 | `my_rating`, `opp_rating` | INTEGER | Puntuación propia y del rival al empezar. |
 | `url` | TEXT | Enlace a la partida (`NULL` en FICS). |
 | `pgn` | TEXT | PGN completo, si la plataforma lo da. |
-| `raw_json` | TEXT | La partida tal cual llegó (JSON). En FICS, `{"tags": {…cabecera del PGN…}, "move_times_s": [segundos de cada media jugada]}`. |
+| `raw_json` | TEXT | La partida tal cual llegó (JSON). En FICS, `{"tags": {…cabecera del PGN…}, "move_times_s": [segundos de cada media jugada], "via": "web"}`; con `"via": "gamebot"` y `"move_times_s": null` si se trajo por GameBot mientras la web no respondía (se sustituye cuando la web la da). |
 | `raw_path` | TEXT | Fichero en bruto que la contiene (relativo, ver *Layout*). |
 | `fetched_at` | TEXT | Cuándo se registró (UTC). |
 
-Una partida terminada no cambia: si vuelve a llegar, se ignora.
+Una partida terminada no cambia: si vuelve a llegar, se ignora. Excepción:
+en FICS, una partida traída por GameBot (`raw_json.via = 'gamebot'`, sin
+tiempos) se sustituye por la de la web en cuanto esta la da.
 
 ### Consultas de ejemplo
 
@@ -1492,7 +1512,7 @@ trail_harvest/
 │   └── sync.py       # ChesscomCollector: meses, cursor con margen, recuento
 ├── collectors/fics/
 │   ├── cli.py        # argparse: user / sync
-│   ├── client.py     # usuario (0600), web ficsgames.org (cookie, zip), finger por telnet
+│   ├── client.py     # usuario (0600), web ficsgames.org (cookie, zip), telnet: finger y GameBot
 │   ├── models.py     # opciones, resultado, partida PGN → chess_games (hora del servidor, %emt)
 │   └── sync.py       # FicsCollector: años hacia atrás, parada por finger, recuento
 ├── collectors/strava/
