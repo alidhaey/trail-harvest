@@ -1,7 +1,8 @@
 # trail-harvest
 
 Colección de recolectores en Python para traer a local **mis propios datos**
-de actividad desde plataformas como Garmin Connect y Strava.
+de actividad desde plataformas como Garmin Connect y Strava, y mis partidas
+de ajedrez (Lichess, Chess.com y FICS).
 
 Los datos se guardan en una carpeta (`--data-dir`) con un índice SQLite. El
 formato de esa carpeta y de la BD es **estable y está documentado** más abajo,
@@ -15,10 +16,11 @@ Recolectores disponibles:
 | Strava: actividades (API v3) | `python -m trail_harvest.collectors.strava` (y `relink`, [mantenimiento local](#escenario-4-enlazar-exclusivas-ya-descargadas-relink)) |
 | Lichess: partidas de ajedrez | `python -m trail_harvest.collectors.lichess` |
 | Chess.com: partidas de ajedrez | `python -m trail_harvest.collectors.chesscom` |
+| FICS: partidas de ajedrez (ficsgames.org) | `python -m trail_harvest.collectors.fics` |
 | Todos seguidos, con un fichero de configuración | `python -m trail_harvest sync --all` ([ver](#todos-a-la-vez-sync---all)) |
 
-Previsto: partidas de ajedrez de FICS. Las funcionalidades, ideas y bugs previstos y cerrados se registran
-en [TODO.md](TODO.md).
+Las funcionalidades, ideas y bugs previstos y cerrados se registran en
+[TODO.md](TODO.md).
 
 ---
 
@@ -38,7 +40,7 @@ python3 -m venv .venv
 Dependencias: `garminconnect` (serie 0.3.x, ≥ 0.3.22), `curl_cffi` y
 `requests` (que ya instala `garminconnect`). Nada más.
 
-Tests (sin red: los clientes de Garmin, Strava, Lichess y Chess.com se sustituyen por unos falsos):
+Tests (sin red: los clientes de Garmin, Strava, Lichess, Chess.com y FICS se sustituyen por unos falsos):
 
 ```bash
 .venv/bin/python -m pytest
@@ -911,6 +913,154 @@ Los códigos de salida son los de Garmin (ver arriba). El log va a
 
 ---
 
+## FICS
+
+Recoge **todas tus partidas de ajedrez de FICS** (Free Internet Chess
+Server) desde la [FICS Games Database](https://www.ficsgames.org), con el
+**tiempo empleado en cada jugada**: una fila por partida en `chess_games` y
+las partidas en PGN, por mes, en `chess/fics/<cuenta>/`. Como en Lichess y
+Chess.com, no hay cola de descarga.
+
+- **Sin token ni contraseña.** La web es pública; solo hace falta tu nombre
+  de usuario, que se guarda una vez con `user` (se comprueba con `finger`
+  en el servidor de juego, por telnet y como invitado).
+- **Por años.** La web da las partidas de un jugador por año completo, en un
+  zip con un PGN. Los años cerrados no se vuelven a pedir; el año en curso,
+  como mucho cada 12 h.
+- **Una web de voluntarios** (la mantienen seberg y Ludens) que ya sufre
+  crawlers: el recolector va despacio (45–90 s entre años), con su propio
+  User-Agent y solo pide tu cuenta. Su uso se consultó con Ludens (F-030).
+- **Tiempos por jugada**: el PGN trae `{[%emt H:MM:SS]}` tras cada jugada
+  (tiempo empleado, no reloj restante); también van en `raw_json`.
+
+### 1. Usuario (una vez)
+
+```bash
+.venv/bin/python -m trail_harvest.collectors.fics user TU_USUARIO
+```
+
+Comprueba con `finger` que el usuario existe en FICS (con el nombre
+completo: FICS completa prefijos, y eso no vale) y lo guarda, tal como lo
+escribe FICS, en `~/.config/trail-harvest/fics-user` con permisos `0600`.
+También vale la variable `FICS_USERNAME`, que tiene prioridad sobre el
+fichero, otro fichero con `--user-file`, o `--user` en cada `sync`, que manda
+sobre todo. El servicio de systemd usa el guardado.
+
+### 2. Guía de uso por escenarios
+
+```bash
+cd ~/repositorios/trail-harvest
+TF=".venv/bin/python -m trail_harvest.collectors.fics"
+DATA=~/datos/trail-harvest          # el MISMO --data-dir que los demás
+```
+
+#### Escenario 1: primer uso (traer todo el histórico)
+
+```bash
+# 1. Guardar el usuario (solo la primera vez)
+$TF user TU_USUARIO
+
+# 2. Traerlo todo, con log detallado (unos 15 minutos: pausas largas)
+$TF sync --data-dir $DATA -v
+
+# 3. Revisar el resultado
+ls -R $DATA/chess/fics | head
+sqlite3 $DATA/trail-harvest.db "SELECT played_at_utc, speed, white, black, result, my_result
+  FROM chess_games WHERE source = 'fics' ORDER BY played_at_utc;"
+```
+
+Aquí no conviene empezar con `--dry-run`: haría las mismas descargas que la
+sincronización real, y la web limita (429).
+
+Qué tienes que ver: una línea por año, del actual hacia atrás
+(`AAAA: N partidas, +N nuevas · M ficheros de mes actualizados`, con
+`· año abierto` en el actual), y al final el **recuento**: las puntuables
+según `finger` frente a las de la BD. La vuelta atrás para sola cuando la BD
+ya tiene todas las puntuables de `finger` (sin bughouse, que la web no
+guarda), así que no se piden los años anteriores a tu cuenta.
+
+Si se corta (Ctrl+C, sin red, 429), **relanza el mismo comando**: cada año
+se guarda al recibirlo y la siguiente ejecución sigue por el primero que
+falta. En la prueba real (2026-12-14) la web respondió 429 tras 11 años
+pedidos en 5 minutos con pausas más cortas; el recolector espera 5 minutos
+(o lo que diga `Retry-After`), frena y reintenta.
+
+#### Escenario 2: usos siguientes
+
+**Bajar lo nuevo:** el mismo `$TF sync --data-dir $DATA`. Pide solo el año
+en curso, y no más de una vez cada 12 h: si acabas de sincronizar, no pide
+nada. En los dos primeros días de enero pide también el año anterior.
+
+**Consultas útiles:**
+
+```bash
+# Partidas por ritmo y resultado
+sqlite3 $DATA/trail-harvest.db "SELECT speed, my_result, COUNT(*) FROM chess_games
+  WHERE source = 'fics' GROUP BY speed, my_result;"
+
+# Segundos empleados en cada jugada de la última partida
+sqlite3 $DATA/trail-harvest.db "SELECT json_extract(raw_json, '$.move_times_s')
+  FROM chess_games WHERE source = 'fics' ORDER BY played_at_utc DESC LIMIT 1;"
+
+# Últimas ejecuciones
+sqlite3 $DATA/trail-harvest.db "SELECT started_at, found, failed, stopped_reason, exit_code
+  FROM sync_runs WHERE source = 'fics' ORDER BY id DESC LIMIT 5;"
+```
+
+**Si el recuento no cuadra** (`finger cuenta N puntuables (…); en la BD hay
+M`): vuelve a pedir todos los años con `--full` (unos 28 años desde 1999,
+con pausas: media hora larga). No duplica nada.
+
+**Automático**: el [timer de systemd](#ejecución-automática-systemd) lo
+lanza en cada arranque, el último. Normalmente no pide nada (12 h) o pide
+un año (2 peticiones a la web y un `finger`).
+
+**Si la web no responde**: el sync termina con código 75 y lo intenta en la
+siguiente ejecución. El respaldo por GameBot (sin tiempos por jugada) está
+previsto en F-032. Si la caída dura, avisa a Ludens
+(<fics.ludens@gmail.com>): lo pidió él.
+
+### Opciones de `sync` (FICS)
+
+| Opción | Por defecto | Descripción |
+|---|---|---|
+| `--data-dir PATH` | *(obligatoria)* | Carpeta raíz. La misma que los demás. |
+| `--user NOMBRE` | el guardado con `user` | Cuenta de FICS. |
+| `--dry-run` | | Solo informa: no escribe ficheros, BD ni log. Hace las mismas descargas. |
+| `--full` | | Pide todos los años desde 1999, aunque ya estén (sin duplicar). |
+| `--max-cooldowns N` | 1 | Si la web sigue limitando (429): enfriamientos (20–40 min) antes de parar con código 75. |
+| `--user-file PATH` | `$FICS_USERNAME` o `~/.config/trail-harvest/fics-user` | Fichero del usuario (también en `user`). |
+| `-v`, `--verbose` | | Log detallado en consola. |
+
+### Comportamiento con la web (FICS)
+
+- **Una petición a la vez**, con 45–90 s entre años (× el factor de ritmo
+  adaptativo, en `sync_state` con `source='fics'`).
+- **Cookie de visitante**: la web solo da la descarga con la cookie `fv`,
+  que pone su portada. Se pide la portada una vez por ejecución (y otra si
+  la cookie caduca a mitad).
+- **429**: espera `Retry-After` o 5 minutos y reintenta. **5xx o red**:
+  reintentos con backoff; si persiste, código 75 con lo ya guardado intacto.
+- **Usuario que no existe** (en `finger` o en la web): código 3.
+- **Años** (`sync_state`): `years_done:<cuenta>`, años cerrados ya pedidos
+  (un año se cierra 2 días después de terminar, en UTC);
+  `year_fetched_at:<cuenta>:<año>`, última petición del año abierto;
+  `oldest:<cuenta>`, el año más antiguo que cuenta, fijado al terminar la
+  primera vuelta atrás (las siguientes no bajan de él ni consultan `finger`
+  para eso).
+- **Fecha**: `Date`/`Time` del PGN es el inicio en **hora del servidor**:
+  del Este desde el 2014-12-05 y del Pacífico antes (página *About* de la
+  web; comprobado con `history` del servidor). Se guarda en UTC.
+- **Partidas aplazadas**: la web las archiva por el año en que terminan,
+  pero conservan la fecha de inicio. Van al fichero del mes de su inicio.
+- **Partida ilegible** (sin `FICSGamesDBGameNo`): fallo (código 1); el año
+  no se da por hecho y se vuelve a pedir la próxima vez.
+
+Los códigos de salida son los de Garmin (ver arriba). El log va a
+`<data-dir>/logs/fics-YYYY-MM-DD.log`.
+
+---
+
 ## Todos a la vez (`sync --all`)
 
 ```bash
@@ -918,7 +1068,7 @@ Los códigos de salida son los de Garmin (ver arriba). El log va a
 ```
 
 Lanza el `sync` de cada recolector, uno detrás de otro: Garmin, Strava,
-Lichess y Chess.com. Es lo que ejecuta el [servicio de systemd](#ejecución-automática-systemd).
+Lichess, Chess.com y FICS. Es lo que ejecuta el [servicio de systemd](#ejecución-automática-systemd).
 Cada uno funciona exactamente igual que por separado: su ritmo, su lock, su
 log y su resumen. Antes hay que haber hecho la autenticación de cada uno
 (`api-key`, `auth`, `token`, `user`).
@@ -938,7 +1088,7 @@ log y su resumen. Antes hay que haber hecho la autenticación de cada uno
 
 ### Fichero de configuración (opcional)
 
-Sin fichero, `sync --all` lanza las cuatro fuentes con sus valores por
+Sin fichero, `sync --all` lanza las cinco fuentes con sus valores por
 defecto y hace falta `--data-dir`. Para cambiar eso, crea
 `~/.config/trail-harvest/config.toml` (u otro, con `--config`):
 
@@ -947,7 +1097,7 @@ defecto y hace falta `--data-dir`. Para cambiar eso, crea
 data_dir = "~/datos/trail-harvest"
 
 # Qué fuentes lanza --all y en qué orden (Garmin antes que Strava)
-sources = ["garmin", "strava", "lichess", "chesscom"]
+sources = ["garmin", "strava", "lichess", "chesscom", "fics"]
 
 # Una sección opcional por fuente, con opciones de su `sync`:
 # el nombre de la opción con «_» en vez de «-»
@@ -979,11 +1129,12 @@ arrancar. Las unidades están en [deploy/systemd/](deploy/systemd/):
 | Unidad | Qué hace |
 |---|---|
 | `trail-harvest.timer` | `OnStartupSec=5min`: lanza el servicio una vez por arranque. |
-| `trail-harvest.service` | `oneshot`: un único [`sync --all`](#todos-a-la-vez-sync---all) (Garmin, Strava, Lichess y Chess.com) con `--max-cooldowns 0`. |
+| `trail-harvest.service` | `oneshot`: un único [`sync --all`](#todos-a-la-vez-sync---all) (Garmin, Strava, Lichess, Chess.com y FICS) con `--max-cooldowns 0`. |
 
 - **Garmin va primero** para que Strava encuentre en la BD lo que acaba de
-  bajar y lo enlace en vez de descargarlo. Lichess y Chess.com no dependen
-  de ninguno y van al final.
+  bajar y lo enlace en vez de descargarlo. Lichess, Chess.com y FICS no
+  dependen de ninguno y van al final. FICS, el último: si su web limita
+  (429), espera hasta 4 × 5 minutos antes de rendirse.
 - Si una fuente falla (sin red, bloqueo, sesión caducada), las siguientes
   se ejecutan igual, pero **el servicio queda `failed`** con el código de la
   primera que falló: se ve en `systemctl --user --failed` y en el `status`
@@ -995,7 +1146,8 @@ arrancar. Las unidades están en [deploy/systemd/](deploy/systemd/):
   quedarse esperando. Se arregla a mano con `$TH api-key` / `$TS auth` /
   `$TL token`. Lichess usa el token guardado para saber la cuenta; sin
   token, su paso termina con código 2 (falta `--user`) y los demás siguen.
-  Chess.com usa el usuario guardado con `$TC user`; sin él, igual: código 2.
+  Chess.com y FICS usan el usuario guardado con `$TC user` / `$TF user`;
+  sin él, igual: código 2.
 - Corre con `Nice=10` e E/S en clase `idle` para que no se note.
 - Las rutas usan `%h` (tu `$HOME`): repositorio en
   `~/repositorios/trail-harvest` y datos en `~/datos/trail-harvest`. Si los
@@ -1090,6 +1242,7 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
 ├── logs/strava-YYYY-MM-DD.log
 ├── logs/lichess-YYYY-MM-DD.log
 ├── logs/chesscom-YYYY-MM-DD.log
+├── logs/fics-YYYY-MM-DD.log
 ├── logs/all-YYYY-MM-DD.log         # sync --all: cabeceras y resumen
 ├── garmin/activities/YYYY/MM/<activity_id>/
 │   ├── original.zip     # fichero original tal cual lo entrega Garmin
@@ -1133,16 +1286,20 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
   actividad solo figura como `done` cuando todos sus ficheros están en disco.
 - La lista exacta de ficheros de cada actividad está en la tabla `files`: es
   mejor consultarla que suponer qué existe.
-- **Ajedrez** *(v3; hoy, Lichess y Chess.com)*: `<plataforma>` es `lichess`,
+- **Ajedrez** *(v3)*: `<plataforma>` es `lichess`,
   `chesscom` o `fics`; `<cuenta>`, el usuario propio en minúsculas; `YYYY/MM`,
-  un mes **UTC**: el del **inicio** de la partida en Lichess y el de su
+  un mes **UTC**: el del **inicio** de la partida en Lichess y FICS, y el de su
   **fin** en Chess.com (el del archivo en que la publica; una partida por
   correspondencia puede haber empezado meses antes). Para la fecha de la
   partida, usa `chess_games.played_at_utc`, no la ruta. El contenido es el que da la plataforma, sin
   tocar: `ndjson` (Lichess, una partida por línea), `json` (Chess.com, el
-  archivo del mes) o `pgn`. En `ndjson` las partidas nuevas se añaden al
-  final y las existentes no cambian; un `json` de Chess.com se sustituye
-  entero por la respuesta más reciente del mes (que incluye las anteriores).
+  archivo del mes) o `pgn` (FICS: las partidas del mes tal como las da
+  ficsgames.org, con `{[%emt …]}`, ordenadas por inicio, una línea en blanco
+  entre partidas y fin de línea `\n`). En `ndjson` las partidas nuevas se
+  añaden al final y las existentes no cambian; un `json` de Chess.com se
+  sustituye entero por la respuesta más reciente del mes (que incluye las
+  anteriores); en `pgn`, una partida que vuelve a llegar sustituye a la
+  anterior con el mismo `FICSGamesDBGameNo`.
   Cada partida indica su fichero en `chess_games.raw_path`.
 
 ### Esquema SQLite
@@ -1242,29 +1399,28 @@ enlazarse.
 
 #### `chess_games`: una fila por partida de ajedrez *(v3)*
 
-La tabla existe desde la v3. Hoy la rellenan Lichess y Chess.com; FICS
-vendrá después. Las partidas no pasan por `activities` ni
+La tabla existe desde la v3. La rellenan Lichess, Chess.com y FICS. Las partidas no pasan por `activities` ni
 `files`: el listado ya trae la partida entera, así que no hay cola de descarga.
 
 | Columna | Tipo | Descripción |
 |---|---|---|
 | `source` | TEXT | `'lichess'`, `'chesscom'` o `'fics'`. |
-| `game_id` | TEXT | Id en la plataforma. PK: `(source, game_id)`. |
+| `game_id` | TEXT | Id en la plataforma. PK: `(source, game_id)`. En FICS, `FICSGamesDBGameNo` (el mismo que usa GameBot). |
 | `account` | TEXT | Cuenta propia con la que se descargó (como la escribe la plataforma). |
-| `played_at_utc` | TEXT | Inicio de la partida en UTC. En Chess.com, de `start_time` o del PGN; si no está, el fin. |
+| `played_at_utc` | TEXT | Inicio de la partida en UTC. En Chess.com, de `start_time` o del PGN; si no está, el fin. En FICS, de `Date`/`Time` del PGN (hora del servidor). |
 | `white`, `black` | TEXT | Usuarios con blancas y negras. |
 | `my_color` | TEXT | `white` · `black` (`NULL` si no se sabe). |
 | `result` | TEXT | En notación PGN: `1-0`, `0-1`, `1/2-1/2` o `*` (sin terminar). |
 | `my_result` | TEXT | `win` · `draw` · `loss` desde el punto de vista de `account`; `NULL` si no terminó. |
-| `speed` | TEXT | Ritmo según la plataforma: `bullet`, `blitz`, `rapid`, `classical`, `correspondence`… |
+| `speed` | TEXT | Ritmo según la plataforma: `bullet`, `blitz`, `rapid`, `classical`, `correspondence`… (FICS: `lightning`, `blitz`, `standard`, `untimed`). |
 | `time_control` | TEXT | Control de tiempo tal cual: `300+3` (s + incremento), `1/86400` (por jugada)… |
 | `rated` | INTEGER | `1` puntuable, `0` amistosa, `NULL` si no se sabe. |
 | `variant` | TEXT | `standard`, `chess960`… |
 | `eco`, `opening` | TEXT | Código ECO y nombre de la apertura, si la plataforma los da. |
 | `my_rating`, `opp_rating` | INTEGER | Puntuación propia y del rival al empezar. |
-| `url` | TEXT | Enlace a la partida. |
+| `url` | TEXT | Enlace a la partida (`NULL` en FICS). |
 | `pgn` | TEXT | PGN completo, si la plataforma lo da. |
-| `raw_json` | TEXT | La partida tal cual llegó (JSON). |
+| `raw_json` | TEXT | La partida tal cual llegó (JSON). En FICS, `{"tags": {…cabecera del PGN…}, "move_times_s": [segundos de cada media jugada]}`. |
 | `raw_path` | TEXT | Fichero en bruto que la contiene (relativo, ver *Layout*). |
 | `fetched_at` | TEXT | Cuándo se registró (UTC). |
 
@@ -1334,6 +1490,11 @@ trail_harvest/
 │   ├── client.py     # usuario (0600), cliente HTTP de la API pública, errores
 │   ├── models.py     # opciones, resultado, partida de Chess.com → chess_games
 │   └── sync.py       # ChesscomCollector: meses, cursor con margen, recuento
+├── collectors/fics/
+│   ├── cli.py        # argparse: user / sync
+│   ├── client.py     # usuario (0600), web ficsgames.org (cookie, zip), finger por telnet
+│   ├── models.py     # opciones, resultado, partida PGN → chess_games (hora del servidor, %emt)
+│   └── sync.py       # FicsCollector: años hacia atrás, parada por finger, recuento
 ├── collectors/strava/
 │   ├── cli.py        # argparse: auth / sync / relink
 │   ├── auth.py       # OAuth2: servidor local de callback, tokens, renovación
@@ -1345,7 +1506,7 @@ trail_harvest/
 │   └── models.py     # dataclasses, enums, origen probable
 └── common/
     ├── runner.py     # base común de un sync: lock, sync_runs, ritmo, parada, resumen
-    ├── chess.py      # ajedrez: color y resultado propios, layout en bruto, NDJSON
+    ├── chess.py      # ajedrez: color y resultado propios, layout en bruto, NDJSON, PGN
     ├── db.py         # esquema, migraciones, consultas (genérico por source)
     ├── pacing.py     # pausas con jitter, backoff y reintentos
     ├── fsutil.py     # escritura atómica, lock de ejecución

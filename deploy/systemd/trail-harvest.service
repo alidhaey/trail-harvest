@@ -1,4 +1,4 @@
-# trail-harvest: sincroniza Garmin, después Strava, Lichess y Chess.com (sync --all).
+# trail-harvest: sincroniza Garmin, después Strava, Lichess, Chess.com y FICS (sync --all).
 # Lo lanza trail-harvest.timer 5 minutos después del arranque.
 # Instalación y uso: README.md, sección «Ejecución automática (systemd)».
 #
@@ -6,7 +6,7 @@
 # sitio (%h es tu $HOME).
 
 [Unit]
-Description=trail-harvest: sincroniza actividades de Garmin y Strava y partidas de Lichess y Chess.com
+Description=trail-harvest: sincroniza actividades de Garmin y Strava y partidas de Lichess, Chess.com y FICS
 Documentation=file://%h/repositorios/trail-harvest/README.md
 
 [Service]
@@ -15,7 +15,7 @@ WorkingDirectory=%h/repositorios/trail-harvest
 Environment=DATA_DIR=%h/datos/trail-harvest
 # Sin terminal: si falta la sesión, sale con error en vez de preguntar.
 StandardInput=null
-# Un solo paso: sync --all lanza Garmin, Strava, Lichess y Chess.com, en el
+# Un solo paso: sync --all lanza Garmin, Strava, Lichess, Chess.com y FICS, en el
 # orden de `sources` en ~/.config/trail-harvest/config.toml (sin fichero, ese
 # mismo). Garmin va antes que Strava para que Strava enlace lo que Garmin acaba
 # de bajar. El fallo de uno no impide los demás, y sin «-»: si alguno falla,
