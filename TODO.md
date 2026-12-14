@@ -48,42 +48,6 @@ Descripción, decisiones, tareas (- [ ]).
 
 ### Funcionalidades e ideas
 
-#### F-031 · Recolector de FICS desde ficsgames.org
-- Estado: en curso · Creada: 2026-12-14 · Origen: F-029, F-030
-- Rama: `feature/F-031-fics-web`
-
-Verificado el 2026-12-13/14 (pocas peticiones, sin descargas masivas):
-- Descarga por jugador y año: `GET /download/games?gametype=11&player=…&
-  year=AAAA&month=0&movetimes=1` → zip con un único PGN. Solo años
-  completos. 2026: 2 partidas en 0,5 s; 2015: 176 partidas, 58 KB, 4 s.
-- *Visitor gate*: sin la cookie `fv` (la da cualquier página, sin JavaScript
-  ni captcha, válida 30 días) responde 302 a la portada.
-- PGN: `FICSGamesDBGameNo` (= id de GameBot), Elo y RD, `TimeControl`,
-  `WhiteClock`/`BlackClock`, `ECO`, `PlyCount`, `Result`, y `{[%emt
-  H:MM:SS]}` tras cada jugada (tiempo empleado, no `%clk`). Incluye
-  amistosas y lightning. Sin bughouse (está en otra base de datos).
-- `Date`/`Time` = **inicio en hora local del servidor**: hora del Este
-  desde el 2014-12-05, del Pacífico antes (página *About*; comprobado con
-  `history` del servidor, que da el fin con zona).
-- Sin límites ni condiciones publicados; robots.txt cierra
-  `/download/games` a los agentes. Consultado con Ludens (F-030).
-
-Decidido (2026-12-14): web como fuente principal; GameBot solo si la web no
-responde (F-032).
-- [ ] `fics user NOMBRE`: lo comprueba con `finger` por telnet y lo guarda
-      en `~/.config/trail-harvest/fics-user` (0600); `FICS_USERNAME`, `--user`.
-- [ ] Años: del actual hacia atrás; un año cerrado ya pedido no se repite.
-      La vuelta atrás para cuando la BD tiene tantas puntuables como
-      `finger` (sin bughouse); si `finger` falla, hasta 1999. `--full`: todos.
-      Pausas de 15–30 s entre años, User-Agent propio, cookie de visitante.
-- [ ] `chess_games` con `source='fics'`, `game_id` = `FICSGamesDBGameNo`;
-      `played_at_utc` desde la hora del servidor; tiempos por jugada en el
-      PGN (`%emt`) y en `raw_json`.
-- [ ] En bruto: `chess/fics/<cuenta>/YYYY/MM.pgn` por mes UTC de inicio, las
-      partidas tal cual llegan, ordenadas; solo se reescribe si cambia.
-- [ ] Recuento frente a `finger` (hoy 1152 blitz + 3 lightning puntuables).
-- [ ] Tests sin red, README, DESARROLLO y decidir si entra en `sync --all`.
-
 #### F-032 · Respaldo por GameBot cuando ficsgames.org no responde
 - Estado: refinada · Creada: 2026-12-14 · Origen: F-029
 
@@ -687,6 +651,58 @@ pedir las jugadas.
 - 2026-12-14: se le explica el recolector (una petición por año con pausas,
   User-Agent propio, solo las partidas de la cuenta, GameBot de respaldo) y
   responde. **Ya no bloquea**: se sigue con F-031 y F-032.
+
+#### F-031 · Recolector de FICS desde ficsgames.org
+- Estado: implementada · Creada: 2026-12-14 · Origen: F-029, F-030
+- Cerrada: 2026-12-14 · Rama: `feature/F-031-fics-web` · Commit: `df6e1b7`
+
+Verificado el 2026-12-13/14 (pocas peticiones, sin descargas masivas):
+- Descarga por jugador y año: `GET /download/games?gametype=11&player=…&
+  year=AAAA&month=0&movetimes=1` → zip con un único PGN. Solo años
+  completos. 2026: 2 partidas en 0,5 s; 2015: 176 partidas, 58 KB, 4 s.
+- *Visitor gate*: sin la cookie `fv` (la da cualquier página, sin JavaScript
+  ni captcha, válida 30 días) responde 302 a la portada.
+- PGN: `FICSGamesDBGameNo` (= id de GameBot), Elo y RD, `TimeControl`,
+  `WhiteClock`/`BlackClock`, `ECO`, `PlyCount`, `Result`, y `{[%emt
+  H:MM:SS]}` tras cada jugada (tiempo empleado, no `%clk`). Incluye
+  amistosas y lightning. Sin bughouse (está en otra base de datos).
+- `Date`/`Time` = **inicio en hora local del servidor**: hora del Este
+  desde el 2014-12-05, del Pacífico antes (página *About*; comprobado con
+  `history` del servidor, que da el fin con zona).
+- Sin límites ni condiciones publicados; robots.txt cierra
+  `/download/games` a los agentes. Consultado con Ludens (F-030).
+
+Decidido (2026-12-14): web como fuente principal; GameBot solo si la web no
+responde (F-032).
+- [x] `fics user NOMBRE`: lo comprueba con `finger` por telnet y lo guarda
+      en `~/.config/trail-harvest/fics-user` (0600); `FICS_USERNAME`, `--user`.
+- [x] Años: del actual hacia atrás; un año cerrado ya pedido no se repite.
+      La vuelta atrás para cuando la BD tiene tantas puntuables como
+      `finger` (sin bughouse); si `finger` falla, hasta 1999. `--full`: todos.
+      Pausas de 15–30 s entre años, User-Agent propio, cookie de visitante.
+- [x] `chess_games` con `source='fics'`, `game_id` = `FICSGamesDBGameNo`;
+      `played_at_utc` desde la hora del servidor; tiempos por jugada en el
+      PGN (`%emt`) y en `raw_json`.
+- [x] En bruto: `chess/fics/<cuenta>/YYYY/MM.pgn` por mes UTC de inicio, las
+      partidas tal cual llegan, ordenadas; solo se reescribe si cambia.
+- [x] Recuento frente a `finger` (hoy 1152 blitz + 3 lightning puntuables).
+- [x] Tests sin red, README, DESARROLLO y decidir si entra en `sync --all`.
+- Hecho: `collectors/fics/` (cliente web con cookie y zip, telnet en *block
+  mode* para `finger`, conversión con la hora del servidor y `%emt`, años
+  hacia atrás con `years_done`, `year_fetched_at` y `oldest`),
+  `common/chess.py` (`split_pgn`, `merge_pgn`). Entra en `sync --all` (y en
+  el servicio de systemd), el último. 32 tests.
+- Prueba real (2026-12-14): la web respondió **429** tras 11 años pedidos en
+  ~5 min con pausas de 15–30 s; se subieron a 45–90 s y se respeta
+  `Retry-After` (`3ffd8b3`). Hecho en tres tandas (una cortada a mano y otra
+  al cerrarse la sesión; cada una siguió donde la anterior): 1160 partidas
+  (2010-08 a 2026-03), 65 ficheros de mes, 16 años pedidos más el actual;
+  la vuelta atrás paró en 2010 al cuadrar con `finger`: **1155 = 1155**
+  puntuables (blitz 1152, lightning 3) + 5 amistosas. Todas con tantos
+  tiempos por jugada como `PlyCount`. Segunda sync: nada que pedir, 0 s.
+- Encontrado en la prueba: la web archiva por año de **fin**; 3 partidas
+  aplazadas tienen fecha de inicio de un año anterior (van al mes de su
+  inicio). El PGN llega con CRLF (se normaliza a `\n`).
 
 ### Bugs
 
