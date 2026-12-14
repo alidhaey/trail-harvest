@@ -1,9 +1,10 @@
-"""Fichero de configuración de ``sync --all`` (F-026).
+"""Fichero de configuración de ``sync --all`` (F-026) y ``consolidate`` (F-036).
 
 ``~/.config/trail-harvest/config.toml`` (o ``--config``)::
 
     data_dir = "~/datos/trail-harvest"
     sources = ["garmin", "strava", "lichess", "chesscom", "fics"]
+    consolidate_dir = "consolidate"   # F-036; relativo a data_dir
 
     [garmin]
     formats = ["original", "gpx"]
@@ -31,6 +32,7 @@ KNOWN_SOURCES = ("garmin", "strava", "lichess", "chesscom", "fics")
 # Las decide sync --all o no van en el fichero (cuentas: F-026).
 RESERVED_OPTIONS = {
     "data_dir": "va arriba del todo, fuera de las secciones",
+    "consolidate_dir": "va arriba del todo, fuera de las secciones",
     "dry_run": "se pasa a sync --all",
     "verbose": "se pasa a sync --all (-v)",
     "user": "las cuentas no van en el fichero: guárdala con el subcomando de la fuente",
@@ -45,6 +47,7 @@ class ConfigError(Exception):
 class Config:
     data_dir: Path | None = None
     sources: tuple[str, ...] = KNOWN_SOURCES
+    consolidate_dir: Path | None = None  # tal cual; relativo a data_dir (F-036)
     options: dict[str, dict[str, Any]] = field(default_factory=dict)
     path: Path | None = None  # fichero leído; None si no había
 
@@ -91,6 +94,10 @@ def parse_config(data: dict[str, Any], path: Path | None = None) -> Config:
     if data_dir is not None and (not isinstance(data_dir, str) or not data_dir.strip()):
         raise ConfigError(f"{where}data_dir debe ser una ruta (texto)")
 
+    consolidate_dir = data.pop("consolidate_dir", None)
+    if consolidate_dir is not None and (not isinstance(consolidate_dir, str) or not consolidate_dir.strip()):
+        raise ConfigError(f"{where}consolidate_dir debe ser una ruta (texto)")
+
     sources = data.pop("sources", list(KNOWN_SOURCES))
     if not isinstance(sources, list) or not all(isinstance(s, str) for s in sources):
         raise ConfigError(f"{where}sources debe ser una lista de nombres")
@@ -116,6 +123,7 @@ def parse_config(data: dict[str, Any], path: Path | None = None) -> Config:
     return Config(
         data_dir=Path(data_dir).expanduser() if data_dir else None,
         sources=tuple(sources),
+        consolidate_dir=Path(consolidate_dir) if consolidate_dir else None,
         options=options,
         path=path,
     )

@@ -1,8 +1,12 @@
-"""CLI: ``python -m trail_harvest sync (--all | FUENTE...)`` (F-026).
+"""CLI: ``python -m trail_harvest sync (--all | FUENTE...)`` (F-026) y
+``python -m trail_harvest consolidate`` (F-036).
 
-Lanza el ``sync`` de cada recolector, uno detrás de otro y en el mismo
-proceso, con las opciones del fichero de configuración. Cada uno conserva su
-ritmo, su lock y su log; el fallo de uno no impide los demás.
+``sync`` lanza el ``sync`` de cada recolector, uno detrás de otro y en el
+mismo proceso, con las opciones del fichero de configuración. Cada uno
+conserva su ritmo, su lock y su log; el fallo de uno no impide los demás.
+
+``consolidate`` genera los ficheros derivados (fase 2) a partir de lo ya
+descargado, sin modificarlo: ver ``trail_harvest.consolidate``.
 """
 
 from __future__ import annotations
@@ -58,7 +62,7 @@ def _collectors() -> dict[str, tuple[Main, Parse]]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m trail_harvest",
-        description="Sincroniza varios recolectores seguidos con un fichero de configuración.",
+        description="Sincroniza varios recolectores seguidos y consolida lo descargado.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("sync", help="sincroniza las fuentes configuradas")
@@ -74,7 +78,39 @@ def build_parser() -> argparse.ArgumentParser:
         help="enfriamientos antes de parar, para todas las fuentes (manda sobre el fichero)",
     )
     p.add_argument("-v", "--verbose", action="store_true", help="log detallado")
+
+    c = sub.add_parser(
+        "consolidate",
+        help="genera los ficheros consolidados (p. ej. el PGN único) sin tocar lo descargado",
+    )
+    c.add_argument("--config", type=Path, help=f"fichero de configuración (por defecto: {DEFAULT_CONFIG_FILE}, si existe)")
+    c.add_argument("--data-dir", type=Path, help="carpeta raíz de datos (manda sobre data_dir del fichero)")
+    c.add_argument("--full", action="store_true", help="reescribe todos los ficheros, aunque no hayan cambiado")
+    c.add_argument("--dry-run", action="store_true", help="solo informa; no escribe nada")
+    c.add_argument("-v", "--verbose", action="store_true", help="log detallado")
     return parser
+
+
+def run_consolidate(args: argparse.Namespace, config: Config) -> int:
+    from .consolidate.run import ConsolidateDirError, resolve_dir
+    from .consolidate.run import run_consolidate as run
+
+    data_dir = args.data_dir.expanduser() if args.data_dir else config.data_dir
+    if data_dir is None:
+        setup_logging(verbose=args.verbose, log_dir=None, name="consolidate")
+        log.error("falta la carpeta de datos: --data-dir o data_dir en el fichero de configuración")
+        return EXIT_USAGE
+    setup_logging(
+        verbose=args.verbose,
+        log_dir=None if args.dry_run or not data_dir.is_dir() else data_dir / "logs",
+        name="consolidate",
+    )
+    try:
+        out_dir = resolve_dir(data_dir, config.consolidate_dir)
+    except ConsolidateDirError as e:
+        log.error("%s", e)
+        return EXIT_USAGE
+    return run(data_dir, out_dir, full=args.full, dry_run=args.dry_run)
 
 
 def plan(args: argparse.Namespace, config: Config) -> tuple[Path, list[tuple[str, list[str]]]]:
@@ -179,6 +215,14 @@ def report(results: list[tuple[str, int]], planned: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "consolidate":
+        try:
+            config = load_config(args.config)
+        except ConfigError as e:
+            setup_logging(verbose=args.verbose, log_dir=None, name="consolidate")
+            log.error("%s", e)
+            return EXIT_USAGE
+        return run_consolidate(args, config)
     if not args.all and not args.fuentes:
         parser.error("indica --all o alguna FUENTE")
     if args.max_cooldowns is not None and args.max_cooldowns < 0:
