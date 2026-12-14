@@ -894,6 +894,21 @@ Checked that the FIT files contain the track (`record` messages with
 `position_lat`/`position_long`). Generate a local GeoJSON/GPX, without
 requesting anything from Garmin, to make it easier for the app to read.
 
+#### F-037 · GPLv3 license
+- Status: implemented · Created: 2026-12-14 · Origin: conversation (GitHub repository)
+- Closed: 2026-12-14 · Branch: `feature/F-037-licencia-gpl3` · Commit: `030c4fc`
+
+GPLv2 was considered first; after *only* versus *or later* was explained,
+the user chose GPLv3.
+- [x] `LICENSE` with the official GPLv3 text (copy of
+      `/usr/share/common-licenses/GPL-3`).
+- [x] `pyproject.toml`: `license = "GPL-3.0-or-later"` and
+      `license-files = ["LICENSE"]` (PEP 639; `setuptools>=77`). Checked by
+      building the wheel: `License-Expression: GPL-3.0-or-later` and the
+      `LICENSE` inside.
+- [x] "License" section in README.md and README-en.md.
+- No license headers in each source file (optional under the GPL).
+
 ### Bugs
 
 Found and fixed during development, before the commit indicated.

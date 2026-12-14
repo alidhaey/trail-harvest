@@ -863,6 +863,21 @@ Comprobado que los FIT contienen el recorrido (mensajes `record` con
 `position_lat`/`position_long`). Generar un GeoJSON/GPX local, sin pedir
 nada a Garmin, para facilitar la lectura a la app.
 
+#### F-037 · Licencia GPLv3
+- Estado: implementada · Creada: 2026-12-14 · Origen: conversación (repositorio en GitHub)
+- Cerrada: 2026-12-14 · Rama: `feature/F-037-licencia-gpl3` · Commit: `030c4fc`
+
+Primero se planteó la GPLv2; al explicar *only* frente a *or later*, el
+usuario eligió la GPLv3.
+- [x] `LICENSE` con el texto oficial de la GPLv3 (copia de
+      `/usr/share/common-licenses/GPL-3`).
+- [x] `pyproject.toml`: `license = "GPL-3.0-or-later"` y
+      `license-files = ["LICENSE"]` (PEP 639; `setuptools>=77`). Comprobado
+      construyendo la rueda: `License-Expression: GPL-3.0-or-later` y el
+      `LICENSE` dentro.
+- [x] Sección «Licencia» en README.md y README-en.md.
+- Sin cabeceras de licencia en cada fichero de código (opcional en la GPL).
+
 ### Bugs
 
 Detectados y corregidos durante el desarrollo, antes del commit indicado.
