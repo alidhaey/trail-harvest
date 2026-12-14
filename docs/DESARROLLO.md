@@ -14,6 +14,11 @@ El uso diario está en el [README](../README.md).
   SIGTERM, apagado, rate limit) y la siguiente ejecución sigue sin duplicar nada.
 - **Formato de salida estable.** Otra app lee la carpeta de datos y la BD. El
   esquema está versionado y documentado en el README (*Contrato de datos*).
+- **Descargar y consolidar son pasos separados (F-036).** `sync` deja los
+  datos tal como los dan los proveedores. Todo lo derivado (el PGN único,
+  recorridos, registros unificados) lo genera `consolidate` en su propio
+  directorio, leyendo la BD en solo lectura: nunca modifica lo descargado,
+  y `sync` nunca lee lo consolidado.
 - **Sin dependencias innecesarias.** Biblioteca estándar más `garminconnect`,
   `curl_cffi` y `requests`. Strava solo usa `requests`.
 
@@ -80,6 +85,16 @@ cada CLI, con los argumentos que salen de `config.py`:
             └─► fics/cli.main([...])
 ```
 
+La consolidación (`python -m trail_harvest consolidate`, F-036) no pasa por
+los recolectores: lee la BD en solo lectura y escribe en su directorio.
+
+```
+          cli.py  (consolidate [--full] [--dry-run])
+            │  ── config.py (consolidate_dir)
+          consolidate/run.py  (resolve_dir, BD en solo lectura, escribe si cambia)
+            └─► consolidate/chess.py  (chess_games → chess.pgn, F-035)
+```
+
 Chess.com (`collectors/chesscom/`) sigue el mismo esquema que Lichess, por
 meses en vez de por tandas:
 
@@ -127,8 +142,10 @@ FICS (`collectors/fics/`) es igual, por años, con dos clientes debajo:
 | `collectors/strava/sync.py` | `StravaCollector`: listado con reparto exclusivas/duplicados, recomprobación antes de descargar (`before_item`), origen tras la descarga (`after_done`), política `daily_limit` y estimación por presupuesto. |
 | `collectors/strava/relink.py` | `relink` (F-025): enlaza con Garmin, en local, las exclusivas ya descargadas, con `find_garmin_duplicate` y el detalle guardado. |
 | `collectors/strava/models.py` | `RemoteActivity` (hora local sin la `Z` falsa), `Format`, `guess_origin`, `garmin_id_from_external`. |
-| `cli.py` | `sync --all` / `sync FUENTE…`: plan (fuentes y `argv` de cada una), validación previa con el parser de cada recolector, ejecución seguida aislando fallos, resumen y código de salida. |
-| `config.py` | `config.toml` con `tomllib`: `data_dir`, `sources`, una sección de opciones por fuente (`options_to_argv`); rechaza cuentas, claves desconocidas y valores anidados. |
+| `cli.py` | `sync --all` / `sync FUENTE…`: plan (fuentes y `argv` de cada una), validación previa con el parser de cada recolector, ejecución seguida aislando fallos, resumen y código de salida. `consolidate`: carpeta de datos y directorio de consolidación, y llama a `consolidate/run.py`. |
+| `config.py` | `config.toml` con `tomllib`: `data_dir`, `sources`, `consolidate_dir` (F-036), una sección de opciones por fuente (`options_to_argv`); rechaza cuentas, claves desconocidas y valores anidados. |
+| `consolidate/run.py` | `consolidate` (F-036): `resolve_dir` (por defecto `<data-dir>/consolidate`; rechaza la carpeta de datos y los directorios de `sync`), BD en solo lectura, `write_if_changed` (escritura atómica solo si cambia el contenido, o siempre con `--full`), resumen. |
+| `consolidate/chess.py` | `chess.pgn` (F-035): `build_chess_pgn` (todas las partidas de `chess_games` ordenadas por `played_at_utc`), `add_tags` (añade `Platform`, `PlatformGameId` y `UTCDate`/`UTCTime` si faltan; nunca sobrescribe). |
 | `common/runner.py` | Base común de una ejecución (F-006): `Collector` (lo que aporta cada recolector), `run()` (lock, migraciones, `sync_runs`, ritmo persistido, dry-run, clasificación de la parada, resumen), `download_phase` genérica, códigos de salida, `parse_formats`. |
 | `common/db.py` | Esquema, migraciones (`PRAGMA user_version`), consultas, enlaces entre fuentes, `chess_games` (v3: `ChessGameRecord`, `insert_chess_games`, `replace_chess_games`, `known_game_ids`). Genérico por `source`. |
 | `common/chess.py` | Utilidades de ajedrez para los recolectores: `my_color`, `my_result`, `pgn_result`, `epoch_to_iso`, `raw_rel_path` (layout en bruto), `merge_ndjson` (añadir partidas al fichero del mes sin duplicar, atómico) y PGN: `pgn_tags`, `split_pgn` (normaliza CRLF), `merge_pgn` (sustituye por id, ordena por `Date`/`Time`, escribe solo si cambia). |
@@ -145,7 +162,7 @@ FICS (`collectors/fics/`) es igual, por años, con dos clientes debajo:
 **Regla de dependencias:** solo `client.py` y `auth.py` importan
 `garminconnect`, y solo `personal_api.py` habla HTTP con la Personal API.
 `common/` no importa nada de `collectors/`, y los recolectores no se importan
-entre sí: Strava solo conoce a Garmin a través de la BD (`source='garmin'`).
+entre sí; `consolidate/` solo usa `common/` y no importa ningún recolector: Strava solo conoce a Garmin a través de la BD (`source='garmin'`).
 
 ## 3. Flujo de una ejecución `sync`
 
@@ -717,6 +734,7 @@ Piezas de `tests/conftest.py`:
 | `test_chesscom.py` | Con `FakeChesscom` (`tests/chesscom_fakes.py`): utilidades de meses, primera sync con el mes abierto que fija el cursor, reescritura solo si cambia, cambio de mes y cierre a los 2 días, partida *daily* en el mes de fin, ids `live`/`daily` sin colisión, `--full`, dry-run sin escrituras, recuento (y fallo de `/stats`), usuario inexistente y 429, mes ilegible que fija el cursor. Conversión (alternativas de fecha y resultado), prioridad del usuario, subcomando `user`, `sync` sin usuario, cliente HTTP (URLs y errores). |
 | `test_fics.py` | Con `FakeFics` y `FakeTelnetServer` (`tests/fics_fakes.py`): hora del servidor a UTC (EDT/EST/Pacífico y el día del cambio), ritmo por `TimeControl`, `%emt`, `year_settled`, `merge_pgn` (sustituir, ordenar, no reescribir). Primera sync que para por `finger` (filas, PGN sin CRLF, partida del 31/12 en el mes siguiente, estado), 12 h del año abierto, cambio de año, sin `finger` hasta el primer año una sola vez, `--full`, dry-run sin escrituras, aviso de recuento sin bughouse, usuario inexistente, 503 y 429 con lo anterior guardado, partida ilegible que deja el año abierto. Conversión (variantes, Elo 0, cuenta ajena), usuario (prioridades, 0600, `user` con `finger`), telnet (block mode con mensajes sueltos, prefijos, silencio, conexión rechazada) y web (cookie, renovación, zip, 404, 429 con `Retry-After`, red). |
 | `test_fics_gamebot.py` | F-032 con `FakeGameBotServer` (transcripciones como las reales, por trozos) y `FakeFics.gamebot`: inicio con zona → UTC y vuelta a la hora del servidor, `parse_history`/`parse_moves`, PGN igual que el de la web, paginación hasta la primera conocida (comandos exactos), límite y fin del historial, jugadores o jugadas que no cuadran, aviso de GameBot. Sync: respaldo con la web caída (código 75, filas `via='gamebot'`, fichero) y sustitución cuando vuelve; sin respaldo sin partidas, en dry-run o ante un 429; corte a mitad. |
+| `test_consolidate.py` | `add_tags` (solo añade, no sobrescribe, escapa, PGN sin cabecera), `chess.pgn` (orden por UTC, etiquetas por plataforma, CRLF de FICS, Chess960 intacta, partidas sin PGN), `consolidate` (no toca la BD ni lo descargado, no reescribe sin cambios, `--full`, `--dry-run` sin escribir ni log, sin BD, sin partidas, `consolidate_dir` del fichero) y `resolve_dir` (por defecto, relativo, absoluto, rechaza la carpeta de datos y los directorios de `sync`). |
 | `test_sync_all.py` | `config.toml` (sin fichero, fichero por defecto y explícito, TOML roto, cada error de validación, `options_to_argv`), que las opciones generadas valen para los parsers reales, y `sync --all` con recolectores falsos: orden y argumentos, fuentes con nombre y precedencia de `--max-cooldowns`/`--dry-run`/`-v`, fallos que no paran a los demás y primer código, error inesperado, Ctrl+C que para las siguientes, opciones inválidas detectadas antes de lanzar nada, log propio (no en dry-run). |
 | `test_runner.py` | `common/runner.py` con un recolector mínimo sin cola: `sync_runs` y estado, dry-run sin escrituras, clasificación de cada tipo de parada, lock propio, `parse_formats`. |
 | `test_cli.py` | Valores por defecto, validación y que no exista ningún argumento de credenciales. |
@@ -810,6 +828,10 @@ editor marca `garminconnect` como no instalado.
 | Fichero de configuración sin cuentas ni secretos (F-026) | Las cuentas salen del token o usuario guardado de cada recolector (F-010, F-011): un solo sitio para cada dato. Los secretos siguen en sus ficheros 0600. Varias cuentas: F-027. |
 | Opciones del fichero = opciones del `sync` (`min_delay` → `--min-delay`) | Nada nuevo que aprender ni que mantener: el fichero admite lo que admite cada CLI, y el parser del recolector es quien lo valida, antes de lanzar ninguna fuente. |
 | Servicio de systemd: un solo `sync --all`, sin `-` (F-026) | Decisión del usuario (opción B): si una fuente falla, el servicio queda `failed` y se ve en `systemctl --user --failed`. `sync --all` sigue con las demás, así que no se pierde nada; devuelve el código de la primera que falló. Coste: un corte de red puntual también lo marca `failed` hasta el siguiente arranque. |
+| Consolidación aparte de `sync`, en `<data-dir>/consolidate/` (F-036) | Decisión del usuario: lo descargado queda tal como lo dan los proveedores y lo derivado se puede borrar y regenerar sin pedirles nada; solo hay que respaldar lo descargado. Dentro de `data_dir` (configurable con `consolidate_dir`); nunca en la carpeta de datos ni en los directorios de `sync`. |
+| `consolidate`: por defecto solo lo que cambia; `--full` todo (F-036) | Decisión del usuario. En el PGN único (F-035), «lo que cambia» se decide comparando el contenido generado con el fichero: generar 2.780 partidas cuesta menos de un segundo, no necesita guardar estado (la consolidación no escribe en la BD) y también detecta cambios en las reglas de generación. |
+| PGN único con las partidas intactas; solo se añaden etiquetas (F-035) | Decisión del usuario: un único fichero (~6 MB, 2.780 partidas a 2026-12-14). Las etiquetas originales no se sobrescriben (p. ej. `Date`/`Time` de FICS en hora del servidor); se añaden `Platform`/`PlatformGameId` para filtrar y enlazar con la BD, y `UTCDate`/`UTCTime` donde falten. Chess960 dentro, tal cual: comprobado con python-chess que se leen enteras. |
+| `consolidate` en el servicio con `ExecStopPost` (F-036) | Un segundo `ExecStart` no se ejecuta si `sync --all` falla, y suele fallar por una sola fuente (red, límite); lo que ya está en la BD sigue valiendo. |
 | *Linger* activado | Sin él, el gestor de usuario (y los 5 minutos) empiezan al iniciar sesión, no al encender. |
 
 ## 11. Pendiente e ideas

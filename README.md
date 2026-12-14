@@ -18,6 +18,7 @@ Recolectores disponibles:
 | Chess.com: partidas de ajedrez | `python -m trail_harvest.collectors.chesscom` |
 | FICS: partidas de ajedrez (ficsgames.org) | `python -m trail_harvest.collectors.fics` |
 | Todos seguidos, con un fichero de configuración | `python -m trail_harvest sync --all` ([ver](#todos-a-la-vez-sync---all)) |
+| Ficheros consolidados (PGN único de ajedrez), sin tocar lo descargado | `python -m trail_harvest consolidate` ([ver](#consolidación-consolidate)) |
 
 Las funcionalidades, ideas y bugs previstos y cerrados se registran en
 [TODO.md](TODO.md).
@@ -1117,6 +1118,9 @@ data_dir = "~/datos/trail-harvest"
 # Qué fuentes lanza --all y en qué orden (Garmin antes que Strava)
 sources = ["garmin", "strava", "lichess", "chesscom", "fics"]
 
+# Directorio de consolidate (por defecto «consolidate»; relativo a data_dir)
+consolidate_dir = "consolidate"
+
 # Una sección opcional por fuente, con opciones de su `sync`:
 # el nombre de la opción con «_» en vez de «-»
 [garmin]
@@ -1131,10 +1135,63 @@ batch_size = 500                # --batch-size 500
   no ponerla. Una lista da varios valores.
 - **Sin cuentas ni secretos.** Cada recolector usa la cuenta de su token o
   usuario guardado, y los secretos siguen en sus ficheros `0600`. `user`,
-  `data_dir`, `dry_run` y `verbose` no se admiten dentro de una sección.
+  `data_dir`, `consolidate_dir`, `dry_run` y `verbose` no se admiten dentro
+  de una sección.
 - Una clave desconocida, una fuente que no existe o una opción que el
   recolector no acepta dan código 2 con un mensaje que dice dónde está el
   error.
+
+---
+
+## Consolidación (`consolidate`)
+
+```bash
+.venv/bin/python -m trail_harvest consolidate --data-dir ~/datos/trail-harvest
+```
+
+`sync` descarga los datos y los deja **tal como los dan los proveedores**.
+`consolidate` es un paso aparte que **solo lee** lo descargado (la BD, en
+modo solo lectura) y genera ficheros derivados en su propio directorio,
+`<data-dir>/consolidate/`. Nunca modifica lo descargado ni la BD, y `sync`
+nunca lee ni escribe lo consolidado: se puede borrar entero y regenerarlo
+sin pedir nada a los proveedores (F-036).
+
+Por ahora genera:
+
+| Fichero | Contenido |
+|---|---|
+| `chess.pgn` | Todas las partidas de ajedrez (Lichess, Chess.com y FICS) en un único PGN, ordenadas por hora de inicio UTC (F-035). |
+
+**`chess.pgn`.** Cada partida es el PGN que guardó `sync`, con sus
+etiquetas y jugadas intactas (relojes `[%clk]` de Lichess y Chess.com,
+tiempos `[%emt]` de FICS). Solo se **añaden** las etiquetas que falten,
+nunca se sobrescribe una que ya trae:
+
+- `[Platform "lichess|chesscom|fics"]` y `[PlatformGameId "…"]`: la partida
+  en `chess_games` (`source`, `game_id`). Sirven para filtrar por plataforma
+  en el programa de ajedrez y para enlazar con la BD.
+- `[UTCDate]` y `[UTCTime]`, desde `played_at_utc`, si no las trae: en FICS,
+  `Date`/`Time` son la hora del servidor (se quedan como están).
+
+Las partidas de Chess960 (Chess.com) van tal cual llegan, con `Variant`,
+`SetUp` y `FEN` (enroque estilo Shredder-FEN, `GAga`). python-chess y
+Lichess las leen bien; algún programa antiguo o un visor sencillo de PGN
+podría no entenderlas. Las partidas sin PGN en la BD no se incluyen (el
+resumen las cuenta).
+
+- **Por defecto, solo reescribe lo que cambia:** genera el contenido y lo
+  compara con el fichero; si es igual, no lo toca. Con `--full` reescribe
+  todo igualmente.
+- `--dry-run`: dice qué escribiría, sin escribir nada (ni log).
+- El directorio se cambia con `consolidate_dir` en el
+  [fichero de configuración](#fichero-de-configuración-opcional) (relativo
+  a `data_dir` si no es absoluto). No puede ser la carpeta de datos ni estar
+  en `garmin/`, `strava/`, `chess/` o `logs/`: ahí escribe `sync` (código 2).
+- Sin BD (no se ha hecho ningún `sync`), código 2. Si no puede escribir,
+  código 1.
+- Su log va a `<data-dir>/logs/consolidate-YYYY-MM-DD.log`.
+- El [servicio de systemd](#ejecución-automática-systemd) lo lanza después
+  de `sync --all`.
 
 ---
 
@@ -1147,7 +1204,7 @@ arrancar. Las unidades están en [deploy/systemd/](deploy/systemd/):
 | Unidad | Qué hace |
 |---|---|
 | `trail-harvest.timer` | `OnStartupSec=5min`: lanza el servicio una vez por arranque. |
-| `trail-harvest.service` | `oneshot`: un único [`sync --all`](#todos-a-la-vez-sync---all) (Garmin, Strava, Lichess, Chess.com y FICS) con `--max-cooldowns 0`. |
+| `trail-harvest.service` | `oneshot`: un único [`sync --all`](#todos-a-la-vez-sync---all) (Garmin, Strava, Lichess, Chess.com y FICS) con `--max-cooldowns 0` y, después, [`consolidate`](#consolidación-consolidate). |
 
 - **Garmin va primero** para que Strava encuentre en la BD lo que acaba de
   bajar y lo enlace en vez de descargarlo. Lichess, Chess.com y FICS no
@@ -1166,11 +1223,14 @@ arrancar. Las unidades están en [deploy/systemd/](deploy/systemd/):
   token, su paso termina con código 2 (falta `--user`) y los demás siguen.
   Chess.com y FICS usan el usuario guardado con `$TC user` / `$TF user`;
   sin él, igual: código 2.
+- **`consolidate` va después** (`ExecStopPost`), y se ejecuta también si
+  `sync --all` ha fallado: lo que ya está en la BD sigue valiendo. Sin
+  cambios no reescribe nada.
 - Corre con `Nice=10` e E/S en clase `idle` para que no se note.
 - Las rutas usan `%h` (tu `$HOME`): repositorio en
   `~/repositorios/trail-harvest` y datos en `~/datos/trail-harvest`. Si los
-  tienes en otro sitio, edita `WorkingDirectory`, `DATA_DIR` y el
-  `ExecStart` del `.service`. El `--data-dir` del servicio manda sobre el
+  tienes en otro sitio, edita `WorkingDirectory`, `DATA_DIR`, el
+  `ExecStart` y el `ExecStopPost` del `.service`. El `--data-dir` del servicio manda sobre el
   `data_dir` del fichero de configuración; las fuentes, su orden y sus
   opciones salen del fichero.
 
@@ -1262,6 +1322,7 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
 ├── logs/chesscom-YYYY-MM-DD.log
 ├── logs/fics-YYYY-MM-DD.log
 ├── logs/all-YYYY-MM-DD.log         # sync --all: cabeceras y resumen
+├── logs/consolidate-YYYY-MM-DD.log # consolidate
 ├── garmin/activities/YYYY/MM/<activity_id>/
 │   ├── original.zip     # fichero original tal cual lo entrega Garmin
 │   ├── original.fit     # FIT extraído (si el zip contiene un único .fit)
@@ -1277,7 +1338,9 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
 │   ├── laps.json        # laps: vueltas
 │   ├── activity.gpx     # gpx: generado desde los streams (si hay GPS)
 │   └── summary.json     # siempre: resumen del listado
-└── chess/<plataforma>/<cuenta>/YYYY/MM.<ext>    # (v3) partidas en bruto, un fichero por mes
+├── chess/<plataforma>/<cuenta>/YYYY/MM.<ext>    # (v3) partidas en bruto, un fichero por mes
+└── consolidate/                                 # lo genera consolidate, no sync (F-036)
+    └── chess.pgn        # todas las partidas en un único PGN (F-035)
 ```
 
 - `YYYY/MM` sale de la fecha **local** de la actividad (`startTimeLocal` en
@@ -1319,6 +1382,11 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
   anteriores); en `pgn`, una partida que vuelve a llegar sustituye a la
   anterior con el mismo `FICSGamesDBGameNo`.
   Cada partida indica su fichero en `chess_games.raw_path`.
+- `consolidate/` es **derivado**: lo genera `consolidate` a partir de la BD
+  y de lo descargado, y se puede borrar y regenerar. Su contenido se
+  describe en [Consolidación](#consolidación-consolidate). Ruta configurable
+  con `consolidate_dir`. Las partidas de `chess.pgn` se enlazan con la BD
+  por `Platform` + `PlatformGameId` (= `chess_games.source` + `game_id`).
 
 ### Esquema SQLite
 
