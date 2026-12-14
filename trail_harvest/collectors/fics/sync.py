@@ -25,6 +25,14 @@ partida que vuelve a llegar sustituye a la anterior en el fichero; el
 fichero solo se reescribe si cambia. En la BD, una partida ya guardada no se
 modifica.
 
+**Respaldo por GameBot (F-032).** Si la web no responde (reintentos
+agotados por 5xx o red), se traen por GameBot, en el servidor de juego, las
+partidas más recientes que la última guardada, sin tiempos por jugada
+(``raw_json.via = 'gamebot'``), y la ejecución termina igualmente con código
+75. Cuando la web vuelve a dar ese año, sus partidas **sustituyen** a las de
+GameBot en la BD y en el fichero. Solo en sync real y solo si ya hay
+partidas de la cuenta (el histórico se trae de la web).
+
 **Comprobación.** Si se ha pedido algún año, al terminar se compara la suma
 de puntuables de ``finger`` (sin bughouse) con las puntuables de la BD. Solo
 avisa.
@@ -42,7 +50,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ...common import chess, db, runner
-from ...common.pacing import Pacer, RetryingCaller, SleepFn, TransientError
+from ...common.pacing import Pacer, RetriesExhaustedError, RetryingCaller, SleepFn, TransientError
 from ...common.runner import (  # noqa: F401 - API pública del módulo
     EXIT_AUTH,
     EXIT_INTERRUPTED,
@@ -52,7 +60,7 @@ from ...common.runner import (  # noqa: F401 - API pública del módulo
     EXIT_TEMPFAIL,
     EXIT_USAGE,
 )
-from .client import FicsSource, Finger, SourceError, UserNotFoundError
+from .client import FicsSource, Finger, GameBotGame, SourceError, UserNotFoundError
 from .models import ID_TAG, SOURCE, FicsGame, SyncOptions, SyncResult
 
 log = logging.getLogger(__name__)
@@ -187,7 +195,13 @@ class FicsCollector(runner.Collector):
                         break
             if result.years:
                 caller.pacer.between_items()
-            self._year(conn, source, caller, result, account, year, settled=settled, now=now, write=write)
+            try:
+                self._year(conn, source, caller, result, account, year, settled=settled, now=now, write=write)
+            except RetriesExhaustedError as e:
+                if write and e.category == "server_error":
+                    assert conn is not None
+                    self._fallback(conn, source, caller, result, account, user)
+                raise
             caller.pacer.record_success()
         if write and walking and stop is not None and result.failed == 0:
             assert conn is not None
@@ -231,7 +245,12 @@ class FicsCollector(runner.Collector):
 
         if write:
             assert conn is not None
-            written = self._store(conn, account, year, games, new, settled=settled and not bad, now=now, result=result)
+            via_gamebot = self._via_gamebot(conn, known)
+            new += [g for g in games if g.game_id in via_gamebot]
+            written = self._store(
+                conn, account, year, games, new, settled=settled and not bad, now=now, result=result,
+                replace=via_gamebot,
+            )  # fmt: skip
         else:
             written = self._would_write(account, games)
             result.found += len(new)
@@ -283,9 +302,11 @@ class FicsCollector(runner.Collector):
         settled: bool,
         now: datetime,
         result: SyncResult,
+        replace: set[str] = frozenset(),  # type: ignore[assignment]
     ) -> int:
         """Ficheros primero (solo si cambian), luego filas y estado en una
-        transacción. Devuelve cuántos ficheros se han (re)escrito."""
+        transacción. ``replace``: ids guardados antes por GameBot, que se
+        sustituyen. Devuelve cuántos ficheros se han (re)escrito."""
         written = 0
         for rel, chunks in self._by_file(account, games).items():
             if chess.merge_pgn(self.options.data_dir / rel, chunks, ID_TAG):
@@ -300,7 +321,8 @@ class FicsCollector(runner.Collector):
                 settled = False
                 log.warning("  ✗ partida %s: %s: %s (queda en el fichero en bruto)", g.game_id, type(e).__name__, e)
         with conn:
-            inserted = db.insert_chess_games(conn, records)
+            completed = db.replace_chess_games(conn, [r for r in records if r.game_id in replace])
+            inserted = db.insert_chess_games(conn, [r for r in records if r.game_id not in replace])
             if settled:
                 done = _parse_years(db.get_state(conn, SOURCE, done_key(account))) | {year}
                 db.set_state(conn, SOURCE, done_key(account), ",".join(str(y) for y in sorted(done)))
@@ -308,7 +330,59 @@ class FicsCollector(runner.Collector):
                 db.set_state(conn, SOURCE, fetched_key(account, year), now.strftime("%Y-%m-%dT%H:%M:%SZ"))
         result.found += inserted
         result.downloaded += inserted
+        result.completed += completed
+        if completed:
+            log.info("  %d partidas traídas antes por GameBot, completadas con los tiempos de la web", completed)
         return written
+
+    @staticmethod
+    def _via_gamebot(conn: sqlite3.Connection, ids: set[str]) -> set[str]:
+        if not ids:
+            return set()
+        rows = conn.execute(
+            "SELECT game_id FROM chess_games WHERE source = ? AND json_extract(raw_json, '$.via') = 'gamebot'",
+            (SOURCE,),
+        )
+        return {r[0] for r in rows} & ids
+
+    def _fallback(
+        self,
+        conn: sqlite3.Connection,
+        source: FicsSource,
+        caller: RetryingCaller,
+        result: SyncResult,
+        account: str,
+        user: str,
+    ) -> None:
+        """Respaldo: las partidas nuevas por GameBot, una a una, guardando cada
+        una al llegar. Un fallo de GameBot solo corta el respaldo."""
+        if db.chess_game_count(conn, SOURCE, account) == 0:
+            log.warning("ficsgames.org no responde y la BD no tiene partidas de %s: sin respaldo por GameBot.", account)
+            return
+        log.warning("ficsgames.org no responde: se traen las partidas nuevas por GameBot, sin tiempos por jugada.")
+        pacer = caller.pacer
+
+        def is_known(game_id: str) -> bool:
+            return bool(db.known_game_ids(conn, SOURCE, [game_id]))
+
+        def on_game(game: GameBotGame) -> None:
+            g = FicsGame.from_gamebot(game)
+            chess.merge_pgn(self.options.data_dir / g.raw_path(account), {g.game_id: g.pgn}, ID_TAG)
+            with conn:
+                n = db.insert_chess_games(conn, [g.to_record(account)])
+            result.found += n
+            result.downloaded += n
+            result.via_gamebot += n
+            log.info("  GameBot: %s %s - %s %s", g.game_id, g.tags.get("White"), g.tags.get("Black"), g.tags.get("Result"))
+
+        def pause() -> None:
+            pacer.sleep(pacer.rng.uniform(*self.options.gamebot_delay))
+
+        try:
+            source.gamebot_new(user, is_known, on_game, pause=pause, max_games=self.options.gamebot_max_games)
+        except (SourceError, TransientError, OSError) as e:
+            log.warning("El respaldo por GameBot se ha cortado (%s); lo traído queda guardado.", e)
+        log.info("GameBot: %d partidas nuevas (sin tiempos; se completarán cuando vuelva la web).", result.via_gamebot)
 
     def _check_total(
         self, conn: sqlite3.Connection | None, source: FicsSource, user: str, account: str, result: SyncResult
@@ -376,6 +450,10 @@ class FicsCollector(runner.Collector):
         ]
         if result.mode == "sync":
             lines.append(f"Ficheros escritos  : {result.files_written}")
+        if result.via_gamebot:
+            lines.append(f"Por GameBot        : {result.via_gamebot} (sin tiempos por jugada)")
+        if result.completed:
+            lines.append(f"Completadas (web)  : {result.completed}")
         if result.platform_rated is not None and result.db_rated is not None:
             lines.append(f"finger / BD        : {result.platform_rated} / {result.db_rated} puntuables")
         return lines

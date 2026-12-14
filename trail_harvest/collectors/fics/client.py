@@ -18,10 +18,12 @@ telnet (``finger``), y usuario guardado.
   su uso para las partidas propias, con pausas y User-Agent propio, se
   consultó con Ludens (F-030). Una petición a la vez.
 
-**Servidor de juego** (``freechess.org:5000``, telnet, como invitado): solo
-``finger <cuenta>`` (partidas puntuables por ritmo), en *block mode*
-(``iset block 1``): cada respuesta llega como
+**Servidor de juego** (``freechess.org:5000``, telnet, como invitado), en
+*block mode* (``iset block 1``): cada respuesta llega como
 ``\\x15<id>\\x16<código>\\x16<texto>\\x17``, separada de los mensajes sueltos.
+Se usa para ``finger <cuenta>`` (puntuables por ritmo) y, solo si la web no
+responde, para **GameBot** (F-032): sus respuestas llegan fuera del bloque,
+tras ``(told GameBot)``.
 
 **Usuario.** No es secreto, pero es un dato personal: no va en el repo. Se
 guarda con ``fics user`` en ``~/.config/trail-harvest/fics-user`` (0600), o
@@ -194,6 +196,18 @@ class FicsSource(Protocol):
         jugada), tal cual; ``None`` si ese año no tiene partidas."""
         ...
 
+    def gamebot_new(
+        self,
+        username: str,
+        is_known: Callable[[str], bool],
+        on_game: Callable[[GameBotGame], None],
+        *,
+        pause: Callable[[], None],
+        max_games: int,
+    ) -> int:
+        """Respaldo (F-032): las partidas nuevas por GameBot, sin tiempos."""
+        ...
+
 
 # --------------------------------------------------------------------------- #
 # Web: ficsgames.org
@@ -333,6 +347,7 @@ class FicsTelnet:
         self._clock = clock
         self._sock: Connection | None = None
         self._buf = b""
+        self.before = b""
         self._next_id = 0
 
     def __enter__(self) -> FicsTelnet:
@@ -351,12 +366,14 @@ class FicsTelnet:
 
     def _read_until(self, pattern: re.Pattern[bytes], what: str) -> re.Match[bytes]:
         """Lee hasta que ``pattern`` aparece en lo recibido. Lo anterior a la
-        coincidencia (mensajes sueltos) se descarta."""
+        coincidencia queda en ``self.before`` (mensajes sueltos o, con GameBot,
+        las líneas de la respuesta)."""
         assert self._sock is not None
         deadline = self._clock() + self._timeout
         while True:
             m = pattern.search(self._buf)
             if m:
+                self.before = self._buf[: m.start()]
                 self._buf = self._buf[m.end() :]
                 return m
             left = deadline - self._clock()
@@ -416,6 +433,155 @@ def finger(username: str, connect: Connect | None = None) -> Finger:
 
 
 # --------------------------------------------------------------------------- #
+# GameBot (respaldo, F-032)
+# --------------------------------------------------------------------------- #
+
+# ":<gb> 740237783:jkalle:alguien:1348:1351:1-0:blitz:1:5:5:Res:B30:67:1773187273"
+_GB_LINE = re.compile(
+    r":<gb> (\d+):(\w+):(\w+):(\d+):(\d+):([^:]*):([\w/]+):([01]):(\d+):(\d+):(\w*):([^:]*):(\d+):(\d+)"
+)
+_GB_END = re.compile(rb":<gb> (MoreGamesExist|NoMoreGames)\r?\n")
+# Respuesta de GameBot que no es la esperada (aviso, error, bloqueo). Los
+# patrones acaban en fin de línea: el búfer puede tener una línea a medias.
+_GB_OTHER = rb":GameBot\(TD\):\n\r:(?!<gb> |You should now be examining)(?P<other>[^\n\r]*)\r?\n"
+_GB_EXAMINED = re.compile(
+    rb":You should now be examining the game:\n\r:(\w+)\(\d*\) vs\. (\w+)\(\d*\)[^\n\r]*\n\r"
+    rb":The game started on ([^\n\r]+?) and ended as:\n\r:[ \t]*([^\n\r]*)\r?\n"
+    + b"|" + _GB_OTHER
+)
+_GB_HISTORY_END = re.compile(_GB_END.pattern + b"|" + _GB_OTHER)
+# "  1.  e4      (0:00)     c5      (0:00)  "
+_MOVE_ROW = re.compile(r"^\s*(\d+)\.\s+(\S+)\s+\([\d:.]+\)(?:\s+(\S+)\s+\([\d:.]+\))?", re.MULTILINE)
+
+
+class GameBotError(SourceError):
+    """GameBot no ha respondido lo esperado (aviso, bloqueo, partida distinta)."""
+
+
+@dataclass(frozen=True)
+class GameBotEntry:
+    """Una línea de ``history -bot``. ``epoch`` va desplazado (ver F-032): no se usa."""
+
+    game_id: str
+    white: str
+    black: str
+    white_elo: int
+    black_elo: int
+    result: str
+    kind: str  # blitz, lightning, standard, crazyhouse, wild/fr…
+    rated: bool
+    base_min: int
+    inc_s: int
+    end: str  # Res, Mat, Fla, Dis…
+    eco: str
+    plies: int
+
+    @classmethod
+    def parse(cls, line: str) -> GameBotEntry | None:
+        m = _GB_LINE.match(line.strip())
+        if not m:
+            return None
+        g = m.groups()
+        return cls(
+            game_id=g[0], white=g[1], black=g[2], white_elo=int(g[3]), black_elo=int(g[4]),
+            result=g[5], kind=g[6], rated=g[7] == "1", base_min=int(g[8]), inc_s=int(g[9]),
+            end=g[10], eco=g[11], plies=int(g[12]),
+        )  # fmt: skip
+
+
+@dataclass(frozen=True)
+class GameBotGame:
+    """Una partida traída por GameBot: lo del listado, el inicio (con su zona,
+    p. ej. ``Tue Mar 10, 12:52 PDT 2026``), cómo acabó y las jugadas en SAN."""
+
+    entry: GameBotEntry
+    started: str
+    ending: str
+    moves: list[str]
+
+
+def parse_history(text: str) -> list[GameBotEntry]:
+    return [e for e in (GameBotEntry.parse(line) for line in text.splitlines()) if e is not None]
+
+
+def parse_moves(text: str) -> list[str]:
+    """Respuesta de ``moves`` → jugadas en SAN, en orden."""
+    moves: list[str] = []
+    for _num, white, black in _MOVE_ROW.findall(text):
+        moves.append(white)
+        if black:
+            moves.append(black)
+    return moves
+
+
+class GameBotSession:
+    """Consultas a GameBot dentro de una sesión de :class:`FicsTelnet`."""
+
+    def __init__(self, telnet: FicsTelnet) -> None:
+        self._t = telnet
+
+    def _tell(self, text: str, until: re.Pattern[bytes], what: str) -> tuple[str, re.Match[bytes]]:
+        self._t.command(f"tell GameBot {text}")
+        m = self._t._read_until(until, what)
+        if m.group("other") is not None:
+            raise GameBotError(f"GameBot ({what}): {m.group('other').decode('latin-1').strip()}")
+        return self._t.before.decode("latin-1").replace("\n\r", "\n"), m
+
+    def history(self, username: str, *, first: bool) -> tuple[list[GameBotEntry], bool]:
+        """Una página (20) de ``history -bot`` (o ``next -bot``), de más reciente a
+        más antigua, y si hay más."""
+        cmd = f"history {check_username(username)} -bot" if first else "next -bot"
+        text, m = self._tell(cmd, _GB_HISTORY_END, "history")
+        return parse_history(text), m.group(1) == b"MoreGamesExist"
+
+    def game(self, index: int, entry: GameBotEntry) -> GameBotGame:
+        """La partida ``index`` (1 = la primera de la última página) en modo examen."""
+        _text, m = self._tell(f"examine {index}", _GB_EXAMINED, "examine")
+        white, black = m.group(1).decode(), m.group(2).decode()
+        try:
+            if (white.casefold(), black.casefold()) != (entry.white.casefold(), entry.black.casefold()):
+                raise GameBotError(f"examine {index}: {white} vs. {black}, se esperaba {entry.white} vs. {entry.black}")
+            self._t.command("forward 999")
+            moves = parse_moves(self._t.command("moves"))
+        finally:
+            self._t.command("unexamine")
+        if len(moves) != entry.plies:
+            raise GameBotError(f"partida {entry.game_id}: {len(moves)} medias jugadas, se esperaban {entry.plies}")
+        return GameBotGame(entry=entry, started=m.group(3).decode(), ending=m.group(4).decode().strip(), moves=moves)
+
+
+def gamebot_new(
+    username: str,
+    is_known: Callable[[str], bool],
+    on_game: Callable[[GameBotGame], None],
+    *,
+    pause: Callable[[], None],
+    max_games: int,
+    connect: Connect | None = None,
+) -> int:
+    """Trae por GameBot las partidas de ``username`` más recientes que la
+    primera ya conocida, de la más reciente hacia atrás, una a una y con
+    ``pause`` entre ellas; ``on_game`` guarda cada una. Como mucho
+    ``max_games``. Devuelve cuántas ha entregado."""
+    done = 0
+    with FicsTelnet(connect or connect_telnet) as t:
+        gb = GameBotSession(t)
+        first = True
+        while True:
+            entries, more = gb.history(username, first=first)
+            first = False
+            for index, entry in enumerate(entries, start=1):
+                if is_known(entry.game_id) or done >= max_games:
+                    return done
+                if done:
+                    pause()
+                on_game(gb.game(index, entry))
+                done += 1
+            if not more or not entries:
+                return done
+
+
+# --------------------------------------------------------------------------- #
 # Fuente completa
 # --------------------------------------------------------------------------- #
 
@@ -432,3 +598,14 @@ class FicsLiveSource:
 
     def year(self, username: str, year: int) -> str | None:
         return self._web.year(username, year)
+
+    def gamebot_new(
+        self,
+        username: str,
+        is_known: Callable[[str], bool],
+        on_game: Callable[[GameBotGame], None],
+        *,
+        pause: Callable[[], None],
+        max_games: int,
+    ) -> int:
+        return gamebot_new(username, is_known, on_game, pause=pause, max_games=max_games, connect=self._connect)
