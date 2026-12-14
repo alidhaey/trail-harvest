@@ -1556,8 +1556,11 @@ ORDER BY a.start_time_utc;
 
 ```
 trail_harvest/
-├── cli.py            # sync --all / sync FUENTE…: lanza los recolectores seguidos
-├── config.py         # config.toml: data_dir, sources y opciones por fuente
+├── cli.py            # sync --all / sync FUENTE…: lanza los recolectores seguidos; consolidate
+├── config.py         # config.toml: data_dir, sources, consolidate_dir y opciones por fuente
+├── consolidate/
+│   ├── run.py        # consolidate: directorio, BD en solo lectura, escribir solo si cambia
+│   └── chess.py      # chess.pgn: todas las partidas en un único PGN, etiquetas añadidas
 ├── collectors/garmin/
 │   ├── cli.py        # argparse: api-key / login / sync / extract-originals
 │   ├── personal_api.py # Personal API: clave, caché del token, cliente HTTP
@@ -1599,7 +1602,7 @@ trail_harvest/
     ├── pacing.py     # pausas con jitter, backoff y reintentos
     ├── fsutil.py     # escritura atómica, lock de ejecución
     └── logging_setup.py
-deploy/systemd/       # timer + servicio: sincronización tras el arranque
+deploy/systemd/       # timer + servicio: sincronización tras el arranque y después consolidate
 ```
 
 Solo `client.py` y `auth.py` importan `garminconnect`. Si la librería cambia
