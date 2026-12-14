@@ -61,7 +61,7 @@ def _run(argv: list[str], config: Config, fakes: FakeCollectors) -> int:
 def test_defaults_without_file() -> None:
     c = load_config()  # HOME aislado: no hay fichero
     assert c == Config()
-    assert c.sources == ("garmin", "strava", "lichess", "chesscom")
+    assert c.sources == ("garmin", "strava", "lichess", "chesscom", "fics")
     assert c.data_dir is None and c.path is None
 
 
@@ -105,7 +105,7 @@ def test_invalid_toml(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("data", "match"),
     [
-        ({"sources": ["garmin", "fics"]}, "fuente desconocida"),
+        ({"sources": ["garmin", "chessbase"]}, "fuente desconocida"),
         ({"sources": "garmin"}, "lista"),
         ({"sources": ["garmin", "garmin"]}, "repite"),
         ({"data_dir": 3}, "data_dir"),
@@ -142,6 +142,7 @@ def test_generated_options_are_valid_for_the_real_collectors(tmp_path: Path) -> 
             "strava": {"formats": ["detail"], "batch_size": 10},
             "lichess": {"batch_size": 100, "full": True},
             "chesscom": {"full": True},
+            "fics": {"full": True, "max_cooldowns": 0},
         }
     )
     real = cli._collectors()
@@ -157,7 +158,7 @@ def test_all_runs_every_source_in_order(tmp_path: Path) -> None:
     fakes = FakeCollectors()
     config = parse_config({"data_dir": str(tmp_path), "garmin": {"formats": ["original", "gpx"]}})
     assert _run(["sync", "--all"], config, fakes) == 0
-    assert [s for s, _ in fakes.calls] == ["garmin", "strava", "lichess", "chesscom"]
+    assert [s for s, _ in fakes.calls] == ["garmin", "strava", "lichess", "chesscom", "fics"]
     assert fakes.calls[0][1] == ["sync", "--data-dir", str(tmp_path), "--formats", "original", "gpx"]
     assert fakes.calls[3][1] == ["sync", "--data-dir", str(tmp_path)]
     assert list((tmp_path / "logs").glob("all-*.log"))
@@ -221,7 +222,7 @@ def test_interrupt_stops_the_remaining(tmp_path: Path) -> None:
 
 
 def test_bad_options_stop_before_running_anything(tmp_path: Path) -> None:
-    fakes = FakeCollectors(bad_options={"chesscom"})
+    fakes = FakeCollectors(bad_options={KNOWN_SOURCES[-1]})  # la última: se validan todas antes
     assert _run(["sync", "--all", "--data-dir", str(tmp_path)], Config(), fakes) == 2
     assert fakes.calls == []
     assert fakes.parsed == list(KNOWN_SOURCES)
@@ -230,7 +231,7 @@ def test_bad_options_stop_before_running_anything(tmp_path: Path) -> None:
 def test_missing_data_dir_and_unknown_source(tmp_path: Path) -> None:
     fakes = FakeCollectors()
     assert _run(["sync", "--all"], Config(), fakes) == 2
-    assert _run(["sync", "fics", "--data-dir", str(tmp_path)], Config(), fakes) == 2
+    assert _run(["sync", "chessbase", "--data-dir", str(tmp_path)], Config(), fakes) == 2
     assert fakes.calls == []
 
 

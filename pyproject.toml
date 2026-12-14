@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "trail-harvest"
 version = "0.1.0"
-description = "Recolectores de mis propios datos de actividad (Garmin Connect, Strava...)"
+description = "Recolectores de mis propios datos de actividad (Garmin Connect, Strava...) y partidas de ajedrez"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -26,6 +26,7 @@ trail-harvest-garmin = "trail_harvest.collectors.garmin.cli:main"
 trail-harvest-strava = "trail_harvest.collectors.strava.cli:main"
 trail-harvest-lichess = "trail_harvest.collectors.lichess.cli:main"
 trail-harvest-chesscom = "trail_harvest.collectors.chesscom.cli:main"
+trail-harvest-fics = "trail_harvest.collectors.fics.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["trail_harvest*"]

@@ -12,12 +12,15 @@ ficheros en bruto con el mismo layout:
 - ``<cuenta>`` va en minúsculas: en las tres plataformas el nombre de
   usuario no distingue mayúsculas.
 - ``<ext>``: ``ndjson`` (Lichess: una partida por línea, tal cual llega del
-  *stream*), ``json`` (Chess.com: la respuesta del archivo mensual) o ``pgn``.
+  *stream*), ``json`` (Chess.com: la respuesta del archivo mensual) o ``pgn``
+  (FICS: las partidas del mes en PGN, ordenadas por inicio; ``merge_pgn``).
 """
 
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -108,3 +111,53 @@ def _line_id(line: bytes, id_key: str) -> str | None:
     except (ValueError, AttributeError):
         return None
     return None if value is None else str(value)
+
+
+# --------------------------------------------------------------------------- #
+# PGN
+# --------------------------------------------------------------------------- #
+
+_PGN_TAG = re.compile(r'^\[(\w+) "((?:[^"\\]|\\.)*)"\]', re.MULTILINE)
+_GAME_START = re.compile(r"^(?=\[Event )", re.MULTILINE)
+
+
+def pgn_tags(pgn: str | None) -> dict[str, str]:
+    """Etiquetas de la cabecera de **una** partida PGN."""
+    return dict(_PGN_TAG.findall(pgn)) if isinstance(pgn, str) else {}
+
+
+def split_pgn(text: str) -> list[str]:
+    """Texto PGN con varias partidas → una cadena por partida.
+
+    Normaliza los finales de línea a ``\\n`` (FICS los manda como CRLF). Cada
+    partida empieza con ``[Event ``; termina sin líneas en blanco al final.
+    """
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return [chunk.strip() for chunk in _GAME_START.split(text) if chunk.strip()]
+
+
+def _pgn_order(chunk: str) -> tuple[str, str]:
+    tags = pgn_tags(chunk)
+    return (tags.get("Date", ""), tags.get("Time", ""))
+
+
+def merge_pgn(path: Path, games: Mapping[str, str], id_tag: str) -> bool:
+    """Funde ``games`` (id → PGN de una partida) en el fichero PGN ``path``.
+
+    Las partidas se identifican por la etiqueta ``id_tag``. Una que ya estaba
+    se **sustituye** por la nueva (la fuente manda); las demás se conservan.
+    El fichero queda ordenado por ``Date``/``Time`` y con una línea en blanco
+    entre partidas. Solo se reescribe (de forma atómica) si cambia. Devuelve
+    si se ha escrito.
+    """
+    old = path.read_bytes() if path.exists() else None
+    by_id: dict[str, str] = {}
+    for i, chunk in enumerate(split_pgn(old.decode("utf-8")) if old else []):
+        by_id[pgn_tags(chunk).get(id_tag) or f"?{i}"] = chunk
+    by_id.update({key: value.strip() for key, value in games.items()})
+    chunks = sorted(by_id.values(), key=_pgn_order)
+    new = "\n".join(chunk + "\n" for chunk in chunks).encode("utf-8")
+    if new == old:
+        return False
+    atomic_write_bytes(path, new)
+    return True

@@ -148,6 +148,7 @@ def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "STRAVA_CLIENT_SECRET",
         "LICHESS_API_TOKEN",
         "CHESSCOM_USERNAME",
+        "FICS_USERNAME",
     ):
         monkeypatch.delenv(var, raising=False)
     return home
