@@ -1,4 +1,5 @@
 # trail-harvest: sincroniza Garmin, después Strava, Lichess, Chess.com y FICS (sync --all).
+# Después consolida lo descargado (consolidate).
 # Lo lanza trail-harvest.timer 5 minutos después del arranque.
 # Instalación y uso: README.md, sección «Ejecución automática (systemd)».
 #
@@ -21,6 +22,11 @@ StandardInput=null
 # de bajar. El fallo de uno no impide los demás, y sin «-»: si alguno falla,
 # el servicio queda «failed» (systemctl --user --failed) con el primer código.
 ExecStart=%h/repositorios/trail-harvest/.venv/bin/python -m trail_harvest sync --all --data-dir ${DATA_DIR} --max-cooldowns 0
+# Después, la consolidación (F-036): genera los ficheros derivados (el PGN
+# único de ajedrez) sin tocar lo descargado. ExecStopPost y no un segundo
+# ExecStart: se ejecuta también cuando sync --all falla, porque lo que ya
+# está en la BD sigue valiendo. Sin cambios no reescribe nada (~1 s).
+ExecStopPost=%h/repositorios/trail-harvest/.venv/bin/python -m trail_harvest consolidate --data-dir ${DATA_DIR}
 # Segundo plano: que no se note mientras usas el PC.
 Nice=10
 IOSchedulingClass=idle
