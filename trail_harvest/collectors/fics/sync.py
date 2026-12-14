@@ -246,9 +246,9 @@ class FicsCollector(runner.Collector):
         if write:
             assert conn is not None
             via_gamebot = self._via_gamebot(conn, known)
-            new += [g for g in games if g.game_id in via_gamebot]
+            upgrade = [g for g in games if g.game_id in via_gamebot]
             written = self._store(
-                conn, account, year, games, new, settled=settled and not bad, now=now, result=result,
+                conn, account, year, games, new + upgrade, settled=settled and not bad, now=now, result=result,
                 replace=via_gamebot,
             )  # fmt: skip
         else:

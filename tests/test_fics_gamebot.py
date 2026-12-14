@@ -175,6 +175,7 @@ def test_fallback_when_web_is_down_then_completed_by_web(data_dir: Path, caplog:
     text = mar.read_text()
     assert text.count("[Event ") == 3 and text.count("%emt") == 12
     assert "completadas con los tiempos de la web" in caplog.text
+    assert "2026: 3 partidas, +0 nuevas" in caplog.text  # B-007: las completadas no son nuevas
 
 
 def test_no_fallback_without_games_or_in_dry_run(data_dir: Path, caplog: pytest.LogCaptureFixture) -> None:
