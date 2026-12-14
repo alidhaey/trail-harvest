@@ -48,20 +48,6 @@ Descripción, decisiones, tareas (- [ ]).
 
 ### Funcionalidades e ideas
 
-#### F-032 · Respaldo por GameBot cuando ficsgames.org no responde
-- Estado: refinada · Creada: 2026-12-14 · Origen: F-029
-
-Si la web no responde (reintentos agotados), traer por GameBot (telnet, como
-invitado) solo las partidas nuevas, sin tiempos por jugada, y completarlas
-con la web cuando vuelva. El protocolo de GameBot está en F-012 y F-029.
-- [ ] Listado `history <cuenta> -bot` + `next -bot` hasta la primera ya
-      guardada; jugadas con `examine -bot`, `forward 999`, `moves`.
-- [ ] El epoch de GameBot va desplazado: +4 h en verano y +5 h en invierno
-      respecto a UTC (aplica dos veces la zona del Este). Comprobado el
-      2026-12-14 con `history` del servidor.
-- [ ] PGN montado sin `%emt`; marcar la partida como incompleta y
-      sustituirla (BD y fichero) cuando la web la dé con tiempos.
-
 #### F-018 · Exportar el recorrido del FIT a GeoJSON/GPX
 - Estado: idea · Creada: 2026-12-12 · Origen: conversación (FIT con GPS)
 
@@ -703,6 +689,37 @@ responde (F-032).
 - Encontrado en la prueba: la web archiva por año de **fin**; 3 partidas
   aplazadas tienen fecha de inicio de un año anterior (van al mes de su
   inicio). El PGN llega con CRLF (se normaliza a `\n`).
+
+#### F-032 · Respaldo por GameBot cuando ficsgames.org no responde
+- Estado: implementada · Creada: 2026-12-14 · Origen: F-029
+- Cerrada: 2026-12-14 · Rama: `feature/F-032-fics-gamebot` · Commit: `0e13111`
+
+Si la web no responde (reintentos agotados), traer por GameBot (telnet, como
+invitado) solo las partidas nuevas, sin tiempos por jugada, y completarlas
+con la web cuando vuelva. El protocolo de GameBot está en F-012 y F-029.
+- [x] Listado `history <cuenta> -bot` + `next -bot` hasta la primera ya
+      guardada; jugadas con `examine -bot`, `forward 999`, `moves`.
+- [x] El epoch de GameBot va desplazado: +4 h en verano y +5 h en invierno
+      respecto a UTC (aplica dos veces la zona del Este). Comprobado el
+      2026-12-14 con `history` del servidor.
+- [x] PGN montado sin `%emt`; marcar la partida como incompleta y
+      sustituirla (BD y fichero) cuando la web la dé con tiempos.
+- Hecho: `client.gamebot_new` (una sesión: `history -bot`/`next -bot`,
+  `examine N` con la posición en la página —`examine -bot <id>` no existe:
+  pide un entero—, `forward 999`, `moves`, `unexamine`), comprobación de
+  jugadores y de medias jugadas, `models.gamebot_pgn` (misma cabecera que la
+  web) y el inicio del mensaje de `examine`, que trae la zona. En la sync,
+  solo si la web agota los reintentos por 5xx/red, en sync real y con
+  partidas ya guardadas; 3–8 s entre partidas, máximo 100. La ejecución
+  sigue terminando en 75. Al volver la web, `db.replace_chess_games` y
+  `merge_pgn` sustituyen las de GameBot. 10 tests (`test_fics_gamebot.py`).
+- Prueba real (2026-12-14): transcripciones reales de `history -bot`,
+  `examine 1`, `moves` y de los errores de GameBot (tests con el mismo
+  formato). Traída por GameBot la última partida (740237783) y comparada con
+  la de la web: mismas 67 jugadas, misma cabecera y mismo inicio UTC. El
+  respaldo completo (web caída → GameBot → la web lo completa) solo se ha
+  probado con fakes: no se puede tirar la web a propósito.
+
 
 ### Bugs
 
