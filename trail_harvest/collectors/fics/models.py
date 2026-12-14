@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from ...common import chess
 from ...common.db import ChessGameRecord
 from ...common.runner import RunResult
+from .client import GameBotGame
 
 SOURCE = "fics"
 RAW_EXT = "pgn"
@@ -50,6 +51,63 @@ def server_time_to_utc(day: str | None, clock: str | None) -> str | None:
         return None
     tz = EASTERN if local.date() >= EASTERN_SINCE else PACIFIC
     return local.replace(tzinfo=tz).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def utc_to_server_time(iso_utc: str) -> tuple[str, str]:
+    """Inverso de :func:`server_time_to_utc`: ``(Date, Time)`` para el PGN."""
+    dt = datetime.strptime(iso_utc, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    local = dt.astimezone(EASTERN)
+    if local.date() < EASTERN_SINCE:
+        local = dt.astimezone(PACIFIC)
+    return local.strftime("%Y.%m.%d"), local.strftime("%H:%M:%S")
+
+
+# Zonas con las que GameBot escribe el inicio ("Tue Mar 10, 12:52 PDT 2026").
+_TZ_OFFSETS = {"PST": -8, "PDT": -7, "MST": -7, "MDT": -6, "CST": -6, "CDT": -5, "EST": -5, "EDT": -4, "GMT": 0, "UTC": 0}
+
+
+def gamebot_start_to_utc(text: str) -> str | None:
+    """``Tue Mar 10, 12:52 PDT 2026`` → ``2026-03-10T19:52:00Z``. GameBot no da
+    los segundos. (El epoch de su listado no sirve: va desplazado +4/+5 h.)"""
+    m = re.fullmatch(r"\w{3} (\w{3} +\d{1,2}),\s+(\d{1,2}:\d{2}) ([A-Z]{3}) (\d{4})", text.strip())
+    if not m or m.group(3) not in _TZ_OFFSETS:
+        return None
+    try:
+        local = datetime.strptime(f"{m.group(1)} {m.group(4)} {m.group(2)}", "%b %d %Y %H:%M")
+    except ValueError:
+        return None
+    return (local - timedelta(hours=_TZ_OFFSETS[m.group(3)])).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def gamebot_pgn(game: GameBotGame) -> str:
+    """PGN como el de ficsgames.org, montado con lo que da GameBot: sin
+    ``%emt`` ni relojes ni RD."""
+    e = game.entry
+    start = gamebot_start_to_utc(game.started)
+    day, clock = utc_to_server_time(start) if start else ("????.??.??", "??:??:??")
+    tags = [
+        ("Event", f"FICS {'rated' if e.rated else 'unrated'} {e.kind} game"),
+        ("Site", "FICS freechess.org"),
+        (ID_TAG, e.game_id),
+        ("White", e.white),
+        ("Black", e.black),
+        ("WhiteElo", str(e.white_elo)),
+        ("BlackElo", str(e.black_elo)),
+        ("TimeControl", f"{e.base_min * 60}+{e.inc_s}"),
+        ("Date", day),
+        ("Time", clock),
+        ("ECO", e.eco),
+        ("PlyCount", str(len(game.moves))),
+        ("Result", e.result),
+    ]
+    words = []
+    for i, move in enumerate(game.moves):
+        words.append(f"{i // 2 + 1}. {move}" if i % 2 == 0 else move)
+    if game.ending:
+        words.append("{" + game.ending.replace("}", ")") + "}")
+    words.append(e.result)
+    header = "\n".join(f'[{k} "{v}"]' for k, v in tags)
+    return f"{header}\n\n{' '.join(words)}\n"
 
 
 def speed_from_time_control(tc: str | None) -> str | None:
@@ -106,14 +164,19 @@ class FicsGame:
     game_id: str
     pgn: str = field(repr=False)  # el texto de la partida (fin de línea \n)
     tags: dict[str, str] = field(repr=False, compare=False)
+    via: str = "web"  # "web" (ficsgames.org) o "gamebot" (respaldo, sin tiempos)
 
     @classmethod
-    def parse(cls, pgn: str) -> FicsGame:
+    def parse(cls, pgn: str, via: str = "web") -> FicsGame:
         tags = chess.pgn_tags(pgn)
         game_id = tags.get(ID_TAG, "")
         if not game_id.isdigit():
             raise ValueError(f"partida sin {ID_TAG}")
-        return cls(game_id=game_id, pgn=pgn.strip(), tags=tags)
+        return cls(game_id=game_id, pgn=pgn.strip(), tags=tags, via=via)
+
+    @classmethod
+    def from_gamebot(cls, game: GameBotGame) -> FicsGame:
+        return cls.parse(gamebot_pgn(game), via="gamebot")
 
     @property
     def played_at_utc(self) -> str | None:
@@ -146,7 +209,9 @@ class FicsGame:
             speed, variant = speed_from_time_control(t.get("TimeControl")), VARIANTS.get(kind, kind)
         elo = {chess.WHITE: _int(t.get("WhiteElo")), chess.BLACK: _int(t.get("BlackElo"))}
         other = {chess.WHITE: chess.BLACK, chess.BLACK: chess.WHITE}
-        raw: dict[str, Any] = {"tags": t, "move_times_s": move_times(self.pgn)}
+        raw: dict[str, Any] = {"tags": t, "move_times_s": move_times(self.pgn), "via": self.via}
+        if self.via == "gamebot":
+            raw["move_times_s"] = None  # sin tiempos: se completan cuando la web la dé
         return ChessGameRecord(
             source=SOURCE,
             game_id=self.game_id,
@@ -186,6 +251,9 @@ class SyncOptions:
     # El año en curso no se vuelve a pedir antes de estas horas.
     min_hours: float = 12.0
     first_year: int = FIRST_YEAR
+    # Respaldo por GameBot (F-032): pausa entre partidas y máximo por ejecución.
+    gamebot_delay: tuple[float, float] = (3.0, 8.0)
+    gamebot_max_games: int = 100
     # Valores internos (no expuestos en la CLI): la web es de voluntarios y
     # limita (429 tras 11 descargas en ~5 min con pausas de 15-30 s).
     min_delay: float = 45.0  # pausa entre años
@@ -219,4 +287,6 @@ class SyncResult(RunResult):
     received: int = 0  # partidas recibidas (incluidas las ya conocidas)
     platform_rated: int | None = None  # puntuables según finger (sin bughouse)
     db_rated: int | None = None  # puntuables de la cuenta en la BD
+    via_gamebot: int = 0  # partidas nuevas traídas por GameBot (respaldo)
+    completed: int = 0  # partidas de GameBot sustituidas por las de la web
     would_sync: list[FicsGame] = field(default_factory=list)  # solo dry-run

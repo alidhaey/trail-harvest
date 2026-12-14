@@ -571,6 +571,17 @@ def insert_chess_games(
     return conn.total_changes - before
 
 
+def replace_chess_games(
+    conn: sqlite3.Connection, records: Sequence[ChessGameRecord], now: str | None = None
+) -> int:
+    """Sustituye partidas ya guardadas por una versión mejor (p. ej. FICS: la
+    de la web, con tiempos, en lugar de la de GameBot; F-032). Borra e inserta
+    cada ``(source, game_id)``. No hace commit. Devuelve cuántas."""
+    for r in records:
+        conn.execute("DELETE FROM chess_games WHERE source = ? AND game_id = ?", (r.source, r.game_id))
+    return insert_chess_games(conn, records, now)
+
+
 def known_game_ids(conn: sqlite3.Connection, source: str, ids: Sequence[str]) -> set[str]:
     """Subconjunto de ``ids`` que ya está en ``chess_games``."""
     if not ids:
