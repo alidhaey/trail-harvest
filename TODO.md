@@ -48,52 +48,55 @@ Descripción, decisiones, tareas (- [ ]).
 
 ### Funcionalidades e ideas
 
-#### F-029 · Recolector de FICS por GameBot
-- Estado: en espera · Creada: 2026-12-13 · Origen: F-012
-- En espera desde 2026-12-13: pendiente de la respuesta de Ludens (ver F-030).
+#### F-031 · Recolector de FICS desde ficsgames.org
+- Estado: en curso · Creada: 2026-12-14 · Origen: F-029, F-030
+- Rama: `feature/F-031-fics-web`
 
-Traer **todas** las partidas propias de FICS sin depender de ficsgames.org,
-por GameBot en el servidor de juego (`freechess.org:5000`, telnet, como
-invitado: sin contraseña). Detalles de la API en F-012.
+Verificado el 2026-12-13/14 (pocas peticiones, sin descargas masivas):
+- Descarga por jugador y año: `GET /download/games?gametype=11&player=…&
+  year=AAAA&month=0&movetimes=1` → zip con un único PGN. Solo años
+  completos. 2026: 2 partidas en 0,5 s; 2015: 176 partidas, 58 KB, 4 s.
+- *Visitor gate*: sin la cookie `fv` (la da cualquier página, sin JavaScript
+  ni captcha, válida 30 días) responde 302 a la portada.
+- PGN: `FICSGamesDBGameNo` (= id de GameBot), Elo y RD, `TimeControl`,
+  `WhiteClock`/`BlackClock`, `ECO`, `PlyCount`, `Result`, y `{[%emt
+  H:MM:SS]}` tras cada jugada (tiempo empleado, no `%clk`). Incluye
+  amistosas y lightning. Sin bughouse (está en otra base de datos).
+- `Date`/`Time` = **inicio en hora local del servidor**: hora del Este
+  desde el 2014-12-05, del Pacífico antes (página *About*; comprobado con
+  `history` del servidor, que da el fin con zona).
+- Sin límites ni condiciones publicados; robots.txt cierra
+  `/download/games` a los agentes. Consultado con Ludens (F-030).
 
-- [ ] Usuario: subcomando `fics user`, como en Chess.com
-      (`~/.config/trail-harvest/fics-user`, 0600; nunca en el repo).
-- [ ] Cliente telnet: login como invitado, silenciar `seek`/`shout`/
-      `cshout`/`pin`/`gin`, leer las respuestas de GameBot (`:`, `<gb>`)
-      separándolas de los mensajes del servidor. Protocolo propio para
-      testear con transcripciones falsas, sin red.
-- [ ] Listado: `history <cuenta> -bot` + `next -bot` (de más reciente a más
-      antigua) hasta `NoMoreGames` o hasta la primera partida ya guardada.
-      Nunca `-d` para paginar.
-- [ ] Jugadas: `examine -bot <id>`, `forward 999`, `moves`; inicio de la
-      partida del mensaje de GameBot. Comprobar que el número de medias
-      coincide con el del listado; si no, fallida y se reintenta.
-- [ ] Una partida a la vez, con pausas, guardando cada una (reanudable por
-      id). Si GameBot avisa de bloqueo, parar con código 75.
-- [ ] `chess_games` con `source='fics'`, `game_id` = id de GameBot. Fichero
-      en bruto por mes (`chess/fics/<cuenta>/YYYY/MM.<ext>`): decidir el
-      formato al empezar (las líneas de GameBot tal cual y/o un PGN
-      montado).
-- [ ] Recuento: puntuables por ritmo de `finger <cuenta>` frente a la BD.
-- [ ] Documentación (README por escenarios, DESARROLLO) y decidir si entra
-      en `sync --all`.
-- Primera descarga: ~1155 partidas, estimado 2–3 h; después, solo las
-  nuevas.
-- Antes de la primera descarga, esperar la respuesta de Ludens (F-030):
-  puede dar el PGN completo o el ritmo máximo para GameBot.
+Decidido (2026-12-14): web como fuente principal; GameBot solo si la web no
+responde (F-032).
+- [ ] `fics user NOMBRE`: lo comprueba con `finger` por telnet y lo guarda
+      en `~/.config/trail-harvest/fics-user` (0600); `FICS_USERNAME`, `--user`.
+- [ ] Años: del actual hacia atrás; un año cerrado ya pedido no se repite.
+      La vuelta atrás para cuando la BD tiene tantas puntuables como
+      `finger` (sin bughouse); si `finger` falla, hasta 1999. `--full`: todos.
+      Pausas de 15–30 s entre años, User-Agent propio, cookie de visitante.
+- [ ] `chess_games` con `source='fics'`, `game_id` = `FICSGamesDBGameNo`;
+      `played_at_utc` desde la hora del servidor; tiempos por jugada en el
+      PGN (`%emt`) y en `raw_json`.
+- [ ] En bruto: `chess/fics/<cuenta>/YYYY/MM.pgn` por mes UTC de inicio, las
+      partidas tal cual llegan, ordenadas; solo se reescribe si cambia.
+- [ ] Recuento frente a `finger` (hoy 1152 blitz + 3 lightning puntuables).
+- [ ] Tests sin red, README, DESARROLLO y decidir si entra en `sync --all`.
 
-#### F-030 · Tiempos por jugada de las partidas de FICS
-- Estado: idea · Creada: 2026-12-13 · Origen: F-012
+#### F-032 · Respaldo por GameBot cuando ficsgames.org no responde
+- Estado: refinada · Creada: 2026-12-14 · Origen: F-029
 
-GameBot no da los tiempos de cada jugada (en la copia de examen salen a
-0:00); ficsgames.org sí los tenía en su PGN. Opciones: que vuelva la web, o
-pedírselos a Ludens. Se añadirían a las partidas de F-029 sin volver a
-pedir las jugadas.
-
-- 2026-12-13: correo enviado a Ludens (fics.ludens@gmail.com). Se le
-  pregunta si la web volverá, si puede pasar el PGN de todas las partidas
-  de la cuenta con tiempos (`%clk`) y, si no, si se pueden pedir una a una
-  por GameBot y a qué ritmo. **Esperando respuesta.**
+Si la web no responde (reintentos agotados), traer por GameBot (telnet, como
+invitado) solo las partidas nuevas, sin tiempos por jugada, y completarlas
+con la web cuando vuelva. El protocolo de GameBot está en F-012 y F-029.
+- [ ] Listado `history <cuenta> -bot` + `next -bot` hasta la primera ya
+      guardada; jugadas con `examine -bot`, `forward 999`, `moves`.
+- [ ] El epoch de GameBot va desplazado: +4 h en verano y +5 h en invierno
+      respecto a UTC (aplica dos veces la zona del Este). Comprobado el
+      2026-12-14 con `history` del servidor.
+- [ ] PGN montado sin `%emt`; marcar la partida como incompleta y
+      sustituirla (BD y fichero) cuando la web la dé con tiempos.
 
 #### F-018 · Exportar el recorrido del FIT a GeoJSON/GPX
 - Estado: idea · Creada: 2026-12-12 · Origen: conversación (FIT con GPS)
@@ -621,6 +624,69 @@ rutas de exportación. Comprobar con la API real y ajustar la documentación.
   (24046110022, ciclismo de montaña de 24 km): GPX y TCX → **404** (no 403).
   Con la Personal API no hay GPX/TCX de Garmin; el recorrido está en el FIT
   (F-018). Documentado en README y DESARROLLO; sin cambios de código.
+
+#### F-029 · Recolector de FICS por GameBot
+- Estado: dividida → F-031, F-032 · Creada: 2026-12-13 · Origen: F-012
+- Cerrada: 2026-12-14
+- Motivo: ficsgames.org vuelve a responder (2026-12-13) y da por jugador y
+  año el PGN con los tiempos por jugada. La web pasa a ser la fuente
+  principal (F-031) y GameBot queda solo de respaldo cuando la web no
+  responda (F-032). El correo a Ludens ya no bloquea: ver F-030.
+- En espera desde 2026-12-13: pendiente de la respuesta de Ludens (ver F-030).
+
+Traer **todas** las partidas propias de FICS sin depender de ficsgames.org,
+por GameBot en el servidor de juego (`freechess.org:5000`, telnet, como
+invitado: sin contraseña). Detalles de la API en F-012.
+
+- [ ] Usuario: subcomando `fics user`, como en Chess.com
+      (`~/.config/trail-harvest/fics-user`, 0600; nunca en el repo).
+- [ ] Cliente telnet: login como invitado, silenciar `seek`/`shout`/
+      `cshout`/`pin`/`gin`, leer las respuestas de GameBot (`:`, `<gb>`)
+      separándolas de los mensajes del servidor. Protocolo propio para
+      testear con transcripciones falsas, sin red.
+- [ ] Listado: `history <cuenta> -bot` + `next -bot` (de más reciente a más
+      antigua) hasta `NoMoreGames` o hasta la primera partida ya guardada.
+      Nunca `-d` para paginar.
+- [ ] Jugadas: `examine -bot <id>`, `forward 999`, `moves`; inicio de la
+      partida del mensaje de GameBot. Comprobar que el número de medias
+      coincide con el del listado; si no, fallida y se reintenta.
+- [ ] Una partida a la vez, con pausas, guardando cada una (reanudable por
+      id). Si GameBot avisa de bloqueo, parar con código 75.
+- [ ] `chess_games` con `source='fics'`, `game_id` = id de GameBot. Fichero
+      en bruto por mes (`chess/fics/<cuenta>/YYYY/MM.<ext>`): decidir el
+      formato al empezar (las líneas de GameBot tal cual y/o un PGN
+      montado).
+- [ ] Recuento: puntuables por ritmo de `finger <cuenta>` frente a la BD.
+- [ ] Documentación (README por escenarios, DESARROLLO) y decidir si entra
+      en `sync --all`.
+- Primera descarga: ~1155 partidas, estimado 2–3 h; después, solo las
+  nuevas.
+- Antes de la primera descarga, esperar la respuesta de Ludens (F-030):
+  puede dar el PGN completo o el ritmo máximo para GameBot.
+
+#### F-030 · Tiempos por jugada de las partidas de FICS
+- Estado: dividida → F-031 · Creada: 2026-12-13 · Origen: F-012
+- Cerrada: 2026-12-14
+- Motivo: la web ha vuelto y su PGN trae el tiempo de cada jugada
+  (`%emt`); se recogen en F-031 junto con las partidas, sin pasar por
+  GameBot. Ya no hace falta pedírselos a Ludens.
+
+GameBot no da los tiempos de cada jugada (en la copia de examen salen a
+0:00); ficsgames.org sí los tenía en su PGN. Opciones: que vuelva la web, o
+pedírselos a Ludens. Se añadirían a las partidas de F-029 sin volver a
+pedir las jugadas.
+
+- 2026-12-13: correo enviado a Ludens (fics.ludens@gmail.com). Se le
+  pregunta si la web volverá, si puede pasar el PGN de todas las partidas
+  de la cuenta con tiempos (`%clk`) y, si no, si se pueden pedir una a una
+  por GameBot y a qué ritmo. **Esperando respuesta.**
+- 2026-12-13: respuesta de Ludens: la web estaba saturada por crawlers de IA;
+  ha bloqueado IP de centros de datos y la ha reiniciado. Sugiere la web;
+  GameBot, como alternativa con más trabajo. Pide que se le avise si vuelve
+  a fallar.
+- 2026-12-14: se le explica el recolector (una petición por año con pausas,
+  User-Agent propio, solo las partidas de la cuenta, GameBot de respaldo) y
+  responde. **Ya no bloquea**: se sigue con F-031 y F-032.
 
 ### Bugs
 
