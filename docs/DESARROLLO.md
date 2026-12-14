@@ -76,7 +76,8 @@ cada CLI, con los argumentos que salen de `config.py`:
             ├─► garmin/cli.main(["sync", …])
             ├─► strava/cli.main([...])     cada uno: su lock, su log, su resumen
             ├─► lichess/cli.main([...])
-            └─► chesscom/cli.main([...])
+            ├─► chesscom/cli.main([...])
+            └─► fics/cli.main([...])
 ```
 
 Chess.com (`collectors/chesscom/`) sigue el mismo esquema que Lichess, por
@@ -90,6 +91,21 @@ meses en vez de por tandas:
            ChesscomSource (Protocol, client.py)
                        │
     ChesscomApiSource (client.py: API pública, usuario guardado, sin token)
+```
+
+FICS (`collectors/fics/`) es igual, por años, con dos clientes debajo:
+
+```
+                    cli.py  (user / sync)
+                       │
+                    sync.py  (FicsCollector: un año por petición, parada por finger)
+                       │     ── common/chess.py (color/resultado, split_pgn, merge_pgn)
+              FicsSource (Protocol, client.py)
+                       │
+          FicsLiveSource (client.py)
+            ╱                    ╲
+ FicsWebClient                   FicsTelnet + parse_finger
+ (ficsgames.org: cookie, zip)    (freechess.org:5000, invitado, block mode)
 ```
 
 | Módulo | Responsabilidad |
@@ -115,10 +131,13 @@ meses en vez de por tandas:
 | `config.py` | `config.toml` con `tomllib`: `data_dir`, `sources`, una sección de opciones por fuente (`options_to_argv`); rechaza cuentas, claves desconocidas y valores anidados. |
 | `common/runner.py` | Base común de una ejecución (F-006): `Collector` (lo que aporta cada recolector), `run()` (lock, migraciones, `sync_runs`, ritmo persistido, dry-run, clasificación de la parada, resumen), `download_phase` genérica, códigos de salida, `parse_formats`. |
 | `common/db.py` | Esquema, migraciones (`PRAGMA user_version`), consultas, enlaces entre fuentes, `chess_games` (v3: `ChessGameRecord`, `insert_chess_games`, `known_game_ids`). Genérico por `source`. |
-| `common/chess.py` | Utilidades de ajedrez para los recolectores: `my_color`, `my_result`, `pgn_result`, `epoch_to_iso`, `raw_rel_path` (layout en bruto) y `merge_ndjson` (añadir partidas al fichero del mes sin duplicar, atómico). |
+| `common/chess.py` | Utilidades de ajedrez para los recolectores: `my_color`, `my_result`, `pgn_result`, `epoch_to_iso`, `raw_rel_path` (layout en bruto), `merge_ndjson` (añadir partidas al fichero del mes sin duplicar, atómico) y PGN: `pgn_tags`, `split_pgn` (normaliza CRLF), `merge_pgn` (sustituye por id, ordena por `Date`/`Time`, escribe solo si cambia). |
 | `collectors/chesscom/client.py` | Usuario (`find_user`, `save_user`, `check_username`), protocolo `ChesscomSource`, errores, cliente HTTP `ChesscomApiSource`. |
 | `collectors/chesscom/models.py` | `ChesscomGame` (partida → `ChessGameRecord`, mes del archivo), `SyncOptions`, `SyncResult`. |
 | `collectors/chesscom/sync.py` | `ChesscomCollector`: meses desde el cursor, `month_settled`, escritura solo si cambia, recuento con `/stats`. |
+| `collectors/fics/client.py` | Usuario (`find_user`, `save_user`, `check_username`), protocolo `FicsSource`, errores, `FicsWebClient` (cookie de visitante, zip, 404 con «No games»/«not in the database», `Retry-After`), `FicsTelnet` (invitado, *block mode*), `parse_finger`, `FicsLiveSource`. |
+| `collectors/fics/models.py` | `FicsGame` (partida PGN → `ChessGameRecord`), `server_time_to_utc` (Este/Pacífico), `speed_from_time_control`, `move_times` (`%emt`), `SyncOptions`, `SyncResult`. |
+| `collectors/fics/sync.py` | `FicsCollector`: años del actual hacia atrás, `year_settled`, años hechos, límite de 12 h para el abierto, parada por `finger`, `oldest`, ficheros por mes con `merge_pgn`, recuento. |
 | `common/pacing.py` | `Pacer` (pausas), `RetryingCaller` (reintentos), `TransientError`, políticas. |
 | `common/fsutil.py` | `atomic_write_bytes/json`, limpieza de temporales, `RunLock` (`flock`). |
 | `common/logging_setup.py` | Consola + fichero diario, filtro que elimina tokens, claves y contraseñas. |
@@ -336,6 +355,56 @@ ritmo ni autenticación.
   compara con las puntuables de la BD (`chess_game_count(rated=True)`). Solo
   avisa; un fallo de `/stats` no cambia el código de salida.
 
+### Diferencias en FICS
+
+- **Sin cola**, como Lichess y Chess.com.
+- **Dos servicios.** Las partidas salen de **ficsgames.org** (FICS Games
+  Database, de voluntarios): `GET /download/games?gametype=11&player=…&
+  year=AAAA&month=0&movetimes=1` → zip con un PGN del año, con
+  `{[%emt H:MM:SS]}` por jugada. `finger` sale del **servidor de juego**
+  (`freechess.org:5000`, telnet, como invitado) y sirve para comprobar el
+  usuario y el recuento. GameBot no se usa (respaldo: F-032).
+- **Web.** Sin la cookie `fv` responde 302 a la portada: `FicsWebClient` pide
+  la portada si no hay cookie, y si la descarga redirige la tira y repite una
+  vez. 404 → año vacío («No games of X found in AAAA») o usuario inexistente
+  («Player X is not in the database»). `allow_redirects=False` para ver la
+  redirección. El zip se lee en memoria con tope de tamaño.
+- **Telnet en *block mode*** (`iset block 1`): cada comando va con un id
+  (`N finger X`) y su respuesta llega como `\x15N\x16código\x16texto\x17`;
+  lo de fuera del bloque (bienvenida, *shouts*, avisos) se descarta. Así no
+  hace falta silenciar canales ni adivinar dónde acaba la respuesta. `finger`
+  de un prefijo devuelve el de otra cuenta: se exige el nombre completo.
+- **Años, del actual hacia atrás** (`_scan`):
+  - cerrado (`year_settled`: 2 días tras su fin, UTC) y en
+    `years_done:<cuenta>` → no se pide;
+  - abierto pedido hace menos de `min_hours` (12) → no se pide
+    (`year_fetched_at:<cuenta>:<año>`);
+  - primera vuelta (`oldest:<cuenta>` sin fijar): antes de pedir un año
+    cerrado, si la BD ya tiene las puntuables de `finger` (sin bughouse) →
+    para y fija `oldest = año + 1`. Sin `finger` o sin cuadrar, llega a 1999
+    y fija `oldest = 1999`. Después no se baja de `oldest` ni se consulta
+    `finger` para esto. `--full`: todos desde 1999.
+  - `finger` se pide como mucho una vez por ejecución y solo si hace falta
+    (vuelta atrás o recuento tras pedir algún año). Si falla, se sigue sin
+    él; si dice que el usuario no existe, código 3.
+- **Orden de escritura por año:** los ficheros de mes (`merge_pgn`, solo si
+  cambian), después filas nuevas y estado (`years_done` o `year_fetched_at`)
+  en una transacción. Un corte entre medias repite el año sin efectos.
+  `oldest` se guarda al terminar la vuelta sin fallos.
+- **Ficheros por mes UTC de inicio**, no por año: el año de la web es el de
+  **fin** (las partidas aplazadas conservan su fecha de inicio, a veces de
+  un año anterior) y el mismo layout que Lichess sirve a la app. Cada mes se
+  funde con lo que ya había: una partida que vuelve a llegar sustituye a la
+  anterior (pensado para F-032: una partida traída sin tiempos se completa).
+- **Conversión.** `game_id` = `FICSGamesDBGameNo` (= id de GameBot).
+  `played_at_utc`: `Date`/`Time` en hora del servidor → UTC
+  (`America/New_York` desde el 2014-12-05, `America/Los_Angeles` antes).
+  `Event` = `FICS (rated|unrated) <tipo> game`: `rated`, y el tipo es el
+  ritmo (`lightning`/`blitz`/`standard`/`untimed`) o la variante
+  (`crazyhouse`, `wild/fr` → `chess960`…); en las variantes, el ritmo sale
+  de `TimeControl` con la regla de FICS (base + ⅔ del incremento). Elo 0 →
+  `NULL`. Sin `opening` ni `url`. `raw_json` = cabecera + `move_times_s`.
+
 ## 4. Garantías y cómo se consiguen
 
 | Garantía | Mecanismo |
@@ -508,6 +577,16 @@ Garmin:
 - 404/410 → `UserNotFoundError` (código 3, «guarda el correcto con `user`»).
   User-Agent genérico, sin datos personales.
 
+### FICS (sin autenticación)
+
+- La web y `finger` son públicos. Solo hace falta el usuario: `user NOMBRE`
+  lo comprueba con `finger` (telnet, como invitado: sin contraseña) y guarda
+  el nombre tal como lo escribe FICS en `~/.config/trail-harvest/fics-user`
+  (0600, directorio 0700). `FICS_USERNAME` y `--user` como en Chess.com. En
+  la BD y en las rutas, la cuenta va en minúsculas.
+- User-Agent propio (`trail-harvest/0.1 (+personal data sync)`), sin datos
+  personales, para que la web pueda distinguirlo de los crawlers.
+
 ### Login (garminconnect 0.3.x)
 
 - Desde la 0.3 ya no usa `garth`. Tokens en `<tokens-dir>/garmin_tokens.json`,
@@ -565,6 +644,12 @@ Garmin:
 | Lichess: cursor limitado por la partida en curso más antigua (F-010) | `since` filtra por inicio y solo salen las terminadas: sin el límite, una partida larga (correspondencia) que acaba después de otras más nuevas se perdería. Alternativa descartada: vigilar `/api/account/playing` (necesita token y devuelve como mucho 50). |
 | Lichess: tandas de 300 con commit por tanda, sin *streaming* | Un corte no pierde lo ya traído y no hay que manejar un stream a medias. 300 partidas tardan unos segundos. |
 | Lichess: comprobar el recuento solo como aviso | `count.all` no está documentado (¿importadas?, ¿abortadas?). Se ajustará con datos reales. |
+| FICS: ficsgames.org como fuente principal, GameBot solo de respaldo (F-031, F-032) | La web da por año el PGN entero con tiempos por jugada (`%emt`): unas 15 peticiones para todo el histórico. GameBot no da tiempos, necesita varios comandos por partida y bloquea a quien va lento. Decisión del usuario (2026-12-14), consultado Ludens porque robots.txt cierra `/download/games` a los agentes. |
+| FICS: pausas de 45–90 s entre años | La web es de voluntarios y limita sin publicarlo: 429 tras 11 descargas en ~5 min con pausas de 15–30 s (prueba real, 2026-12-14). La primera descarga sigue siendo de minutos. |
+| FICS: el año en curso como mucho cada 12 h | El servicio corre en cada arranque: varios al día darían descargas repetidas del mismo año sin nada nuevo. |
+| FICS: parada de la vuelta atrás por `finger` y `oldest` | La web no dice desde qué año hay partidas; pedir desde 1999 son ~28 peticiones, la mitad vacías. `oldest` evita además un `finger` (telnet) en cada arranque. Coste: amistosas anteriores a la primera puntuable no entrarían (`--full` las trae). |
+| FICS: fichero por mes UTC de inicio y `merge_pgn` (sustituir por id) | Mismo layout que Lichess. El año de la web es el de fin (aplazadas), así que un fichero por año no daría la fecha. Sustituir permite completar después una partida traída sin tiempos (F-032). |
+| FICS: telnet en *block mode* | Separa la respuesta de cada comando de los mensajes sueltos sin silenciar canales ni heurísticas de prompt. |
 | `chess_games.raw_path` (no estaba en el diseño inicial de F-009) | Como `activities.local_path`: la app sabe en qué fichero está cada partida sin recalcular la ruta. |
 | Base común como clase `Collector` con ganchos (F-006) | Cada recolector redefine solo lo suyo (listado, descarga, textos); el ciclo de vida, la parada y el resumen están en un único sitio. El listado se queda en cada recolector porque su cursor es distinto (offset, `before`, timestamp) y los de ajedrez no tienen cola en dos fases. |
 | Strava: un único fichero de tokens con el Client Secret | El secreto hace falta en cada renovación. Un fichero 0600 es lo mismo que la clave de Garmin. |
@@ -583,7 +668,7 @@ Piezas de `tests/conftest.py`:
   y registra todas las peticiones en `calls`.
 - `FakeSleep` y `FakeClock`: registran las pausas sin esperar.
 - `sync(source, **opciones)`: ejecuta `run_sync` con todo lo anterior.
-- `isolated_home` (autouse): `HOME` temporal y variables `GARMIN_*`, `STRAVA_*`, `LICHESS_API_TOKEN` y `CHESSCOM_USERNAME` borradas,
+- `isolated_home` (autouse): `HOME` temporal y variables `GARMIN_*`, `STRAVA_*`, `LICHESS_API_TOKEN`, `CHESSCOM_USERNAME` y `FICS_USERNAME` borradas,
   para que ningún test lea ni escriba la clave o los tokens reales.
 - `FakeHTTP` (en `test_personal_api.py`): sesión `requests` falsa con rutas
   y emisión de JWT.
@@ -606,6 +691,7 @@ Piezas de `tests/conftest.py`:
 | `test_chess_schema.py` | Migración v2→v3 conservando datos, inserción idempotente por `(source, game_id)`, mismo id en dos plataformas, campos nulos, `CHECK` que sí fallan, utilidades de `common/chess.py`, `merge_ndjson` sin duplicados ni temporales. |
 | `test_lichess.py` | Con `FakeLichess` (`tests/lichess_fakes.py`): primera sync (filas, NDJSON por mes, cursor, `sync_runs`), incremental sin reescribir, corte en la 2.ª tanda y reanudación, partida por correspondencia en curso que fija el cursor y entra al terminar, `--limit`, `--full` sin duplicar, dry-run sin escrituras, aviso de recuento, `--user` sin token, 401 y 429, línea ilegible. Conversión (sin PGN, abortada, contra el ordenador, cuenta ajena). Token (prioridades, 0600, validar antes de guardar), CLI sin argumento de token, redacción `lip_`, cliente HTTP (parámetros, cabeceras, errores, usuario no válido). |
 | `test_chesscom.py` | Con `FakeChesscom` (`tests/chesscom_fakes.py`): utilidades de meses, primera sync con el mes abierto que fija el cursor, reescritura solo si cambia, cambio de mes y cierre a los 2 días, partida *daily* en el mes de fin, ids `live`/`daily` sin colisión, `--full`, dry-run sin escrituras, recuento (y fallo de `/stats`), usuario inexistente y 429, mes ilegible que fija el cursor. Conversión (alternativas de fecha y resultado), prioridad del usuario, subcomando `user`, `sync` sin usuario, cliente HTTP (URLs y errores). |
+| `test_fics.py` | Con `FakeFics` y `FakeTelnetServer` (`tests/fics_fakes.py`): hora del servidor a UTC (EDT/EST/Pacífico y el día del cambio), ritmo por `TimeControl`, `%emt`, `year_settled`, `merge_pgn` (sustituir, ordenar, no reescribir). Primera sync que para por `finger` (filas, PGN sin CRLF, partida del 31/12 en el mes siguiente, estado), 12 h del año abierto, cambio de año, sin `finger` hasta el primer año una sola vez, `--full`, dry-run sin escrituras, aviso de recuento sin bughouse, usuario inexistente, 503 y 429 con lo anterior guardado, partida ilegible que deja el año abierto. Conversión (variantes, Elo 0, cuenta ajena), usuario (prioridades, 0600, `user` con `finger`), telnet (block mode con mensajes sueltos, prefijos, silencio, conexión rechazada) y web (cookie, renovación, zip, 404, 429 con `Retry-After`, red). |
 | `test_sync_all.py` | `config.toml` (sin fichero, fichero por defecto y explícito, TOML roto, cada error de validación, `options_to_argv`), que las opciones generadas valen para los parsers reales, y `sync --all` con recolectores falsos: orden y argumentos, fuentes con nombre y precedencia de `--max-cooldowns`/`--dry-run`/`-v`, fallos que no paran a los demás y primer código, error inesperado, Ctrl+C que para las siguientes, opciones inválidas detectadas antes de lanzar nada, log propio (no en dry-run). |
 | `test_runner.py` | `common/runner.py` con un recolector mínimo sin cola: `sync_runs` y estado, dry-run sin escrituras, clasificación de cada tipo de parada, lock propio, `parse_formats`. |
 | `test_cli.py` | Valores por defecto, validación y que no exista ningún argumento de credenciales. |
@@ -694,6 +780,7 @@ editor marca `garminconnect` como no instalado.
 | Garmin y Strava en un solo servicio, en ese orden | Strava enlaza lo que Garmin acaba de traer en vez de descargarlo. El prefijo `-` evitaba que un fallo de Garmin impidiera Strava (desde F-026 lo hace `sync --all`). |
 | Lichess en el mismo servicio, al final (F-010) | No depende de Garmin ni de Strava. Sin partidas nuevas es una tanda de ~1 s. Usa el token guardado para saber la cuenta, así que el `ExecStart` no lleva `--user`. |
 | Chess.com en el mismo servicio, después de Lichess (F-011) | Tampoco depende de nadie. Sin partidas nuevas son 4 peticiones (~3 s). Usa el usuario guardado con `user`: el `ExecStart` no lleva datos personales. |
+| FICS en `sync --all`, el último (F-031) | No depende de nadie. Casi siempre no pide nada (12 h) o un año (portada + descarga + `finger`). Va el último porque, si la web limita, puede esperar hasta 4 × 5 min antes de rendirse. |
 | `sync --all` en el mismo proceso, llamando al `main()` de cada CLI (F-026) | Reutiliza tal cual la validación, los mensajes y los códigos de cada recolector, sin otra capa de opciones. Cada uno reconfigura el logging, así que el orquestador recupera el suyo (`all-*.log`) entre fuentes. Alternativa descartada: subprocesos (más lento y más difícil de testear, sin ventaja: los locks y las BD ya son por recolector). |
 | Fichero de configuración sin cuentas ni secretos (F-026) | Las cuentas salen del token o usuario guardado de cada recolector (F-010, F-011): un solo sitio para cada dato. Los secretos siguen en sus ficheros 0600. Varias cuentas: F-027. |
 | Opciones del fichero = opciones del `sync` (`min_delay` → `--min-delay`) | Nada nuevo que aprender ni que mantener: el fichero admite lo que admite cada CLI, y el parser del recolector es quien lo valida, antes de lanzar ninguna fuente. |
