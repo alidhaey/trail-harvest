@@ -93,6 +93,24 @@ straightforward: only new or changed activities are rewritten.
 - [ ] Relationship with F-033: is F-033's track a separate file or part of
       this per-activity file?
 
+#### F-044 · `backup` performance on slow destinations
+- Status: idea · Created: 2026-12-23 · Origin: first real backup (F-041)
+
+First real backup (2026-12-23) to a test USB drive (exFAT; the normal one
+will be ext4): 4,305 originals in 17 min 49 s (~1 file/s: one `fsync` per
+file and per directory). Afterwards, incremental: 4 min 55 s with a cold
+cache and 17 s with a warm one; almost all of it is re-reading the mirror on
+the USB (335 MB) to recompute its sha256.
+- [ ] Compare with the destination by size and by the sha256 in
+      `files/SHA256SUMS` (written by the backup itself), without re-reading
+      the mirror; full verification of the medium as an explicit option
+      (`--verify-mirror`) or with `sha256sum -c`.
+- [ ] Group the `fsync` calls (e.g. one `syncfs` before publishing the
+      snapshot) without losing the guarantee of no half-written files.
+- [ ] Estimate the space with the destination's block size (on exFAT, with
+      128 KB clusters, 335 MB took ~560 MB).
+- Measure again once the USB is ext4.
+
 #### F-022 · Make use of the Strava account ZIP export
 - Status: idea · Created: 2026-12-12 · Origin: conversation (F-013)
 

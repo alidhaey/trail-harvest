@@ -91,6 +91,24 @@ reescriben solo las actividades nuevas o cambiadas.
 - [ ] Relación con F-033: ¿el recorrido de F-033 es un fichero aparte o
       forma parte de este fichero por actividad?
 
+#### F-044 · Rendimiento de `backup` en destinos lentos
+- Estado: idea · Creada: 2026-12-23 · Origen: primer backup real (F-041)
+
+Primer backup real (2026-12-23) a un USB de prueba (exFAT; el normal será
+ext4): 4.305 originales en 17 min 49 s (~1 fichero/s: un `fsync` por
+fichero y por directorio). Después, incremental: 4 min 55 s con caché fría y
+17 s con caché caliente; casi todo es releer el espejo del USB (335 MB) para
+recalcular sus sha256.
+- [ ] Comparar con el destino por tamaño y por el sha256 de
+      `files/SHA256SUMS` (lo escribe el propio backup), sin releer el espejo;
+      la verificación completa del soporte, como opción explícita
+      (`--verify-mirror`) o con `sha256sum -c`.
+- [ ] Agrupar los `fsync` (p. ej. un `syncfs` antes de publicar la
+      instantánea) sin perder la garantía de no dejar ficheros a medias.
+- [ ] Estimar el espacio con el tamaño de bloque del destino (en exFAT, con
+      clústeres de 128 KB, 335 MB ocuparon ~560 MB).
+- Medir de nuevo cuando el USB esté en ext4.
+
 #### F-022 · Aprovechar la exportación ZIP de la cuenta de Strava
 - Estado: idea · Creada: 2026-12-12 · Origen: conversación (F-013)
 
