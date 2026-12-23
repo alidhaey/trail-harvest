@@ -106,9 +106,113 @@ complemento.
 - El número del nombre del fichero es el ID de atleta: sirve para comprobar
   que `strava auth` autoriza la cuenta correcta.
 
+#### F-039 · Evidencias y confianza de los enlaces entre fuentes
+- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa (B-008, B-009)
+
+Hoy `activity_links` solo guarda `method`. Registrar con cada enlace las
+evidencias usadas (diferencia de inicio, duraciones, distancia, tipo,
+candidatos en la ventana), el nivel de confianza, la versión del algoritmo
+y el motivo de la decisión, para poder auditar y reevaluar los enlaces.
+- [ ] Decidir el almacenamiento: columnas nuevas en `activity_links`
+      (migración v4, solo `ADD COLUMN`; el `CHECK` de `method` exige
+      reconstruir la tabla si se añaden métodos) o tabla aparte.
+- [ ] Auditoría de los enlaces existentes en solo lectura, sin modificarlos
+      (puede vivir en F-040).
+- Datos a 2026-12-23: 868 enlaces (546 `external_id`, 322 `start_time`),
+  todos con la actividad de Garmin `done`; 6 dependen de la ventana de
+  ±15 min (natación en piscina, mismo tipo y distancia).
+
+#### F-040 · `verify`: verificación de integridad en solo lectura
+- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
+
+`python -m trail_harvest verify [--source S] [--checksums] [--json]`, sin
+red y sin escribir nada: ficheros registrados que faltan o con otro tamaño
+o sha256, huérfanos, `done` sin datos válidos, enlaces incoherentes o cuyo
+original no está disponible, integridad de SQLite (`PRAGMA
+integrity_check`, `foreign_key_check`), partidas sin PGN, BD frente a los
+ficheros mensuales y `chess.pgn` frente a la BD.
+- Niveles: error, aviso, información y «esperado por diseño» (Strava
+  enlazadas sin carpeta, formatos `unavailable`, partidas de GameBot).
+- Códigos de salida para automatizar. Abrir la BD con
+  `db.connect(readonly=True)`: abrirla con `mode=ro` sin `immutable` crea
+  `-wal`/`-shm` (visto en la auditoría, como B-001).
+- Las reparaciones, si llegan, serán un comando aparte y con `--dry-run`.
+
+#### F-041 · `backup`: copia consistente de la BD y manifiesto
+- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
+
+Sin `trail-harvest.db` se pierde: los 866 duplicados de Strava enlazados
+(sin ficheros; habría que volver a listar Strava y recalcular los
+enlaces), `sync_runs`, `first_seen_at`, intentos y errores. Se reconstruye
+desde disco: ajedrez (ficheros en bruto) y Garmin y exclusivas de Strava
+(`summary.json`, `activity.json`, ficheros).
+- [ ] `python -m trail_harvest backup [--output RUTA] [--dry-run]`: SQLite
+      Backup API (válida con WAL y escritores activos), manifiesto con
+      versión del esquema y del programa, fecha y checksums, validación de
+      la copia (`integrity_check`), escritura atómica y sin secretos.
+- [ ] Documentar qué se puede reconstruir y qué no; evaluar
+      `rebuild-index` y sus límites.
+- Las copias `.bak-*` actuales están dentro de la carpeta de datos, en el
+  mismo disco.
+
+#### F-042 · Integración continua (GitHub Actions)
+- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
+
+pytest en la matriz de Python que admite `pyproject.toml`, Ruff (lint y
+formato), construcción e instalación de la rueda y prueba básica de la
+CLI. Permisos mínimos, sin secretos ni red hacia los proveedores. Antes,
+medir la cobertura de partida (sin umbral impuesto). GitHub es un espejo
+que se actualiza a mano (`origin` es el servidor propio).
+
+#### F-043 · `status`: estado global en solo lectura
+- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
+
+`python -m trail_harvest status [--json]`, local y rápido: actividades y
+partidas por fuente, enlazadas y exclusivas, cola y errores, partidas
+provisionales (GameBot), última sincronización y última correcta con su
+duración, estado de la consolidación, espacio ocupado y versión del
+esquema. Lo costoso, solo con opciones.
+
 ### Bugs
 
-_(Ninguno abierto.)_
+#### B-008 · Falso positivo de duplicado en la ventana ampliada de Strava → Garmin
+- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
+
+- Síntoma: una actividad de Strava grabada con un Garmin se enlaza con otra
+  actividad de Garmin distinta y no se descarga.
+- Cómo reproducirlo: Garmin tiene solo una sesión de fuerza de 5 min a las
+  18:30; Strava lista un `Ride` de 60 min a las 18:41 con
+  `garmin_ping_<n>` (el ciclismo de Garmin aún no está en la BD: Garmin
+  falló y `sync --all` siguió, o Strava se lanzó antes) →
+  `find_garmin_duplicate` devuelve la de fuerza (`start_time`).
+- Causa: con origen Garmin la ventana pasa a ±15 min y se acepta el
+  candidato más cercano sin mirar duración, tipo ni si hay otro candidato.
+  Un enlace erróneo es permanente: `relink` solo revisa exclusivas con
+  carpeta. En los datos reales hay 8 pares fuerza → ciclismo en sala a
+  menos de 15 min (hoy enlazados bien por `garmin_push_<id>`).
+
+#### B-009 · Se enlaza con una actividad de Garmin sin original descargado
+- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
+
+- Síntoma: la actividad de Strava queda `done` sin descargar aunque la de
+  Garmin nunca se descargó: no queda ninguna copia.
+- Cómo reproducirlo: Garmin en `error` con 5 intentos (fuera de la cola) o
+  `pending` → `find_garmin_duplicate` la devuelve igual (por hora o por
+  `external_id`).
+- Causa: `db.find_by_id` y `db.find_near_start` no miran `status` ni
+  `files`.
+
+#### B-010 · `consolidate` sustituye un `chess.pgn` válido por uno vacío
+- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
+
+- Síntoma: `chess.pgn` pasa a 0 bytes y el comando sale con código 0.
+- Cómo reproducirlo: `chess.pgn` válido y una BD vacía, de esquema v2 (sin
+  `chess_games`) o v3 sin partidas (p. ej. restaurada de una copia antigua)
+  → `consolidate`.
+- Causa: `consolidate_chess` solo se salta el fichero si no hay partidas
+  **y** no existe; si existe, `write_if_changed` lo reescribe. Tampoco hay
+  protección ante una reducción grande del número de partidas, y una BD
+  corrupta (`sqlite3.DatabaseError`) acaba en traceback.
 
 ---
 

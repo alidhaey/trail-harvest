@@ -107,9 +107,113 @@ for syncing; the ZIP will be used later as a complement.
 - The number in the file name is the athlete ID: it is useful to check that
   `strava auth` authorises the right account.
 
+#### F-039 · Evidence and confidence of cross-source links
+- Status: idea · Created: 2026-12-23 · Origin: external technical review (B-008, B-009)
+
+Today `activity_links` only stores `method`. Record with each link the
+evidence used (start difference, durations, distance, type, candidates in
+the window), the confidence level, the algorithm version and the reason for
+the decision, so links can be audited and re-evaluated.
+- [ ] Decide the storage: new columns in `activity_links` (migration v4,
+      `ADD COLUMN` only; the `CHECK` on `method` requires rebuilding the
+      table if methods are added) or a separate table.
+- [ ] Read-only audit of existing links, without modifying them (it can
+      live in F-040).
+- Data as of 2026-12-23: 868 links (546 `external_id`, 322 `start_time`),
+  all with the Garmin activity `done`; 6 rely on the ±15 min window (pool
+  swimming, same type and distance).
+
+#### F-040 · `verify`: read-only integrity check
+- Status: idea · Created: 2026-12-23 · Origin: external technical review
+
+`python -m trail_harvest verify [--source S] [--checksums] [--json]`, with
+no network and writing nothing: registered files that are missing or have a
+different size or sha256, orphans, `done` without valid data, inconsistent
+links or links whose original is not available, SQLite integrity (`PRAGMA
+integrity_check`, `foreign_key_check`), games without PGN, DB versus the
+monthly files and `chess.pgn` versus the DB.
+- Levels: error, warning, information and "expected by design" (linked
+  Strava activities without a folder, `unavailable` formats, GameBot games).
+- Exit codes for automation. Open the DB with `db.connect(readonly=True)`:
+  opening it with `mode=ro` without `immutable` creates `-wal`/`-shm` (seen
+  during the audit, like B-001).
+- Repairs, if they come, will be a separate command with `--dry-run`.
+
+#### F-041 · `backup`: consistent copy of the DB and manifest
+- Status: idea · Created: 2026-12-23 · Origin: external technical review
+
+Without `trail-harvest.db` these are lost: the 866 linked Strava duplicates
+(no files; Strava would have to be listed again and the links recomputed),
+`sync_runs`, `first_seen_at`, attempts and errors. Rebuildable from disk:
+chess (raw files) and Garmin and Strava exclusives (`summary.json`,
+`activity.json`, files).
+- [ ] `python -m trail_harvest backup [--output PATH] [--dry-run]`: SQLite
+      Backup API (valid with WAL and active writers), manifest with schema
+      and software version, date and checksums, validation of the copy
+      (`integrity_check`), atomic write and no secrets.
+- [ ] Document what can and cannot be rebuilt; evaluate `rebuild-index`
+      and its limits.
+- The current `.bak-*` copies are inside the data folder, on the same disk.
+
+#### F-042 · Continuous integration (GitHub Actions)
+- Status: idea · Created: 2026-12-23 · Origin: external technical review
+
+pytest on the Python matrix allowed by `pyproject.toml`, Ruff (lint and
+format), building and installing the wheel and a basic CLI test. Minimal
+permissions, no secrets and no network to the providers. First, measure
+the starting coverage (no imposed threshold). GitHub is a mirror updated by
+hand (`origin` is the own server).
+
+#### F-043 · `status`: read-only global status
+- Status: idea · Created: 2026-12-23 · Origin: external technical review
+
+`python -m trail_harvest status [--json]`, local and fast: activities and
+games per source, linked and exclusive, queue and errors, provisional games
+(GameBot), last sync and last successful one with its duration,
+consolidation status, disk usage and schema version. Costly checks only
+behind options.
+
 ### Bugs
 
-_(None open.)_
+#### B-008 · False duplicate positive in the extended Strava → Garmin window
+- Status: idea · Created: 2026-12-23 · Origin: external technical review
+
+- Symptom: a Strava activity recorded with a Garmin is linked to a
+  different Garmin activity and is not downloaded.
+- How to reproduce: Garmin only has a 5 min strength session at 18:30;
+  Strava lists a 60 min `Ride` at 18:41 with `garmin_ping_<n>` (the Garmin
+  ride is not in the DB yet: Garmin failed and `sync --all` carried on, or
+  Strava was run first) → `find_garmin_duplicate` returns the strength one
+  (`start_time`).
+- Cause: with Garmin origin the window becomes ±15 min and the nearest
+  candidate is accepted without checking duration, type or whether there is
+  another candidate. A wrong link is permanent: `relink` only reviews
+  exclusives with a folder. The real data has 8 strength → indoor cycling
+  pairs less than 15 min apart (linked correctly today via
+  `garmin_push_<id>`).
+
+#### B-009 · Linked to a Garmin activity whose original was never downloaded
+- Status: idea · Created: 2026-12-23 · Origin: external technical review
+
+- Symptom: the Strava activity stays `done` without being downloaded even
+  though the Garmin one was never downloaded: no copy is left.
+- How to reproduce: Garmin in `error` with 5 attempts (out of the queue) or
+  `pending` → `find_garmin_duplicate` returns it anyway (by time or by
+  `external_id`).
+- Cause: `db.find_by_id` and `db.find_near_start` do not look at `status`
+  or `files`.
+
+#### B-010 · `consolidate` replaces a valid `chess.pgn` with an empty one
+- Status: idea · Created: 2026-12-23 · Origin: external technical review
+
+- Symptom: `chess.pgn` becomes 0 bytes and the command exits with code 0.
+- How to reproduce: valid `chess.pgn` and an empty DB, a schema v2 DB
+  (without `chess_games`) or a v3 DB without games (e.g. restored from an
+  old copy) → `consolidate`.
+- Cause: `consolidate_chess` only skips the file if there are no games
+  **and** it does not exist; if it exists, `write_if_changed` rewrites it.
+  There is no protection against a large drop in the number of games
+  either, and a corrupt DB (`sqlite3.DatabaseError`) ends in a traceback.
 
 ---
 
