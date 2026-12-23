@@ -71,6 +71,19 @@ def extra_tags(source: str, game_id: str, played_at_utc: str | None) -> list[tup
     return tags
 
 
+def count_games(data: bytes) -> int:
+    """Partidas de un ``chess.pgn`` ya escrito (B-010).
+
+    Las que genera ``consolidate`` llevan cada una ``PlatformGameId``; se
+    cuenta también ``Event`` (de las siete etiquetas obligatorias del PGN)
+    para no infravalorar un fichero ajeno o anterior. Vacío → 0.
+    """
+    lines = data.splitlines()
+    ids = sum(1 for line in lines if line.startswith(f'[{GAME_ID_TAG} "'.encode()))
+    events = sum(1 for line in lines if line.startswith(b'[Event "'))
+    return max(ids, events)
+
+
 def has_chess_table(conn: sqlite3.Connection) -> bool:
     row = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'chess_games'").fetchone()
     return row is not None

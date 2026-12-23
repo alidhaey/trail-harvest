@@ -89,6 +89,11 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--config", type=Path, help=f"fichero de configuración (por defecto: {DEFAULT_CONFIG_FILE}, si existe)")
     c.add_argument("--data-dir", type=Path, help="carpeta raíz de datos (manda sobre data_dir del fichero)")
     c.add_argument("--full", action="store_true", help="reescribe todos los ficheros, aunque no hayan cambiado")
+    c.add_argument(
+        "--allow-shrink",
+        action="store_true",
+        help="permite sustituir un fichero consolidado por otro con menos partidas (o vacío)",
+    )
     c.add_argument("--dry-run", action="store_true", help="solo informa; no escribe nada")
     c.add_argument("-v", "--verbose", action="store_true", help="log detallado")
     return parser
@@ -113,7 +118,7 @@ def run_consolidate(args: argparse.Namespace, config: Config) -> int:
     except ConsolidateDirError as e:
         log.error("%s", e)
         return EXIT_USAGE
-    return run(data_dir, out_dir, full=args.full, dry_run=args.dry_run)
+    return run(data_dir, out_dir, full=args.full, dry_run=args.dry_run, allow_shrink=args.allow_shrink)
 
 
 def plan(args: argparse.Namespace, config: Config) -> tuple[Path, list[tuple[str, list[str]]]]:

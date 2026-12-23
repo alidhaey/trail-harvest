@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -10,9 +11,9 @@ import pytest
 from trail_harvest import cli
 from trail_harvest.common import db
 from trail_harvest.common.chess import pgn_tags, split_pgn
-from trail_harvest.common.runner import EXIT_OK, EXIT_USAGE
+from trail_harvest.common.runner import EXIT_ITEMS_FAILED, EXIT_OK, EXIT_USAGE
 from trail_harvest.config import ConfigError, parse_config
-from trail_harvest.consolidate.chess import add_tags, build_chess_pgn
+from trail_harvest.consolidate.chess import add_tags, build_chess_pgn, count_games
 from trail_harvest.consolidate.run import ConsolidateDirError, resolve_dir
 
 LICHESS_PGN = """[Event "Rated blitz game"]
@@ -187,6 +188,118 @@ def test_consolidate_without_games_creates_nothing(tmp_path: Path) -> None:
     data = make_data_dir(tmp_path, [])
     assert consolidate(data) == EXIT_OK
     assert not (data / "consolidate" / "chess.pgn").exists()
+
+
+# ---- B-010: no sustituir una salida válida por una vacía o incompleta ------ #
+
+
+def consolidated(tmp_path: Path) -> tuple[Path, Path, bytes]:
+    """Carpeta de datos con ``chess.pgn`` ya generado con las 3 partidas."""
+    data = make_data_dir(tmp_path, GAMES)
+    out = data / "consolidate" / "chess.pgn"
+    assert consolidate(data) == EXIT_OK
+    return data, out, out.read_bytes()
+
+
+def replace_db(data: Path, script: str | None) -> None:
+    """Sustituye la BD (p. ej. restaurada de una copia antigua)."""
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{db.db_path(data)}{suffix}").unlink(missing_ok=True)
+    conn = sqlite3.connect(db.db_path(data))
+    if script:
+        conn.executescript(script)
+    conn.close()
+
+
+V2_SCRIPT = f"BEGIN;{db.MIGRATIONS[0]}{db.MIGRATIONS[1]}PRAGMA user_version = 2;COMMIT;"
+V3_EMPTY = f"BEGIN;{db.MIGRATIONS[0]}{db.MIGRATIONS[1]}{db.MIGRATIONS[2]}PRAGMA user_version = 3;COMMIT;"
+
+
+@pytest.mark.parametrize(
+    ("script", "reason"),
+    [(None, "esquema 0"), (V2_SCRIPT, "esquema 2"), (V3_EMPTY, "0 partidas")],
+    ids=["bd-vacia", "esquema-v2", "v3-sin-partidas"],
+)
+def test_empty_result_never_replaces_valid_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], script: str | None, reason: str
+) -> None:
+    data, out, content = consolidated(tmp_path)
+    replace_db(data, script)
+    for extra in ((), ("--full",)):  # --full reescribe, pero no se salta la protección
+        capsys.readouterr()
+        assert consolidate(data, *extra) == EXIT_ITEMS_FAILED
+        assert out.read_bytes() == content
+        text = capsys.readouterr().out
+        assert reason in text
+        assert "no se sustituye" in text
+
+
+def test_fewer_games_is_refused_unless_allowed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    data, out, content = consolidated(tmp_path)
+    conn = db.connect(db.db_path(data))
+    with conn:
+        conn.execute("DELETE FROM chess_games WHERE game_id = 'abc'")
+    conn.close()
+
+    capsys.readouterr()
+    assert consolidate(data) == EXIT_ITEMS_FAILED
+    assert out.read_bytes() == content
+    assert "3 → 2" in capsys.readouterr().out
+
+    assert consolidate(data, "--dry-run", "--allow-shrink") == EXIT_OK
+    assert out.read_bytes() == content  # dry-run: nada escrito
+
+    assert consolidate(data, "--allow-shrink") == EXIT_OK
+    assert len(split_pgn(out.read_text())) == 2
+
+
+def test_refusal_in_dry_run_returns_failure_and_writes_nothing(tmp_path: Path) -> None:
+    data, out, content = consolidated(tmp_path)
+    replace_db(data, V3_EMPTY)
+    logs_before = sorted((data / "logs").iterdir()) if (data / "logs").exists() else []
+    assert consolidate(data, "--dry-run") == EXIT_ITEMS_FAILED
+    assert out.read_bytes() == content
+    assert (sorted((data / "logs").iterdir()) if (data / "logs").exists() else []) == logs_before
+
+
+def test_foreign_pgn_counts_by_event_tag(tmp_path: Path) -> None:
+    data = make_data_dir(tmp_path, [])
+    out = data / "consolidate" / "chess.pgn"
+    out.parent.mkdir()
+    out.write_text('[Event "x"]\n\n1. e4 *\n\n' * 5)  # sin PlatformGameId
+    content = out.read_bytes()
+    assert count_games(content) == 5
+    assert consolidate(data) == EXIT_ITEMS_FAILED
+    assert out.read_bytes() == content
+
+
+def test_damaged_output_is_regenerated(tmp_path: Path) -> None:
+    data, out, content = consolidated(tmp_path)
+    out.write_bytes(b"")  # p. ej. vaciado antes de B-010
+    assert consolidate(data) == EXIT_OK
+    assert out.read_bytes() == content
+
+
+def test_corrupt_db_fails_cleanly(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    data, out, content = consolidated(tmp_path)
+    for suffix in ("-wal", "-shm"):
+        Path(f"{db.db_path(data)}{suffix}").unlink(missing_ok=True)
+    db.db_path(data).write_bytes(b"esto no es una base de datos SQLite" * 200)
+    capsys.readouterr()
+    assert consolidate(data) == EXIT_ITEMS_FAILED
+    assert out.read_bytes() == content
+    assert "No se puede leer la BD" in capsys.readouterr().out
+
+
+def test_replaced_games_with_same_count_are_written(tmp_path: Path) -> None:
+    """Sustituir partidas sin cambiar el número (GameBot → web, F-032) no es una reducción."""
+    data, out, _ = consolidated(tmp_path)
+    conn = db.connect(db.db_path(data))
+    with conn:
+        db.replace_chess_games(conn, [game("fics", "740", "2026-03-05T17:00:00Z", FICS_PGN.replace("Qh4#", "Qh4"))])
+    conn.close()
+    assert consolidate(data) == EXIT_OK
+    assert "Qh4 0-1" in out.read_text()
 
 
 def test_consolidate_dir_from_config(tmp_path: Path) -> None:
