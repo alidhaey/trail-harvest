@@ -48,21 +48,6 @@ Descripción, decisiones, tareas (- [ ]).
 
 ### Funcionalidades e ideas
 
-#### F-038 · Novedades por fuente en el resumen de `sync --all`
-- Estado: en curso · Creada: 2026-12-23 · Origen: conversación (log `all-2026-12-23.log`) · Rama: `feature/F-038-resumen-novedades`
-
-El resumen final de `sync --all` solo mostraba el código de salida
-(`garmin   :   0  ok`), y se leía como «0 novedades» aunque la sync del
-2026-12-23 trajo 2 actividades y 30 partidas.
-- [x] `cli.run_all` anota el último id de `sync_runs` de cada fuente antes
-      de lanzarla y, al terminar, lee la fila nueva (`found`, `downloaded`,
-      `failed`) en solo lectura: `· N nuevas, M descargadas[, K fallidas]`.
-      Sin cambios en los recolectores ni en el esquema.
-- [x] Sin fila nueva (paró por el lock o la autenticación) o sin BD: solo el
-      código, como antes. Leer el recuento no crea la BD.
-- [x] Tests en `tests/test_sync_all.py`; README y README-en.
-- [ ] Probarlo con la sync real (timer o `systemctl --user start trail-harvest.service`).
-
 #### F-033 · Recorrido de las actividades de Garmin desde el FIT (GPX/GeoJSON)
 - Estado: idea · Creada: 2026-12-14 · Origen: F-018 · Fase: 2 · Depende de: F-036
 
@@ -896,6 +881,22 @@ en el consolidado.
       BD real: 2.780 partidas, ~6 MB; python-chess las lee todas sin
       errores, con las 8 de Chess960, las cuatro etiquetas y en orden.
 - Prueba real (2026-12-14): una partida nueva de Chess.com (`live/189660407984`) entró con la sync y quedó al final de `chess.pgn` con `Platform` y `PlatformGameId`. Total: 2.781 partidas (Chess.com 744, FICS 1.160, Lichess 877).
+
+#### F-038 · Novedades por fuente en el resumen de `sync --all`
+- Estado: implementada · Creada: 2026-12-23 · Origen: conversación (log `all-2026-12-23.log`)
+- Cerrada: 2026-12-23 · Rama: `feature/F-038-resumen-novedades` · Commit: `3daee13`
+
+El resumen final de `sync --all` solo mostraba el código de salida
+(`garmin   :   0  ok`), y se leía como «0 novedades» aunque la sync del
+2026-12-23 trajo 2 actividades y 30 partidas.
+- [x] `cli.run_all` anota el último id de `sync_runs` de cada fuente antes
+      de lanzarla y, al terminar, lee la fila nueva (`found`, `downloaded`,
+      `failed`) en solo lectura: `· N nuevas, M descargadas[, K fallidas]`.
+      Sin cambios en los recolectores ni en el esquema.
+- [x] Sin fila nueva (paró por el lock o la autenticación) o sin BD: solo el
+      código, como antes. Leer el recuento no crea la BD.
+- [x] Tests en `tests/test_sync_all.py`; README y README-en.
+- Prueba real (2026-12-23): `systemctl --user start trail-harvest.service`: `sync --all` (5 fuentes, código 0), sin novedades; el resumen de `all-2026-12-23.log` muestra `· 0 nuevas, 0 descargadas` en cada fuente. Leyendo la BD real, las filas de la sync de las 13:18 dan garmin 2/2, strava 2/0, lichess 9/9 y chesscom 21/21.
 
 ### Bugs
 
