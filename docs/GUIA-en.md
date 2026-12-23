@@ -43,9 +43,12 @@ that you can open with other programs.
    where it left off.
 3. **`--dry-run` shows what it would do without writing anything.** Always
    use it the first time.
-4. **Garmin before Strava.** If your watch is a Garmin, most of your Strava
-   activities are the same ones. trail-harvest recognises them and does not
-   download them twice, but only if Garmin is already synced.
+4. **If Garmin Connect sends your activities to Strava, Garmin goes
+   first.** In that case almost all your Strava activities are copies of
+   the Garmin ones. trail-harvest recognises them and does not download them
+   twice, but only if Garmin is already synced. If you do not use the two
+   platforms that way, that is fine: each case is
+   [further down](#how-garmin-and-strava-relate).
 5. **Keys and passwords are not stored in the data folder**, but in
    `~/.config/` with permissions for you only, and they are never written
    to the logs.
@@ -167,22 +170,46 @@ Result: one folder per activity, organised by year and month.
 └── summary.json      # distance, time, sport type…
 ```
 
-### Keep your Strava activities (what is not on Garmin)
+### Keep your Strava activities
 
 ```bash
 $PY -m trail_harvest.collectors.strava sync --data-dir $DATA
 ```
 
-Meant for anyone who has used **other watches or the Strava app** as well
-as Garmin. It lists your whole Strava history and:
+It lists your whole Strava history and downloads, for each activity, the
+detail, the GPS track (as GPX), the laps and the heart rate, cadence, etc.
+series. If an activity is a copy of a Garmin one you already have, it
+**links** it instead of downloading it again (see the next section).
 
-- activities that came from Garmin are **recognised and linked**, without
-  downloading them again;
-- the rest (from a Polar, from the phone app…) are **downloaded**: detail,
-  GPS track (as GPX), laps, heart rate.
+Strava does not provide the original file recorded by the device, only
+that data: the GPX is generated from it.
 
 Strava allows about 330 downloaded activities a day. If you have more, the
 command stops by itself and finishes over the following days.
+
+### How Garmin and Strava relate
+
+trail-harvest is designed for one particular case: **a Garmin watch, with
+Garmin Connect allowed to send each activity to Strava**. That way the
+same activity is on both platforms, and the good copy is the Garmin one,
+because it keeps the watch's original file. That is why Garmin is synced
+first and the Strava copies are only linked.
+
+But that relationship does not have to exist. Every combination works:
+
+| Your case | What trail-harvest does |
+|---|---|
+| Garmin sends your activities to Strava | It keeps the Garmin original and links the Strava copy without downloading it. Whatever reached Strava another way (another watch, the phone app) is downloaded. Sync Garmin first. |
+| You only use Strava (no Garmin, or another watch) | Do not connect Garmin. Everything is downloaded from Strava and the order does not matter. |
+| You only use Garmin | Do not connect Strava. |
+| You use both, but they are not connected | Each platform keeps its activities separately: there are no copies to link. |
+
+**One case to bear in mind:** if you record the same session with two
+devices at once (a Garmin and another watch that uploads to Strava) and
+they start in the same second, or almost together and with the same
+duration, trail-harvest takes them as the same activity and does not
+download the Strava one. The README explains the exact rules (*Strava*
+section, "Garmin duplicates").
 
 ### Keep your chess games and gather them in a single PGN
 

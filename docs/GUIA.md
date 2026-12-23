@@ -39,9 +39,11 @@ entrenamientos. Es el almacén. Lo que guarda está en formatos abiertos
    pulsas Ctrl+C, vuelve a lanzar el mismo comando: sigue donde se quedó.
 3. **`--dry-run` enseña lo que haría sin escribir nada.** Úsalo siempre la
    primera vez.
-4. **Garmin antes que Strava.** Si tu reloj es Garmin, la mayoría de tus
-   actividades de Strava son las mismas. trail-harvest las reconoce y no las
-   descarga dos veces, pero solo si Garmin ya está sincronizado.
+4. **Si Garmin Connect envía tus actividades a Strava, Garmin va antes.**
+   En ese caso casi todas tus actividades de Strava son copias de las de
+   Garmin. trail-harvest las reconoce y no las descarga dos veces, pero solo
+   si Garmin ya está sincronizado. Si no usas las dos plataformas así, no
+   pasa nada: [más abajo](#cómo-se-relacionan-garmin-y-strava) está cada caso.
 5. **Las claves y contraseñas no se guardan en la carpeta de datos**, sino
    en `~/.config/` con permisos solo para ti, y nunca se escriben en los
    logs.
@@ -164,22 +166,46 @@ Resultado: una carpeta por actividad, ordenada por año y mes.
 └── summary.json      # distancia, tiempo, tipo de deporte…
 ```
 
-### Guardar tus actividades de Strava (lo que no está en Garmin)
+### Guardar tus actividades de Strava
 
 ```bash
 $PY -m trail_harvest.collectors.strava sync --data-dir $DATA
 ```
 
-Pensado para quien ha usado **otros relojes o la app de Strava** además de
-Garmin. Lista todo tu historial de Strava y:
+Lista todo tu historial de Strava y descarga de cada actividad el detalle,
+el recorrido GPS (como GPX), las vueltas y las series de pulso, cadencia,
+etc. Si una actividad es copia de otra de Garmin que ya tienes, la
+**enlaza** en vez de descargarla otra vez (ver el apartado siguiente).
 
-- las actividades que vinieron de Garmin las **reconoce y las enlaza**, sin
-  descargarlas otra vez;
-- las demás (de un Polar, de la app del móvil…) las **descarga**: detalle,
-  recorrido GPS (como GPX), vueltas, pulso.
+Strava no entrega el fichero original que grabó el dispositivo, solo esos
+datos: el GPX se genera a partir de ellos.
 
 Strava limita a unas 330 actividades descargadas al día. Si tienes más, el
 comando para solo y se termina en días siguientes.
+
+### Cómo se relacionan Garmin y Strava
+
+trail-harvest está pensado para un caso concreto: **un reloj Garmin y
+Garmin Connect con permiso para enviar cada actividad a Strava**. Así, la
+misma actividad está en las dos plataformas, y la copia buena es la de
+Garmin, porque guarda el fichero original del reloj. Por eso Garmin se
+sincroniza primero y las copias de Strava solo se enlazan.
+
+Pero esa relación no tiene por qué existir. Cada combinación funciona:
+
+| Tu caso | Qué hace trail-harvest |
+|---|---|
+| Garmin envía tus actividades a Strava | Guarda el original de Garmin y enlaza la copia de Strava sin descargarla. Lo que llegó a Strava por otra vía (otro reloj, la app del móvil) se descarga. Sincroniza Garmin antes. |
+| Solo usas Strava (sin Garmin, o con otro reloj) | No conectes Garmin. Todo se descarga desde Strava y el orden no importa. |
+| Solo usas Garmin | No conectes Strava. |
+| Usas las dos, pero sin conexión entre ellas | Cada plataforma guarda sus actividades por separado: no hay copias que enlazar. |
+
+**Un caso a tener en cuenta:** si grabas la misma sesión con dos
+dispositivos a la vez (un Garmin y otro reloj que sube a Strava) y
+empiezan en el mismo segundo, o casi a la vez y con la misma duración,
+trail-harvest las toma por la misma actividad y no descarga la de Strava.
+El README explica las reglas exactas (sección *Strava*, «Duplicados de
+Garmin»).
 
 ### Guardar tus partidas de ajedrez y reunirlas en un solo PGN
 
