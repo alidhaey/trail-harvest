@@ -11,6 +11,10 @@ The data is stored in a folder (`--data-dir`) with a SQLite index. The format
 of that folder and of the database is **stable and documented** below,
 because another app (in a separate repo) reads it.
 
+> **First time?** Start with the [getting started guide](docs/GUIA-en.md):
+> what trail-harvest does, how to set it up and which cases it covers,
+> without going through every option.
+
 Available collectors:
 
 | Collector | Command |

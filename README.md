@@ -8,6 +8,10 @@ Los datos se guardan en una carpeta (`--data-dir`) con un índice SQLite. El
 formato de esa carpeta y de la BD es **estable y está documentado** más abajo,
 porque otra app (en un repo aparte) los lee.
 
+> **¿Primera vez?** Empieza por la [guía de iniciación](docs/GUIA.md): qué
+> hace trail-harvest, cómo se pone en marcha y qué casos cubre, sin entrar en
+> todas las opciones.
+
 Recolectores disponibles:
 
 | Recolector | Comando |

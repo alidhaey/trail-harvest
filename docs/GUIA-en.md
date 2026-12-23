@@ -1,0 +1,323 @@
+# Getting started guide
+
+> English translation of [GUIA.md](GUIA.md). The Spanish version is the
+> reference: if they differ, it is the one that is up to date.
+
+For anyone new to trail-harvest: what it does, how to set it up the first
+time and which cases it covers. The details of each command (every option,
+exit codes, data format) are in the [README](../README-en.md); this guide
+covers only what you need to get started.
+
+---
+
+## 1. What it does
+
+Your workouts are on Garmin Connect or Strava, and your chess games on
+Lichess, Chess.com or FICS. They are yours, but they live on someone else's
+servers: if a platform shuts down, changes its terms or you lose the
+account, they go with it.
+
+**trail-harvest brings a copy of that data to your own machine and keeps it
+up to date.** It is a personal, command-line application that runs on your
+PC or on a server of yours (a cloud one too).
+
+- **It keeps the originals exactly as each platform provides them** (for
+  example, the FIT file from your Garmin watch), plus an index in an SQLite
+  database so you know what you have.
+- **It only downloads what is missing.** The first run fetches your whole
+  history; later runs, only what is new.
+- **It never deletes** anything it has downloaded.
+- **It does not upload your data anywhere.** It only talks to the platforms
+  to read your account, within their usage limits.
+
+What it is **not**: it is not an app for charts or training analysis. It is
+the store. What it keeps is in open formats (FIT, GPX, JSON, PGN, SQLite)
+that you can open with other programs.
+
+### Five ideas worth knowing from the start
+
+1. **Everything goes into one data folder** (in this guide,
+   `~/datos/trail-harvest`). Always use the same one for every source.
+2. **It can be stopped and restarted.** If the network drops, you shut the
+   machine down or press Ctrl+C, run the same command again: it carries on
+   where it left off.
+3. **`--dry-run` shows what it would do without writing anything.** Always
+   use it the first time.
+4. **Garmin before Strava.** If your watch is a Garmin, most of your Strava
+   activities are the same ones. trail-harvest recognises them and does not
+   download them twice, but only if Garmin is already synced.
+5. **Keys and passwords are not stored in the data folder**, but in
+   `~/.config/` with permissions for you only, and they are never written
+   to the logs.
+
+---
+
+## 2. First use, step by step
+
+### What you need
+
+- Linux (or macOS) with **Python 3.12 or later**.
+- An account on at least one of the platforms: Garmin Connect, Strava,
+  Lichess, Chess.com or FICS.
+- Disk space: a few hundred megabytes for several years of workouts.
+
+### Step 1. Install
+
+```bash
+git clone <repository-url> trail-harvest
+cd trail-harvest
+python3 -m venv .venv
+.venv/bin/pip install -e .
+```
+
+(If `.venv/bin/pip` does not exist, the README explains the alternative
+under *Installation*.)
+
+The examples in this guide use two variables to keep the commands short.
+Define them in each new terminal, from the `trail-harvest` folder:
+
+```bash
+PY=.venv/bin/python
+DATA=~/datos/trail-harvest      # your data folder (created automatically)
+```
+
+### Step 2. Connect your accounts (only the ones you use)
+
+Each platform is connected once. None of these commands takes the password
+as an argument: they ask for it without showing it.
+
+| Platform | What you need | Command |
+|---|---|---|
+| Garmin Connect | A *Personal API* key, created in your Garmin account | `$PY -m trail_harvest.collectors.garmin api-key` |
+| Strava | Your own "app", created at strava.com/settings/api (free, two minutes) | `$PY -m trail_harvest.collectors.strava auth --client-id YOUR_CLIENT_ID` |
+| Lichess | A token with no permissions, created in your Lichess account (it tells it your username; without it you must give `--user` on every sync and `sync --all` cannot run it) | `$PY -m trail_harvest.collectors.lichess token` |
+| Chess.com | Just your username | `$PY -m trail_harvest.collectors.chesscom user YOUR_USERNAME` |
+| FICS | Just your username | `$PY -m trail_harvest.collectors.fics user YOUR_USERNAME` |
+
+The README walks through each case: where to create the Garmin key, which
+box to tick on Strava to include your private activities, and so on.
+
+### Step 3. Look before downloading
+
+```bash
+$PY -m trail_harvest.collectors.garmin sync --data-dir $DATA --since 2026-12-01 --dry-run
+```
+
+It shows which activities it would download since that date. **It writes
+nothing**: no files, no database, no log.
+
+### Step 4. A small first download
+
+```bash
+$PY -m trail_harvest.collectors.garmin sync --data-dir $DATA --since 2026-12-01 --limit 2 -v
+ls -R $DATA/garmin | head -20
+```
+
+It downloads just two activities and shows where they went. If the command
+ends without errors (`echo $?` prints `0`), everything is connected.
+
+### Step 5. Fetch the whole history
+
+```bash
+$PY -m trail_harvest.collectors.garmin sync --data-dir $DATA --full
+$PY -m trail_harvest sync --all --data-dir $DATA
+```
+
+The first command goes through **all** your Garmin history (`--full`;
+without it, Garmin only looks for what is new since the last known
+activity). The second runs the other sources, one after another, and from
+then on it is the only command you need to catch up.
+
+The first time can take hours if you have years of activities: it goes
+slowly on purpose so as not to overload the platforms. If it stops, run the
+same command again.
+
+If you do not use Garmin, skip the first command. If you only use some
+sources, name them: `sync strava lichess --data-dir $DATA`.
+
+### Step 6. See how it went
+
+```bash
+$PY -m trail_harvest status --data-dir $DATA
+```
+
+A summary in under a second: how many activities and games you have, when
+the last sync was and whether anything needs your attention.
+
+---
+
+## 3. Cases it covers
+
+### Keep all your Garmin activities
+
+```bash
+$PY -m trail_harvest.collectors.garmin sync --data-dir $DATA --full
+```
+
+It goes through your whole Garmin Connect history and keeps, for each
+activity, the **original file from your watch** (FIT) and its summary. It
+manages about 350–400 activities an hour; a thousand activities take about
+3 hours. If Garmin asks it to slow down, it slows down by itself.
+
+Result: one folder per activity, organised by year and month.
+
+```
+~/datos/trail-harvest/garmin/activities/2026/12/<id>/
+├── original.fit      # what your watch recorded
+└── summary.json      # distance, time, sport type…
+```
+
+### Keep your Strava activities (what is not on Garmin)
+
+```bash
+$PY -m trail_harvest.collectors.strava sync --data-dir $DATA
+```
+
+Meant for anyone who has used **other watches or the Strava app** as well
+as Garmin. It lists your whole Strava history and:
+
+- activities that came from Garmin are **recognised and linked**, without
+  downloading them again;
+- the rest (from a Polar, from the phone app…) are **downloaded**: detail,
+  GPS track (as GPX), laps, heart rate.
+
+Strava allows about 330 downloaded activities a day. If you have more, the
+command stops by itself and finishes over the following days.
+
+### Keep your chess games and gather them in a single PGN
+
+```bash
+$PY -m trail_harvest sync lichess chesscom fics --data-dir $DATA
+$PY -m trail_harvest consolidate --data-dir $DATA
+```
+
+The first command fetches all your games from each platform. The second
+creates `consolidate/chess.pgn`: **all your games together in a single
+file**, sorted by date, ready to open in any chess program. Each game says
+which platform it comes from.
+
+`consolidate` only reads what was downloaded: if you delete the PGN, it is
+generated again without asking the platforms for anything.
+
+### Keep everything up to date without thinking about it
+
+With systemd (Linux's service manager), trail-harvest runs by itself **5
+minutes after the machine starts**: it syncs every source and regenerates
+the PGN. It is installed once:
+
+```bash
+systemctl --user link   "$PWD/deploy/systemd/trail-harvest.service"
+systemctl --user enable "$PWD/deploy/systemd/trail-harvest.timer"
+loginctl enable-linger "$USER"
+```
+
+On a server that never restarts, it is better to run it daily (see
+[below](#4-on-a-pc-or-on-a-server)).
+
+### Make a backup on another disk
+
+```bash
+$PY -m trail_harvest backup --data-dir $DATA --output /media/usb/trail-harvest-backup
+```
+
+It copies the database and all the originals to another disk (a USB drive,
+a NAS). The first time it copies everything; after that, only what is new.
+It never deletes anything from the destination, and it warns you if the
+destination is on the same physical disk as the data (that does not
+protect against a disk failure).
+
+### Check that everything is fine
+
+```bash
+$PY -m trail_harvest status --data-dir $DATA   # quick summary
+$PY -m trail_harvest verify --data-dir $DATA   # thorough check
+```
+
+`verify` checks that every file is still there and unchanged (with its
+sha256 fingerprint), that the database is healthy and that it matches what
+is on disk. It takes a few seconds. Both commands only read: they change
+nothing.
+
+### Recover the data after a disaster
+
+If you lose the disk, the backup is restored into a new folder and checked
+with `verify`. The exact steps are in the README (*Backup* section). The
+platform keys are not in the backup: you connect the accounts again as in
+[step 2](#step-2-connect-your-accounts-only-the-ones-you-use).
+
+---
+
+## 4. On a PC or on a server
+
+trail-harvest works the same on both. What changes:
+
+| | PC | Server (cloud too) |
+|---|---|---|
+| When it runs | At start-up (the included timer) | Better daily: a server hardly ever restarts |
+| Connecting Strava | `auth` opens the browser | `auth --manual`: it gives you an address to open on another machine |
+| Connecting Garmin | `api-key` asks for it at the keyboard | The same (or via standard input, from a password manager) |
+| Backup | To a USB drive or a NAS | To another volume, or to another machine mounted as a folder |
+
+**Running it daily on a server.** The included timer only fires at
+start-up. To add a daily run without touching the repository files:
+
+```bash
+systemctl --user edit trail-harvest.timer
+```
+
+and write:
+
+```ini
+[Timer]
+OnCalendar=daily
+Persistent=true
+```
+
+**Privacy in the cloud.** On someone else's server, the provider has
+physical access to the disk. If that worries you, use an encrypted volume
+for the data folder.
+
+---
+
+## 5. Where your data ends up
+
+```
+~/datos/trail-harvest/
+├── trail-harvest.db     # the index: what there is, where it came from, what is missing
+├── garmin/              # Garmin originals, one folder per activity
+├── strava/              # only the activities that were not on Garmin
+├── chess/               # raw games, one file per month and platform
+├── consolidate/         # derived files, such as chess.pgn (regenerated)
+└── logs/                # what happened in each run
+```
+
+Keys and tokens are kept separately, in `~/.config/` (permissions for you
+only).
+
+---
+
+## 6. If something goes wrong
+
+Each command ends with a code that says what happened (`echo $?` right
+after). The most common ones:
+
+| Code | What it means | What to do |
+|---|---|---|
+| 0 | All good | Nothing |
+| 1 | It finished, but something failed | Run it again: what failed is retried |
+| 3 | The session or the key is no longer valid | Connect that account again (step 2) |
+| 4 | Another run is already in progress | Wait for it to finish |
+| 75 | The platform asks to wait (usage limit) | Run it again later: progress is saved |
+| 130 | Interrupted (Ctrl+C) | Run it again whenever you like |
+
+The log of each run, with every detail and no passwords, is in
+`~/datos/trail-harvest/logs/`.
+
+---
+
+## 7. Where to go next
+
+- [README](../README-en.md): every command with its scenarios and options,
+  the configuration file and the data format.
+- [ROADMAP](../ROADMAP-en.md): what the application does today and what it
+  will do.
