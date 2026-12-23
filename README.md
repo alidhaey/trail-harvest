@@ -617,7 +617,10 @@ $TS relink --data-dir $DATA
      no coincida (actividades recortadas en una de las dos plataformas); o
      **±15 min** si Strava dice que viene de Garmin (`external_id garmin_*` o
      dispositivo Garmin), porque en natación en piscina el inicio difiere unos
-     minutos; o ±60 s con la misma duración (±5 %, o ±60 s en las cortas).
+     minutos, pero solo si es del mismo deporte y la única actividad de
+     Garmin en esa ventana (B-008: una sesión de fuerza no se toma por el
+     ciclismo que vino después); o ±60 s con la misma duración (±5 %, o
+     ±60 s en las cortas).
 
   Solo cuenta como duplicado una actividad de Garmin **ya descargada con su
   original** (`original.zip`, `.fit`, `.gpx` o `.tcx`). Si la de Garmin está
