@@ -175,22 +175,7 @@ behind options.
 
 ### Bugs
 
-#### B-008 · False duplicate positive in the extended Strava → Garmin window
-- Status: idea · Created: 2026-12-23 · Origin: external technical review
-
-- Symptom: a Strava activity recorded with a Garmin is linked to a
-  different Garmin activity and is not downloaded.
-- How to reproduce: Garmin only has a 5 min strength session at 18:30;
-  Strava lists a 60 min `Ride` at 18:41 with `garmin_ping_<n>` (the Garmin
-  ride is not in the DB yet: Garmin failed and `sync --all` carried on, or
-  Strava was run first) → `find_garmin_duplicate` returns the strength one
-  (`start_time`).
-- Cause: with Garmin origin the window becomes ±15 min and the nearest
-  candidate is accepted without checking duration, type or whether there is
-  another candidate. A wrong link is permanent: `relink` only reviews
-  exclusives with a folder. The real data has 8 strength → indoor cycling
-  pairs less than 15 min apart (linked correctly today via
-  `garmin_push_<id>`).
+_(None open.)_
 
 ---
 
@@ -1057,6 +1042,33 @@ Found and fixed during development, before the commit indicated.
   the log.
 - Fix: they are passed to `_store` in a separate list; test in
   `test_fics_gamebot.py`.
+
+#### B-008 · False duplicate positive in the extended Strava → Garmin window
+- Closed: 2026-12-23 · Branch: `fix/B-008-ventana-ampliada` · Commit: `5e4de53`
+
+- Symptom: a Strava activity recorded with a Garmin is linked to a
+  different Garmin activity and is not downloaded.
+- How to reproduce: Garmin only has a 5 min strength session at 18:30;
+  Strava lists a 60 min `Ride` at 18:41 with `garmin_ping_<n>` (the Garmin
+  ride is not in the DB yet: Garmin failed and `sync --all` carried on, or
+  Strava was run first) → `find_garmin_duplicate` returns the strength one
+  (`start_time`).
+- Cause: with Garmin origin the window becomes ±15 min and the nearest
+  candidate is accepted without checking duration, type or whether there is
+  another candidate. A wrong link is permanent: `relink` only reviews
+  exclusives with a folder. The real data has 8 strength → indoor cycling
+  pairs less than 15 min apart (linked correctly today via
+  `garmin_push_<id>`).
+- Fix: outside the strong rules (same second; ±60 s with the same
+  duration), the extended window requires the same sport family
+  (`sport_family`: swimming, rowing/kayak, cycling, running, walking,
+  strength) and that it is the only Garmin activity in the window;
+  otherwise the Strava one is downloaded. 30 tests in
+  `test_strava_sync.py` (26 from the family table with the real types);
+  README and DESARROLLO (`f54bdb2`). With the copy of the real DB: the 868
+  links come out the same and no exclusive changes. No real activity was
+  affected: the 6 links that used the window are swims with no other
+  candidate.
 
 #### B-009 · Linked to a Garmin activity whose original was never downloaded
 - Closed: 2026-12-23 · Branch: `fix/B-009-enlace-sin-original` · Commit: `591c2b8`

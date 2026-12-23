@@ -175,21 +175,7 @@ esquema. Lo costoso, solo con opciones.
 
 ### Bugs
 
-#### B-008 · Falso positivo de duplicado en la ventana ampliada de Strava → Garmin
-- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
-
-- Síntoma: una actividad de Strava grabada con un Garmin se enlaza con otra
-  actividad de Garmin distinta y no se descarga.
-- Cómo reproducirlo: Garmin tiene solo una sesión de fuerza de 5 min a las
-  18:30; Strava lista un `Ride` de 60 min a las 18:41 con
-  `garmin_ping_<n>` (el ciclismo de Garmin aún no está en la BD: Garmin
-  falló y `sync --all` siguió, o Strava se lanzó antes) →
-  `find_garmin_duplicate` devuelve la de fuerza (`start_time`).
-- Causa: con origen Garmin la ventana pasa a ±15 min y se acepta el
-  candidato más cercano sin mirar duración, tipo ni si hay otro candidato.
-  Un enlace erróneo es permanente: `relink` solo revisa exclusivas con
-  carpeta. En los datos reales hay 8 pares fuerza → ciclismo en sala a
-  menos de 15 min (hoy enlazados bien por `garmin_push_<id>`).
+_(Ninguno abierto.)_
 
 ---
 
@@ -1027,6 +1013,31 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
   escribir el log.
 - Corrección: se pasan a `_store` en una lista aparte; test en
   `test_fics_gamebot.py`.
+
+#### B-008 · Falso positivo de duplicado en la ventana ampliada de Strava → Garmin
+- Cerrada: 2026-12-23 · Rama: `fix/B-008-ventana-ampliada` · Commit: `5e4de53`
+
+- Síntoma: una actividad de Strava grabada con un Garmin se enlaza con otra
+  actividad de Garmin distinta y no se descarga.
+- Cómo reproducirlo: Garmin tiene solo una sesión de fuerza de 5 min a las
+  18:30; Strava lista un `Ride` de 60 min a las 18:41 con
+  `garmin_ping_<n>` (el ciclismo de Garmin aún no está en la BD: Garmin
+  falló y `sync --all` siguió, o Strava se lanzó antes) →
+  `find_garmin_duplicate` devuelve la de fuerza (`start_time`).
+- Causa: con origen Garmin la ventana pasa a ±15 min y se acepta el
+  candidato más cercano sin mirar duración, tipo ni si hay otro candidato.
+  Un enlace erróneo es permanente: `relink` solo revisa exclusivas con
+  carpeta. En los datos reales hay 8 pares fuerza → ciclismo en sala a
+  menos de 15 min (hoy enlazados bien por `garmin_push_<id>`).
+- Corrección: fuera de las reglas fuertes (mismo segundo; ±60 s con la
+  misma duración), la ventana ampliada exige la misma familia de deporte
+  (`sport_family`: natación, remo/kayak, ciclismo, carrera, caminata,
+  fuerza) y que sea la única actividad de Garmin en la ventana; si no, la
+  de Strava se descarga. 30 tests en `test_strava_sync.py` (26 de la tabla
+  de familias con los tipos reales); README y DESARROLLO (`f54bdb2`). Con
+  la copia de la BD real: los 868 enlaces salen iguales y ninguna
+  exclusiva cambia. Ninguna actividad real estaba afectada: los 6 enlaces
+  que usaban la ventana son nataciones sin otro candidato.
 
 #### B-009 · Se enlaza con una actividad de Garmin sin original descargado
 - Cerrada: 2026-12-23 · Rama: `fix/B-009-enlace-sin-original` · Commit: `591c2b8`
