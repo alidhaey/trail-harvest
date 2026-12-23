@@ -568,7 +568,7 @@ sqlite3 $DATA/trail-harvest.db "UPDATE activities SET status = 'pending', attemp
 
 Garmin duplicates are looked for when listing and right before downloading.
 If an activity was downloaded as exclusive and Garmin **later** fetches the
-same one (or the duplicate rules improve), it stays unlinked. `relink` goes
+same one or its original (or the duplicate rules improve), it stays unlinked. `relink` goes
 over them **locally**, without requesting anything from Strava or needing
 authorization:
 
@@ -639,6 +639,13 @@ $TS relink --data-dir $DATA
      or a Garmin device), because in pool swimming the start differs by a
      few minutes; or ±60 s with the same duration (±5 %, or ±60 s for short
      ones).
+
+  Only a Garmin activity **already downloaded with its original**
+  (`original.zip`, `.fit`, `.gpx` or `.tcx`) counts as a duplicate. If the
+  Garmin one is pending, failed or was downloaded without its original, the
+  Strava one is downloaded anyway: it may be the only copy, and a temporary
+  duplicate is better than losing data (B-009). Once the Garmin original
+  arrives, `relink` links it and keeps its files.
 
   In your data (2026-12-12): 1200 activities, 864 linked (544 by
   `external_id`, 320 by time) and 336 exclusive, all from 2017–2019 (Polar).

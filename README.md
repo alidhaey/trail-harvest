@@ -552,7 +552,7 @@ sqlite3 $DATA/trail-harvest.db "UPDATE activities SET status = 'pending', attemp
 
 Los duplicados de Garmin se buscan al listar y justo antes de descargar. Si
 una actividad se descargó como exclusiva y **después** Garmin trae la misma
-(o mejoran las reglas de duplicado), se queda sin enlazar. `relink` las
+o su original (o mejoran las reglas de duplicado), se queda sin enlazar. `relink` las
 repasa **en local**, sin pedir nada a Strava ni necesitar autorización:
 
 ```bash
@@ -618,6 +618,13 @@ $TS relink --data-dir $DATA
      **±15 min** si Strava dice que viene de Garmin (`external_id garmin_*` o
      dispositivo Garmin), porque en natación en piscina el inicio difiere unos
      minutos; o ±60 s con la misma duración (±5 %, o ±60 s en las cortas).
+
+  Solo cuenta como duplicado una actividad de Garmin **ya descargada con su
+  original** (`original.zip`, `.fit`, `.gpx` o `.tcx`). Si la de Garmin está
+  pendiente, falló o se descargó sin original, la de Strava se descarga
+  igualmente: puede ser la única copia, y es preferible un duplicado
+  temporal a perder datos (B-009). Cuando llegue el original de Garmin,
+  `relink` la enlaza conservando sus ficheros.
 
   En tus datos (2026-12-12): 1200 actividades, 864 enlazadas (544 por
   `external_id`, 320 por hora) y 336 exclusivas, todas de 2017–2019 (Polar).
