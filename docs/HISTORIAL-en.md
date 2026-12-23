@@ -888,6 +888,22 @@ chess (raw files) and Garmin and Strava exclusives (`summary.json`,
   `rebuild-index` was not done (the 866 linked duplicates require querying
   Strava again).
 
+### F-045 · Separate roadmap, TODO and history
+- Status: implemented · Created: 2026-12-23 · Origin: conversation
+- Closed: 2026-12-23 · Branch: `feature/F-045-roadmap-historial` · Commit: `25788dd`
+
+`TODO.md` had 1,127 lines, almost all of them closed entries, and did not
+show what the application does or the order of what is pending.
+- [x] `ROADMAP.md`: what the application does and will do, by area, with
+      the status of each capability and its entries.
+- [x] `TODO.md`: only what is open, in order of priority.
+- [x] `docs/HISTORIAL.md`: the closed entries, moved as they were (only the
+      heading goes up one level).
+- [x] The same in English (`-en`) and the links in README and DESARROLLO.
+- Decided (2026-12-23): history in a separate file, also in English.
+- Checked with a script that the text of the 54 entries (47 closed and 7
+  open) is complete in the new files.
+
 ## Bugs
 
 Found and fixed during development, before the commit indicated.

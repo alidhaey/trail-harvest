@@ -60,19 +60,6 @@ Description, decisions, tasks (- [ ]).
 
 ## Features and ideas
 
-### F-045 · Separate roadmap, TODO and history
-- Status: in progress · Created: 2026-12-23 · Origin: conversation · Branch: `feature/F-045-roadmap-historial`
-
-`TODO.md` had 1,127 lines, almost all of them closed entries, and did not
-show what the application does or the order of what is pending.
-- [ ] `ROADMAP.md`: what the application does and will do, by area, with
-      the status of each capability and its entries.
-- [ ] `TODO.md`: only what is open, in order of priority.
-- [ ] `docs/HISTORIAL.md`: the closed entries, moved as they were (only the
-      heading goes up one level).
-- [ ] The same in English (`-en`) and the links in README and DESARROLLO.
-- Decided (2026-12-23): history in a separate file, also in English.
-
 ### F-042 · Continuous integration (GitHub Actions)
 - Status: idea · Created: 2026-12-23 · Origin: external technical review
 

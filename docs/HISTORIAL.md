@@ -852,6 +852,22 @@ desde disco: ajedrez (ficheros en bruto) y Garmin y exclusivas de Strava
   primer backup real a otro dispositivo. `rebuild-index` no se ha hecho
   (los 866 duplicados enlazados exigen volver a consultar Strava).
 
+### F-045 · Roadmap, TODO e historial por separado
+- Estado: implementada · Creada: 2026-12-23 · Origen: conversación
+- Cerrada: 2026-12-23 · Rama: `feature/F-045-roadmap-historial` · Commit: `25788dd`
+
+`TODO.md` tenía 1.127 líneas, casi todas de entradas cerradas, y no dejaba
+ver qué hace la aplicación ni el orden de lo pendiente.
+- [x] `ROADMAP.md`: qué hace la aplicación y qué hará, por áreas, con el
+      estado de cada capacidad y sus entradas.
+- [x] `TODO.md`: solo lo abierto, por orden de prioridad.
+- [x] `docs/HISTORIAL.md`: las entradas cerradas, movidas tal cual (solo
+      sube un nivel el encabezado).
+- [x] Lo mismo en inglés (`-en`) y los enlaces de README y DESARROLLO.
+- Decidido (2026-12-23): historial en un fichero aparte, también en inglés.
+- Comprobado con un script que el texto de las 54 entradas (47 cerradas y
+  7 abiertas) está entero en los ficheros nuevos.
+
 ## Bugs
 
 Detectados y corregidos durante el desarrollo, antes del commit indicado.

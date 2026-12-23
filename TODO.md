@@ -55,19 +55,6 @@ Descripción, decisiones, tareas (- [ ]).
 
 ## Funcionalidades e ideas
 
-### F-045 · Roadmap, TODO e historial por separado
-- Estado: en curso · Creada: 2026-12-23 · Origen: conversación · Rama: `feature/F-045-roadmap-historial`
-
-`TODO.md` tenía 1.127 líneas, casi todas de entradas cerradas, y no dejaba
-ver qué hace la aplicación ni el orden de lo pendiente.
-- [ ] `ROADMAP.md`: qué hace la aplicación y qué hará, por áreas, con el
-      estado de cada capacidad y sus entradas.
-- [ ] `TODO.md`: solo lo abierto, por orden de prioridad.
-- [ ] `docs/HISTORIAL.md`: las entradas cerradas, movidas tal cual (solo
-      sube un nivel el encabezado).
-- [ ] Lo mismo en inglés (`-en`) y los enlaces de README y DESARROLLO.
-- Decidido (2026-12-23): historial en un fichero aparte, también en inglés.
-
 ### F-042 · Integración continua (GitHub Actions)
 - Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
 
