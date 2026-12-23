@@ -14,11 +14,14 @@ from __future__ import annotations
 import argparse
 import logging
 import signal
+import sqlite3
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import FrameType
+from typing import NamedTuple
 
+from .common import db
 from .common.logging_setup import setup_logging
 from .common.runner import (
     EXIT_AUTH,
@@ -178,11 +181,12 @@ def run_all(
             log.error("Opciones no válidas para %s (sección [%s] del fichero): %s", source, source, " ".join(argv[3:]))
             return EXIT_USAGE
 
-    results: list[tuple[str, int]] = []
+    results: list[tuple[str, int, RunCounts | None]] = []
     for source, argv in runs:
         _own_logging(args, data_dir)  # el recolector anterior dejó el logging en su fichero
         log.info("")
         log.info("══ %s ══", source)
+        last_id = _last_run_id(data_dir, source)
         try:
             code = collectors[source][0](argv)
         except SystemExit as e:
@@ -193,7 +197,7 @@ def run_all(
             _own_logging(args, data_dir)
             log.exception("Error inesperado en %s", source)
             code = EXIT_ITEMS_FAILED
-        results.append((source, code))
+        results.append((source, code, _run_counts(data_dir, source, last_id)))
         if code == EXIT_INTERRUPTED:
             break
 
@@ -201,15 +205,72 @@ def run_all(
     return report(results, [s for s, _ in runs])
 
 
-def report(results: list[tuple[str, int]], planned: list[str]) -> int:
-    """Resumen por fuente. Devuelve 0 si todas fueron bien; si no, el primer código distinto de 0."""
+class RunCounts(NamedTuple):
+    """Novedades de una ejecución, tal como el recolector las dejó en ``sync_runs``."""
+
+    found: int
+    downloaded: int
+    failed: int
+
+
+def _last_run_id(data_dir: Path, source: str) -> int | None:
+    """Id de la última fila de ``sync_runs`` de la fuente (0 si no hay); ``None`` si no se puede leer."""
+    path = db.db_path(data_dir)
+    if not path.is_file():
+        return 0  # aún no hay BD: cualquier fila que cree el recolector es suya
+    try:
+        conn = db.connect(path, readonly=True)
+        try:
+            row = conn.execute("SELECT MAX(id) FROM sync_runs WHERE source = ?", (source,)).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    return int(row[0] or 0)
+
+
+def _run_counts(data_dir: Path, source: str, after_id: int | None) -> RunCounts | None:
+    """Recuento de la ejecución que acaba de hacer la fuente (la fila de ``sync_runs`` posterior a ``after_id``).
+
+    ``None`` si no la hay (el recolector paró antes de registrarla, p. ej. por
+    el lock o la autenticación) o si la BD no se puede leer: el resumen solo
+    muestra entonces el código de salida.
+    """
+    path = db.db_path(data_dir)
+    if after_id is None or not path.is_file():
+        return None
+    try:
+        conn = db.connect(path, readonly=True)
+        try:
+            row = conn.execute(
+                "SELECT found, downloaded, failed FROM sync_runs WHERE source = ? AND id > ? ORDER BY id DESC LIMIT 1",
+                (source, after_id),
+            ).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    return RunCounts(int(row[0]), int(row[1]), int(row[2])) if row else None
+
+
+def _counts_text(counts: RunCounts | None) -> str:
+    if counts is None:
+        return ""
+    text = f" · {counts.found} nuevas, {counts.downloaded} descargadas"
+    if counts.failed:
+        text += f", {counts.failed} fallidas"
+    return text
+
+
+def report(results: list[tuple[str, int, RunCounts | None]], planned: list[str]) -> int:
+    """Resumen por fuente: código de salida y novedades. Devuelve 0 si todas fueron bien; si no, el primer código distinto de 0."""
     log.info("")
     log.info("── Resumen (sync de %d fuentes) ─────────────", len(planned))
-    for source, code in results:
-        log.info("%-9s: %3d  %s", source, code, EXIT_TEXT.get(code, "error"))
+    for source, code, counts in results:
+        log.info("%-9s: %3d  %s%s", source, code, EXIT_TEXT.get(code, "error"), _counts_text(counts))
     for source in planned[len(results) :]:
         log.info("%-9s:      no se lanzó", source)
-    return next((code for _, code in results if code != EXIT_OK), EXIT_OK)
+    return next((code for _, code, _ in results if code != EXIT_OK), EXIT_OK)
 
 
 def main(argv: list[str] | None = None) -> int:

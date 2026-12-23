@@ -48,6 +48,21 @@ Descripción, decisiones, tareas (- [ ]).
 
 ### Funcionalidades e ideas
 
+#### F-038 · Novedades por fuente en el resumen de `sync --all`
+- Estado: en curso · Creada: 2026-12-23 · Origen: conversación (log `all-2026-12-23.log`) · Rama: `feature/F-038-resumen-novedades`
+
+El resumen final de `sync --all` solo mostraba el código de salida
+(`garmin   :   0  ok`), y se leía como «0 novedades» aunque la sync del
+2026-12-23 trajo 2 actividades y 30 partidas.
+- [x] `cli.run_all` anota el último id de `sync_runs` de cada fuente antes
+      de lanzarla y, al terminar, lee la fila nueva (`found`, `downloaded`,
+      `failed`) en solo lectura: `· N nuevas, M descargadas[, K fallidas]`.
+      Sin cambios en los recolectores ni en el esquema.
+- [x] Sin fila nueva (paró por el lock o la autenticación) o sin BD: solo el
+      código, como antes. Leer el recuento no crea la BD.
+- [x] Tests en `tests/test_sync_all.py`; README y README-en.
+- [ ] Probarlo con la sync real (timer o `systemctl --user start trail-harvest.service`).
+
 #### F-033 · Recorrido de las actividades de Garmin desde el FIT (GPX/GeoJSON)
 - Estado: idea · Creada: 2026-12-14 · Origen: F-018 · Fase: 2 · Depende de: F-036
 

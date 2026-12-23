@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from trail_harvest import cli
+from trail_harvest.common import db
 from trail_harvest.config import (
     DEFAULT_CONFIG_FILE,
     KNOWN_SOURCES,
@@ -244,3 +245,70 @@ def test_main_usage_errors(tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
         cli.main(["sync", "--all", "--max-cooldowns", "-1"])
     assert cli.main(["sync", "--all", "--config", str(tmp_path / "nada.toml")]) == 2
+
+
+# ---- novedades en el resumen (F-038) ------------------------------------------ #
+
+
+class RecordingCollectors(FakeCollectors):
+    """Como ``FakeCollectors``, pero cada recolector deja su fila en ``sync_runs`` como los reales."""
+
+    def __init__(self, data_dir: Path, counts: dict[str, tuple[int, int, int]], **kw: object):
+        super().__init__(**kw)  # type: ignore[arg-type]
+        self.data_dir = data_dir
+        self.counts = counts
+
+    def _main(self, source: str) -> cli.Main:
+        inner = super()._main(source)
+
+        def main(argv: list[str]) -> int:
+            if source in self.counts:
+                found, downloaded, failed = self.counts[source]
+                conn = db.connect(db.db_path(self.data_dir))
+                db.migrate(conn)
+                run_id = db.start_run(conn, source, "sync", {})
+                db.finish_run(
+                    conn, run_id, found=found, downloaded=downloaded, failed=failed,
+                    pending_remaining=0, stopped_reason=None, exit_code=0,
+                )
+                conn.close()
+            return inner(argv)
+
+        return main
+
+
+def _summary(out: str) -> dict[str, str]:
+    lines = out.split("── Resumen (sync de")[1].splitlines()[1:]
+    return {line.split(":")[0].strip(): line for line in lines if ":" in line}
+
+
+def test_summary_shows_new_items_per_source(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # Una ejecución anterior de garmin no debe contarse como de esta.
+    conn = db.connect(db.db_path(tmp_path))
+    db.migrate(conn)
+    old = db.start_run(conn, "garmin", "sync", {})
+    db.finish_run(conn, old, found=7, downloaded=7, failed=0, pending_remaining=0, stopped_reason=None, exit_code=0)
+    conn.close()
+
+    fakes = RecordingCollectors(
+        tmp_path,
+        {"garmin": (2, 2, 0), "strava": (2, 0, 0), "lichess": (9, 8, 1), "chesscom": (0, 0, 0)},
+        codes={"lichess": 1},
+    )
+    assert _run(["sync", "--all", "--data-dir", str(tmp_path)], Config(), fakes) == 1
+    s = _summary(capsys.readouterr().out)
+    assert s["garmin"].endswith("0  ok · 2 nuevas, 2 descargadas")
+    assert s["strava"].endswith("ok · 2 nuevas, 0 descargadas")
+    assert s["lichess"].endswith("· 9 nuevas, 8 descargadas, 1 fallidas")
+    assert s["chesscom"].endswith("ok · 0 nuevas, 0 descargadas")
+    # fics no dejó fila (p. ej. paró por el lock o la autenticación): solo el código.
+    assert s["fics"].endswith("0  ok")
+    assert (tmp_path / "logs").is_dir()
+
+
+def test_summary_without_database(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    fakes = FakeCollectors()
+    assert _run(["sync", "--all", "--data-dir", str(tmp_path)], Config(), fakes) == 0
+    s = _summary(capsys.readouterr().out)
+    assert all(line.endswith("0  ok") for line in s.values())
+    assert not db.db_path(tmp_path).exists()  # leer el recuento no crea la BD

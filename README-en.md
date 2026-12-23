@@ -1126,7 +1126,18 @@ log and its summary. You need to have done each one's authentication first
 (`api-key`, `auth`, `token`, `user`).
 
 - **One failing does not stop the others.** At the end, a summary with each
-  source's exit code. `sync --all` exits with 0 if all of them went well
+  source's exit code and what it brought, read from the row each collector
+  leaves in `sync_runs`:
+
+  ```text
+  garmin   :   0  ok · 2 nuevas, 2 descargadas
+  strava   :   0  ok · 2 nuevas, 0 descargadas
+  ```
+
+  The number is the **exit code** (0 = ok), not the new items. In Strava,
+  new activities already in Garmin are linked, not downloaded (hence
+  "0 descargadas"). If a collector stops before recording its run (lock,
+  authentication), only the code is shown. `sync --all` exits with 0 if all of them went well
   and, otherwise, with the first non-zero code (same codes as the
   collectors). Ctrl+C stops the current source and does not launch the next
   ones (code 130).

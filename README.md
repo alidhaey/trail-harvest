@@ -1093,7 +1093,18 @@ log y su resumen. Antes hay que haber hecho la autenticación de cada uno
 (`api-key`, `auth`, `token`, `user`).
 
 - **El fallo de uno no impide los demás.** Al final, un resumen con el
-  código de salida de cada fuente. `sync --all` sale con 0 si todas fueron
+  código de salida de cada fuente y sus novedades, leídas de la fila que
+  cada recolector deja en `sync_runs`:
+
+  ```text
+  garmin   :   0  ok · 2 nuevas, 2 descargadas
+  strava   :   0  ok · 2 nuevas, 0 descargadas
+  ```
+
+  El número es el **código de salida** (0 = ok), no las novedades. En
+  Strava, las nuevas que ya están en Garmin se enlazan y no se descargan
+  (de ahí «0 descargadas»). Si un recolector para antes de registrar su
+  ejecución (lock, autenticación), solo sale el código. `sync --all` sale con 0 si todas fueron
   bien y, si no, con el primer código distinto de 0 (mismos códigos que los
   recolectores). Ctrl+C para la fuente en curso y no lanza las siguientes
   (código 130).

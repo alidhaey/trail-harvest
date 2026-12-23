@@ -51,6 +51,21 @@ Description, decisions, tasks (- [ ]).
 
 ### Features and ideas
 
+#### F-038 · New items per source in the `sync --all` summary
+- Status: in progress · Created: 2026-12-23 · Origin: conversation (log `all-2026-12-23.log`) · Branch: `feature/F-038-resumen-novedades`
+
+The final `sync --all` summary only showed the exit code
+(`garmin   :   0  ok`), which read as "0 new items" even though the
+2026-12-23 sync brought 2 activities and 30 games.
+- [x] `cli.run_all` notes each source's last `sync_runs` id before launching
+      it and, when it ends, reads the new row (`found`, `downloaded`,
+      `failed`) read-only: `· N nuevas, M descargadas[, K fallidas]`.
+      No changes to the collectors or the schema.
+- [x] No new row (stopped by the lock or authentication) or no DB: only the
+      code, as before. Reading the counts does not create the DB.
+- [x] Tests in `tests/test_sync_all.py`; README and README-en.
+- [ ] Try it with the real sync (timer or `systemctl --user start trail-harvest.service`).
+
 #### F-033 · Track of Garmin activities from the FIT (GPX/GeoJSON)
 - Status: idea · Created: 2026-12-14 · Origin: F-018 · Phase: 2 · Depends on: F-036
 
