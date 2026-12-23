@@ -1193,13 +1193,21 @@ resumen las cuenta).
 - **Por defecto, solo reescribe lo que cambia:** genera el contenido y lo
   compara con el fichero; si es igual, no lo toca. Con `--full` reescribe
   todo igualmente.
+- **Nunca sustituye un fichero por otro con menos partidas** (ni por uno
+  vacío) sin pedirlo (B-010). `sync` no borra partidas, así que si la BD da
+  menos de las que ya tiene `chess.pgn` es una anomalía: BD vacía,
+  restaurada de una copia antigua, de un esquema anterior o equivocada. Deja
+  el fichero como estaba, explica el motivo (`3 → 2`) y sale con código 1,
+  también con `--full` y en `--dry-run`. Si la reducción es legítima (p. ej.
+  se borraron partidas a mano), `--allow-shrink` la permite.
 - `--dry-run`: dice qué escribiría, sin escribir nada (ni log).
 - El directorio se cambia con `consolidate_dir` en el
   [fichero de configuración](#fichero-de-configuración-opcional) (relativo
   a `data_dir` si no es absoluto). No puede ser la carpeta de datos ni estar
   en `garmin/`, `strava/`, `chess/` o `logs/`: ahí escribe `sync` (código 2).
 - Sin BD (no se ha hecho ningún `sync`), código 2. Si no puede escribir,
-  código 1.
+  si la BD no se puede leer (corrupta, o no es SQLite) o si se niega a
+  sustituir un fichero, código 1 sin tocar nada de lo consolidado.
 - Su log va a `<data-dir>/logs/consolidate-YYYY-MM-DD.log`.
 - El [servicio de systemd](#ejecución-automática-systemd) lo lanza después
   de `sync --all`.

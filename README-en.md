@@ -1229,6 +1229,13 @@ summary counts them).
 - **By default, it only rewrites what changes:** it generates the content
   and compares it with the file; if it is the same, it leaves it alone. With
   `--full` it rewrites everything anyway.
+- **It never replaces a file with one that has fewer games** (or an empty
+  one) unless asked to (B-010). `sync` does not delete games, so if the
+  database gives fewer than `chess.pgn` already has, something is wrong: an
+  empty database, one restored from an old copy, from an older schema or
+  the wrong one. It leaves the file as it was, explains why (`3 → 2`) and
+  exits with code 1, also with `--full` and in `--dry-run`. If the drop is
+  legitimate (e.g. games were deleted by hand), `--allow-shrink` allows it.
 - `--dry-run`: says what it would write, without writing anything (not even
   the log).
 - The directory is changed with `consolidate_dir` in the
@@ -1237,7 +1244,8 @@ summary counts them).
   inside `garmin/`, `strava/`, `chess/` or `logs/`: that is where `sync`
   writes (code 2).
 - Without a database (no `sync` has been run), code 2. If it cannot write,
-  code 1.
+  if the database cannot be read (corrupt, or not SQLite) or if it refuses
+  to replace a file, code 1 without touching anything consolidated.
 - Its log goes to `<data-dir>/logs/consolidate-YYYY-MM-DD.log`.
 - The [systemd service](#automatic-runs-systemd) launches it after
   `sync --all`.
