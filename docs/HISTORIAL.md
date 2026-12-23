@@ -895,6 +895,21 @@ esquema. Lo costoso, solo con opciones.
 - Las 2 actividades de Strava de la multideporte están descargadas y además
   enlazadas: `status` lo explica bajo la tabla.
 
+### F-046 · Guía de iniciación para quien no conoce trail-harvest
+- Estado: implementada · Creada: 2026-12-24 · Origen: conversación
+- Cerrada: 2026-12-24 · Rama: `feature/F-046-guia-iniciacion` · Commit: `b2afcb2`
+
+El README documenta cada comando a fondo, pero no hay un punto de entrada
+para alguien que no sabe qué es la aplicación.
+- [x] `docs/GUIA.md`: qué hace, primer uso paso a paso, casos que cubre
+      (Garmin, Strava, ajedrez en un solo PGN, ejecución automática,
+      backup, comprobación y recuperación), PC frente a servidor en la
+      nube, dónde quedan los datos y qué hacer con cada código de salida.
+- [x] `docs/GUIA-en.md`, y un enlace al principio de los dos README.
+- Enfoque: instructivo sin abrumar; las opciones completas se dejan al
+  README.
+- Comprobado con `--help` que existen todas las opciones citadas.
+
 ## Bugs
 
 Detectados y corregidos durante el desarrollo, antes del commit indicado.

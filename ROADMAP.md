@@ -83,6 +83,7 @@ Orden de [TODO.md](TODO.md); lo decide el usuario.
 | Documentación por escenarios (README) y de desarrollo (DESARROLLO) | hecho | F-003 |
 | Licencia GPLv3 | hecho | F-037 |
 | Roadmap, TODO e historial por separado | hecho | F-045 |
+| Guía de iniciación para quien no conoce la aplicación | hecho | F-046 |
 | Renombrar el proyecto | descartado: el nombre forma parte del contrato de datos | F-008 |
 
 Las entradas `dividida` (F-005, F-007, F-012, F-014, F-018, F-024, F-029,

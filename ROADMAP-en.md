@@ -87,6 +87,7 @@ Order of [TODO-en.md](TODO-en.md); the user decides it.
 | Documentation by scenario (README) and for development (DESARROLLO) | done | F-003 |
 | GPLv3 licence | done | F-037 |
 | Separate roadmap, TODO and history | done | F-045 |
+| Getting started guide for anyone new to the application | done | F-046 |
 | Rename the project | discarded: the name is part of the data contract | F-008 |
 
 The `split` entries (F-005, F-007, F-012, F-014, F-018, F-024, F-029,

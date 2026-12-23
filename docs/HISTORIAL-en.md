@@ -931,6 +931,21 @@ behind options.
 - The 2 Strava activities of the multisport one are downloaded and also
   linked: `status` explains it under the table.
 
+### F-046 · Getting started guide for anyone new to trail-harvest
+- Status: implemented · Created: 2026-12-24 · Origin: conversation
+- Closed: 2026-12-24 · Branch: `feature/F-046-guia-iniciacion` · Commit: `b2afcb2`
+
+The README documents every command in depth, but there is no entry point
+for someone who does not know what the application is.
+- [x] `docs/GUIA.md`: what it does, first use step by step, cases it
+      covers (Garmin, Strava, chess in a single PGN, automatic runs,
+      backup, checking and recovery), PC versus cloud server, where the
+      data ends up and what to do with each exit code.
+- [x] `docs/GUIA-en.md`, and a link at the top of both READMEs.
+- Approach: instructive without overwhelming; the full options are left
+  to the README.
+- Checked with `--help` that every option cited exists.
+
 ## Bugs
 
 Found and fixed during development, before the commit indicated.
