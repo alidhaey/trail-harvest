@@ -134,27 +134,12 @@ y el motivo de la decisión, para poder auditar y reevaluar los enlaces.
 - [ ] Decidir el almacenamiento: columnas nuevas en `activity_links`
       (migración v4, solo `ADD COLUMN`; el `CHECK` de `method` exige
       reconstruir la tabla si se añaden métodos) o tabla aparte.
-- [ ] Auditoría de los enlaces existentes en solo lectura, sin modificarlos
-      (puede vivir en F-040).
+- [x] Auditoría de los enlaces existentes en solo lectura, sin modificarlos:
+      `verify` (F-040) los recalcula con las reglas actuales
+      (`link.rule_changed`).
 - Datos a 2026-12-23: 868 enlaces (546 `external_id`, 322 `start_time`),
   todos con la actividad de Garmin `done`; 6 dependen de la ventana de
   ±15 min (natación en piscina, mismo tipo y distancia).
-
-#### F-040 · `verify`: verificación de integridad en solo lectura
-- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
-
-`python -m trail_harvest verify [--source S] [--checksums] [--json]`, sin
-red y sin escribir nada: ficheros registrados que faltan o con otro tamaño
-o sha256, huérfanos, `done` sin datos válidos, enlaces incoherentes o cuyo
-original no está disponible, integridad de SQLite (`PRAGMA
-integrity_check`, `foreign_key_check`), partidas sin PGN, BD frente a los
-ficheros mensuales y `chess.pgn` frente a la BD.
-- Niveles: error, aviso, información y «esperado por diseño» (Strava
-  enlazadas sin carpeta, formatos `unavailable`, partidas de GameBot).
-- Códigos de salida para automatizar. Abrir la BD con
-  `db.connect(readonly=True)`: abrirla con `mode=ro` sin `immutable` crea
-  `-wal`/`-shm` (visto en la auditoría, como B-001).
-- Las reparaciones, si llegan, serán un comando aparte y con `--dry-run`.
 
 #### F-042 · Integración continua (GitHub Actions)
 - Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
@@ -965,6 +950,33 @@ El resumen final de `sync --all` solo mostraba el código de salida
       código, como antes. Leer el recuento no crea la BD.
 - [x] Tests en `tests/test_sync_all.py`; README y README-en.
 - Prueba real (2026-12-23): `systemctl --user start trail-harvest.service`: `sync --all` (5 fuentes, código 0), sin novedades; el resumen de `all-2026-12-23.log` muestra `· 0 nuevas, 0 descargadas` en cada fuente. Leyendo la BD real, las filas de la sync de las 13:18 dan garmin 2/2, strava 2/0, lichess 9/9 y chesscom 21/21.
+
+#### F-040 · `verify`: verificación de integridad en solo lectura
+- Estado: implementada · Creada: 2026-12-23 · Origen: revisión técnica externa
+- Cerrada: 2026-12-23 · Rama: `feature/F-040-verify` · Commit: `b4762d3`
+
+Sin red y sin escribir nada: ficheros registrados que faltan o con otro
+tamaño o sha256, huérfanos, `done` sin datos válidos, enlaces incoherentes o
+cuyo original no está disponible, integridad de SQLite, partidas sin PGN,
+BD frente a los ficheros mensuales y `chess.pgn` frente a la BD.
+- [x] `python -m trail_harvest verify [--source S…] [--quick] [--full]
+      [--strict] [--json] [--report FICHERO] [-v]`.
+- [x] Niveles error, aviso, información y esperado; códigos 0/1/2 (avisos →
+      1 solo con `--strict`).
+- [x] Sin escribir en la carpeta de datos: la BD como `immutable` (salvo
+      `-wal` con contenido o sync en curso), locks por `/proc/locks`,
+      `--report` fuera de la carpeta de datos.
+- Decidido (2026-12-23): sha256 **por defecto**; `--quick` lo omite.
+- Hecho: `trail_harvest/verify.py`, subcomando en `cli.py`; 26 tests
+  (`test_verify.py`); README (ES/EN) y DESARROLLO (`659f2cd`).
+- Con los datos reales (2026-12-23, también con `--full --strict`): 0
+  errores y 0 avisos; 4.171 ficheros con sha256 (327 MiB) en 1,5 s, 868
+  enlaces que las reglas actuales siguen creando igual, 2.813 partidas en
+  sus 98 ficheros mensuales; 1 información (la multideporte con 2 de Strava)
+  y 987 esperados (866 enlazadas, 121 formatos `unavailable`). La carpeta de
+  datos, la BD, su `-wal`/`-shm` y `logs/` quedan sin cambios (tamaño y
+  fecha).
+- Las reparaciones, si llegan, serán un comando aparte y con `--dry-run`.
 
 #### F-041 · `backup`: copia consistente de la BD y manifiesto
 - Estado: implementada · Creada: 2026-12-23 · Origen: revisión técnica externa

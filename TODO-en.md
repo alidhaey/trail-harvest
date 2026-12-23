@@ -135,27 +135,11 @@ the decision, so links can be audited and re-evaluated.
 - [ ] Decide the storage: new columns in `activity_links` (migration v4,
       `ADD COLUMN` only; the `CHECK` on `method` requires rebuilding the
       table if methods are added) or a separate table.
-- [ ] Read-only audit of existing links, without modifying them (it can
-      live in F-040).
+- [x] Read-only audit of existing links, without modifying them: `verify`
+      (F-040) recomputes them with the current rules (`link.rule_changed`).
 - Data as of 2026-12-23: 868 links (546 `external_id`, 322 `start_time`),
   all with the Garmin activity `done`; 6 rely on the ±15 min window (pool
   swimming, same type and distance).
-
-#### F-040 · `verify`: read-only integrity check
-- Status: idea · Created: 2026-12-23 · Origin: external technical review
-
-`python -m trail_harvest verify [--source S] [--checksums] [--json]`, with
-no network and writing nothing: registered files that are missing or have a
-different size or sha256, orphans, `done` without valid data, inconsistent
-links or links whose original is not available, SQLite integrity (`PRAGMA
-integrity_check`, `foreign_key_check`), games without PGN, DB versus the
-monthly files and `chess.pgn` versus the DB.
-- Levels: error, warning, information and "expected by design" (linked
-  Strava activities without a folder, `unavailable` formats, GameBot games).
-- Exit codes for automation. Open the DB with `db.connect(readonly=True)`:
-  opening it with `mode=ro` without `immutable` creates `-wal`/`-shm` (seen
-  during the audit, like B-001).
-- Repairs, if they come, will be a separate command with `--dry-run`.
 
 #### F-042 · Continuous integration (GitHub Actions)
 - Status: idea · Created: 2026-12-23 · Origin: external technical review
@@ -996,6 +980,33 @@ The final `sync --all` summary only showed the exit code
       code, as before. Reading the counts does not create the DB.
 - [x] Tests in `tests/test_sync_all.py`; README and README-en.
 - Real test (2026-12-23): `systemctl --user start trail-harvest.service`: `sync --all` (5 sources, code 0), no new items; the summary in `all-2026-12-23.log` shows `· 0 nuevas, 0 descargadas` for every source. Reading the real DB, the rows from the 13:18 sync give garmin 2/2, strava 2/0, lichess 9/9 and chesscom 21/21.
+
+#### F-040 · `verify`: read-only integrity check
+- Status: implemented · Created: 2026-12-23 · Origin: external technical review
+- Closed: 2026-12-23 · Branch: `feature/F-040-verify` · Commit: `b4762d3`
+
+With no network and writing nothing: registered files that are missing or
+have a different size or sha256, orphans, `done` without valid data,
+inconsistent links or links whose original is not available, SQLite
+integrity, games without PGN, DB versus the monthly files and `chess.pgn`
+versus the DB.
+- [x] `python -m trail_harvest verify [--source S…] [--quick] [--full]
+      [--strict] [--json] [--report FILE] [-v]`.
+- [x] Levels error, warning, info and expected; exit codes 0/1/2 (warnings →
+      1 only with `--strict`).
+- [x] Nothing written in the data folder: the DB opened as `immutable`
+      (unless `-wal` has content or a sync is running), locks via
+      `/proc/locks`, `--report` outside the data folder.
+- Decided (2026-12-23): sha256 **by default**; `--quick` skips it.
+- Done: `trail_harvest/verify.py`, subcommand in `cli.py`; 26 tests
+  (`test_verify.py`); README (ES/EN) and DESARROLLO (`659f2cd`).
+- On the real data (2026-12-23, also with `--full --strict`): 0 errors and
+  0 warnings; 4,171 files with sha256 (327 MiB) in 1.5 s, 868 links the
+  current rules still create the same way, 2,813 games in their 98 monthly
+  files; 1 info (the multisport activity with 2 Strava ones) and 987
+  expected (866 linked, 121 `unavailable` formats). The data folder, the DB,
+  its `-wal`/`-shm` and `logs/` are unchanged (size and date).
+- Repairs, if they come, will be a separate command with `--dry-run`.
 
 #### F-041 · `backup`: consistent copy of the DB and manifest
 - Status: implemented · Created: 2026-12-23 · Origin: external technical review
