@@ -67,7 +67,7 @@ that you can open with other programs.
 ### Step 1. Install
 
 ```bash
-git clone <repository-url> trail-harvest
+git clone https://github.com/alidhaey/trail-harvest.git
 cd trail-harvest
 python3 -m venv .venv
 .venv/bin/pip install -e .

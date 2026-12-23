@@ -63,7 +63,7 @@ entrenamientos. Es el almacén. Lo que guarda está en formatos abiertos
 ### Paso 1. Instalar
 
 ```bash
-git clone <url-del-repositorio> trail-harvest
+git clone https://github.com/alidhaey/trail-harvest.git
 cd trail-harvest
 python3 -m venv .venv
 .venv/bin/pip install -e .
