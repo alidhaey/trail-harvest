@@ -202,18 +202,6 @@ esquema. Lo costoso, solo con opciones.
 - Causa: `db.find_by_id` y `db.find_near_start` no miran `status` ni
   `files`.
 
-#### B-010 · `consolidate` sustituye un `chess.pgn` válido por uno vacío
-- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
-
-- Síntoma: `chess.pgn` pasa a 0 bytes y el comando sale con código 0.
-- Cómo reproducirlo: `chess.pgn` válido y una BD vacía, de esquema v2 (sin
-  `chess_games`) o v3 sin partidas (p. ej. restaurada de una copia antigua)
-  → `consolidate`.
-- Causa: `consolidate_chess` solo se salta el fichero si no hay partidas
-  **y** no existe; si existe, `write_if_changed` lo reescribe. Tampoco hay
-  protección ante una reducción grande del número de partidas, y una BD
-  corrupta (`sqlite3.DatabaseError`) acaba en traceback.
-
 ---
 
 ## Cerradas
@@ -1050,3 +1038,22 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
   escribir el log.
 - Corrección: se pasan a `_store` en una lista aparte; test en
   `test_fics_gamebot.py`.
+
+#### B-010 · `consolidate` sustituye un `chess.pgn` válido por uno vacío
+- Cerrada: 2026-12-23 · Rama: `fix/B-010-consolidate-vacio` · Commit: `e17d753`
+
+- Síntoma: `chess.pgn` pasa a 0 bytes y el comando sale con código 0.
+- Cómo reproducirlo: `chess.pgn` válido y una BD vacía, de esquema v2 (sin
+  `chess_games`) o v3 sin partidas (p. ej. restaurada de una copia antigua)
+  → `consolidate`.
+- Causa: `consolidate_chess` solo se salta el fichero si no hay partidas
+  **y** no existe; si existe, `write_if_changed` lo reescribe. Tampoco hay
+  protección ante una reducción grande del número de partidas, y una BD
+  corrupta (`sqlite3.DatabaseError`) acaba en traceback.
+- Corrección: `consolidate` cuenta las partidas del fichero existente
+  (`PlatformGameId`, o `Event` si es ajeno) y se niega a sustituirlo por
+  otro con menos (código 1, el fichero se conserva), también con `--full`
+  y en dry-run; `--allow-shrink` permite una reducción legítima. Una BD
+  ilegible acaba en código 1 sin traceback. 9 tests en
+  `test_consolidate.py`; README y DESARROLLO (`70c0f11`). Comprobado que el
+  `chess.pgn` real lleva una `PlatformGameId` por partida (2.813).

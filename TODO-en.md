@@ -203,18 +203,6 @@ behind options.
 - Cause: `db.find_by_id` and `db.find_near_start` do not look at `status`
   or `files`.
 
-#### B-010 · `consolidate` replaces a valid `chess.pgn` with an empty one
-- Status: idea · Created: 2026-12-23 · Origin: external technical review
-
-- Symptom: `chess.pgn` becomes 0 bytes and the command exits with code 0.
-- How to reproduce: valid `chess.pgn` and an empty DB, a schema v2 DB
-  (without `chess_games`) or a v3 DB without games (e.g. restored from an
-  old copy) → `consolidate`.
-- Cause: `consolidate_chess` only skips the file if there are no games
-  **and** it does not exist; if it exists, `write_if_changed` rewrites it.
-  There is no protection against a large drop in the number of games
-  either, and a corrupt DB (`sqlite3.DatabaseError`) ends in a traceback.
-
 ---
 
 ## Closed
@@ -1080,3 +1068,22 @@ Found and fixed during development, before the commit indicated.
   the log.
 - Fix: they are passed to `_store` in a separate list; test in
   `test_fics_gamebot.py`.
+
+#### B-010 · `consolidate` replaces a valid `chess.pgn` with an empty one
+- Closed: 2026-12-23 · Branch: `fix/B-010-consolidate-vacio` · Commit: `e17d753`
+
+- Symptom: `chess.pgn` becomes 0 bytes and the command exits with code 0.
+- How to reproduce: valid `chess.pgn` and an empty DB, a schema v2 DB
+  (without `chess_games`) or a v3 DB without games (e.g. restored from an
+  old copy) → `consolidate`.
+- Cause: `consolidate_chess` only skips the file if there are no games
+  **and** it does not exist; if it exists, `write_if_changed` rewrites it.
+  There is no protection against a large drop in the number of games
+  either, and a corrupt DB (`sqlite3.DatabaseError`) ends in a traceback.
+- Fix: `consolidate` counts the games in the existing file
+  (`PlatformGameId`, or `Event` if it is foreign) and refuses to replace it
+  with one that has fewer (code 1, the file is kept), also with `--full`
+  and in dry-run; `--allow-shrink` allows a legitimate drop. An unreadable
+  database ends in code 1 without a traceback. 9 tests in
+  `test_consolidate.py`; README and DESARROLLO (`70c0f11`). Checked that
+  the real `chess.pgn` carries one `PlatformGameId` per game (2,813).
