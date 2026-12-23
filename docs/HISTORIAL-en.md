@@ -945,6 +945,8 @@ for someone who does not know what the application is.
 - Approach: instructive without overwhelming; the full options are left
   to the README.
 - Checked with `--help` that every option cited exists.
+- Revised (2026-12-24, `2d2df36`): it is no longer assumed that Garmin sends
+  the activities to Strava; each combination is explained.
 
 ## Bugs
 
