@@ -1,0 +1,96 @@
+# Roadmap
+
+> English translation of [ROADMAP.md](ROADMAP.md). The Spanish version is
+> the reference: if they differ, it is the one that is up to date.
+
+What trail-harvest does and will do, at a glance. The detail of each entry
+is in [TODO-en.md](TODO-en.md) (what is pending, in order of priority) and
+in [docs/HISTORIAL-en.md](docs/HISTORIAL-en.md) (what is closed, with date,
+branch and commit). How to use each command: [README-en.md](README-en.md).
+
+**Goal:** keep locally, and for good, a copy of what is in the original
+sources (sports activities and chess games), with an SQLite database that
+another application can read, and generate consolidated files from it
+without ever touching the downloaded data.
+
+Statuses: **done** · **pending** (with its position in the TODO) ·
+**discarded**.
+
+## Next steps
+
+Order of [TODO-en.md](TODO-en.md); the user decides it.
+
+1. F-045 · Separate roadmap, TODO and history (in progress).
+2. F-042 · Continuous integration (GitHub Actions).
+3. F-043 · `status`: read-only global status.
+4. F-039 · Evidence and confidence of cross-source links (needs a decision
+   on a v4 migration).
+5. F-022 · Make use of the Strava account ZIP export.
+6. F-033 · Track of Garmin activities from the FIT.
+7. F-034 · Unified activities (Garmin + Strava).
+8. F-044 · `backup` performance on slow destinations.
+
+## Collection (phase 1)
+
+| Capability | Status | Entries |
+|---|---|---|
+| Garmin Connect: activities with their original (FIT, or GPX/TCX if imported that way) and summary | done | F-001, F-020 |
+| Garmin: authentication with the Personal API key; GPX/TCX check | done | F-002, F-016 |
+| Strava (API v3): only what is not already in Garmin is downloaded | done | F-013 |
+| Lichess, Chess.com | done | F-009, F-010, F-011 |
+| FICS: ficsgames.org with move times, and GameBot if the website does not respond | done | F-031, F-032 |
+| Adaptive pacing, respecting each provider's limits | done | F-004 |
+| Strava ZIP export: originals the API does not provide | pending (5) | F-022 |
+| Polar, Runtastic (adidas Running) | discarded: no account any more / service shut down | F-015, F-021 |
+| Tune the pacing with real data | discarded: there were no blocks | F-017 |
+| Several accounts per platform | discarded: personal system (the layout would already allow it) | F-027 |
+
+## Links and duplicates
+
+| Capability | Status | Entries |
+|---|---|---|
+| Strava → Garmin links (`activity_links`): an activity is not downloaded twice | done | F-014, F-024, B-008, B-009 |
+| `relink`: link already downloaded exclusives when their Garmin original arrives | done | F-025 |
+| Evidence and confidence of each link, to audit and re-evaluate them | pending (4) | F-039 |
+| Duplicates within a single source | discarded: none in the real data | F-028 |
+
+## Consolidation (phase 2: derived files, without touching the downloads)
+
+| Capability | Status | Entries |
+|---|---|---|
+| Common base: a separate process that only reads the database and the downloads | done | F-036 |
+| `chess.pgn`: every game in a single PGN, protected against an empty database | done | F-035, B-010 |
+| GPX/GeoJSON track of Garmin activities from the FIT | pending (6) | F-033 |
+| Unified activities (Garmin + Strava): one file per real activity | pending (7) | F-034 |
+
+## Data protection
+
+| Capability | Status | Entries |
+|---|---|---|
+| `backup`: validated database snapshot and incremental mirror of the originals | done | F-041 |
+| `verify`: integrity of the database, files, links, orphans and chess (read-only) | done | F-040 |
+| Faster `backup` on slow destinations (USB, network) | pending (8) | F-044 |
+
+## Operation
+
+| Capability | Status | Entries |
+|---|---|---|
+| Common base of the collectors (lock, `sync_runs`, dry-run, exit codes) | done | F-006 |
+| Configuration file and `sync --all`, with the news per source | done | F-007, F-026, F-038 |
+| Automatic run at boot (systemd user timer) | done | F-023 |
+| `status`: global status, fast and read-only | pending (3) | F-043 |
+| Continuous integration (tests and lint on every push) | pending (2) | F-042 |
+| Portable lock (Windows) | discarded: Linux (and macOS) is the target | F-019 |
+
+## Project
+
+| Capability | Status | Entries |
+|---|---|---|
+| Documentation by scenario (README) and for development (DESARROLLO) | done | F-003 |
+| GPLv3 licence | done | F-037 |
+| Separate roadmap, TODO and history | pending (1, in progress) | F-045 |
+| Rename the project | discarded: the name is part of the data contract | F-008 |
+
+The `split` entries (F-005, F-007, F-012, F-014, F-018, F-024, F-029,
+F-030) were refined into others: their successors appear above and the
+breakdown is in the history.

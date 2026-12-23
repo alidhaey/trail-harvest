@@ -25,8 +25,12 @@ Available collectors:
 | Backup: database and originals | `python -m trail_harvest backup` ([see](#backup-backup)) |
 | Check the integrity of the database and the downloads (read-only) | `python -m trail_harvest verify` ([see](#verification-verify)) |
 
-Planned and closed features, ideas and bugs are tracked in
-[TODO-en.md](TODO-en.md) ([TODO.md](TODO.md) in Spanish).
+What the application does and will do: [ROADMAP-en.md](ROADMAP-en.md).
+What is pending, in order of priority: [TODO-en.md](TODO-en.md); what is
+already closed, with date, branch and commit:
+[docs/HISTORIAL-en.md](docs/HISTORIAL-en.md). (Spanish versions:
+[ROADMAP.md](ROADMAP.md), [TODO.md](TODO.md),
+[docs/HISTORIAL.md](docs/HISTORIAL.md).)
 
 ---
 

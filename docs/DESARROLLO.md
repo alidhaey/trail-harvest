@@ -892,8 +892,15 @@ editor marca `garminconnect` como no instalado.
 
 ## 11. Pendiente e ideas
 
-Las funcionalidades, ideas y bugs (abiertos y cerrados, con fecha, rama y
-commit) se registran en [TODO.md](../TODO.md). Las reglas de uso están al
-principio del fichero. Al trabajar en una entrada, usa una rama
-`feature/F-NNN-…` o `fix/B-NNN-…` y, al cerrarla, anota allí la fecha, la
-rama y el commit.
+El registro está en tres ficheros (F-045), cada uno con su versión `-en`:
+
+- [ROADMAP.md](../ROADMAP.md): qué hace la aplicación y qué hará, por
+  áreas, con el estado de cada capacidad y sus entradas.
+- [TODO.md](../TODO.md): las entradas abiertas, por orden de prioridad, con
+  su detalle. Las reglas de uso están al principio del fichero.
+- [HISTORIAL.md](HISTORIAL.md): las entradas cerradas, en el orden en que se
+  cerraron.
+
+Al trabajar en una entrada, usa una rama `feature/F-NNN-…` o `fix/B-NNN-…`.
+Al cerrarla, anota la fecha, la rama y el commit, muévela al final de su
+sección en el historial y actualiza su estado en el roadmap.

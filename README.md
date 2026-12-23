@@ -22,8 +22,9 @@ Recolectores disponibles:
 | Copia de seguridad: BD y originales | `python -m trail_harvest backup` ([ver](#copia-de-seguridad-backup)) |
 | Comprobar la integridad de la BD y de lo descargado (solo lee) | `python -m trail_harvest verify` ([ver](#verificación-verify)) |
 
-Las funcionalidades, ideas y bugs previstos y cerrados se registran en
-[TODO.md](TODO.md).
+Qué hace la aplicación y qué hará: [ROADMAP.md](ROADMAP.md). Lo pendiente,
+por orden de prioridad: [TODO.md](TODO.md); lo ya cerrado, con fecha, rama
+y commit: [docs/HISTORIAL.md](docs/HISTORIAL.md).
 
 ---
 
