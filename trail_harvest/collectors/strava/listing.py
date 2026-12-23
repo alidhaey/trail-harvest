@@ -135,6 +135,30 @@ def _durations_match(garmin_s: float | None, strava: RemoteActivity) -> bool:
     return False
 
 
+# Familias de deporte para la ventana ampliada (B-008). Palabras clave sobre
+# el tipo en minúsculas, en este orden: valen para Strava (``sport_type``,
+# CamelCase: ``MountainBikeRide``) y Garmin (``typeKey``: ``indoor_cycling``).
+# Cubre todos los tipos de los datos reales (2026-12-23); un tipo sin familia
+# no se enlaza por la ventana ampliada (ante la duda, se descarga).
+SPORT_FAMILIES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("swim", ("swim",)),
+    ("paddle", ("kayak", "canoe", "rafting", "paddl", "rowing")),
+    ("ride", ("ride", "cycl", "bik", "velomobile")),
+    ("run", ("run",)),
+    ("walk", ("walk", "hik")),
+    ("strength", ("strength", "weight")),
+)
+
+
+def sport_family(activity_type: str | None) -> str | None:
+    """Familia de deporte de un tipo de Strava o de Garmin; ``None`` si no se sabe."""
+    text = (activity_type or "").lower()
+    for family, keys in SPORT_FAMILIES:
+        if any(k in text for k in keys):
+            return family
+    return None
+
+
 def _original_available(conn: sqlite3.Connection, garmin_id: str) -> bool:
     return db.has_done_file(conn, GARMIN, garmin_id, GARMIN_ORIGINAL_FORMATS)
 
@@ -151,8 +175,11 @@ def find_garmin_duplicate(conn: sqlite3.Connection, a: RemoteActivity) -> tuple[
        Garmin). Se acepta la de inicio más cercano si:
        - empieza en el mismo segundo (±2 s): misma grabación, aunque se haya
          recortado en una de las dos plataformas;
-       - o la actividad de Strava viene de Garmin: la original tiene que estar;
-       - o la duración coincide (±5 %, mínimo ±60 s).
+       - o empieza a ±60 s y la duración coincide (±5 %, mínimo ±60 s);
+       - o, solo por venir de Garmin (ventana ampliada, B-008): si es del
+         mismo deporte (``sport_family``) y es la **única** actividad de
+         Garmin en la ventana. Dos actividades seguidas (calentamiento y
+         carrera, fuerza y ciclismo) no se distinguen solo por la hora.
 
     Solo cuenta una actividad de Garmin **descargada con su original**
     (``done`` y algún ``GARMIN_ORIGINAL_FORMATS`` en ``files``; B-009): si
@@ -174,12 +201,26 @@ def find_garmin_duplicate(conn: sqlite3.Connection, a: RemoteActivity) -> tuple[
     rows = db.find_near_start(conn, GARMIN, _shift(a.start_time_utc, -window), _shift(a.start_time_utc, window))
     target = a.start_epoch or 0
     best: tuple[int, str] | None = None
+    family = sport_family(a.activity_type)
     for row in rows:
         start = datetime.strptime(row["start_time_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
         gap = abs(int(start.timestamp()) - target)
-        same_start = gap <= SAME_START_S
-        if not (same_start or from_garmin or _durations_match(row["duration_s"], a)):
-            continue
+        strong = gap <= SAME_START_S or (gap <= START_TOLERANCE_S and _durations_match(row["duration_s"], a))
+        if not strong:
+            if not from_garmin:
+                continue
+            # Ventana ampliada (B-008): solo la hora y el origen no bastan.
+            if family is None or sport_family(row["activity_type"]) != family or len(rows) > 1:
+                log.debug(
+                    "%s: Garmin %s a %d s, sin evidencia suficiente (deporte %s/%s, %d en la ventana)",
+                    a.activity_id,
+                    row["activity_id"],
+                    gap,
+                    a.activity_type,
+                    row["activity_type"],
+                    len(rows),
+                )
+                continue
         if not _original_available(conn, row["activity_id"]):
             log.debug(
                 "%s: Garmin %s aún sin original descargado; no cuenta como duplicado",

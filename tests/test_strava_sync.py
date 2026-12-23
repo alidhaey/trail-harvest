@@ -7,7 +7,10 @@ import sqlite3
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from trail_harvest.collectors.strava.client import AuthRequiredError, DailyLimitError, RateLimitedError
+from trail_harvest.collectors.strava.listing import sport_family
 from trail_harvest.collectors.strava.models import Format
 from trail_harvest.collectors.strava.sync import (
     EXIT_AUTH,
@@ -336,3 +339,68 @@ def test_queued_activity_is_downloaded_if_garmin_original_is_still_missing(data_
 
     assert (result.linked, result.downloaded) == (0, 1)
     assert _rows(data_dir, "SELECT * FROM activity_links") == []
+
+
+# ---- B-008: la ventana ampliada (±15 min) exige tipo compatible y candidato único #
+
+
+@pytest.mark.parametrize(
+    ("activity_type", "family"),
+    [
+        # Tipos reales de la BD (2026-12-23): Strava y Garmin
+        ("Ride", "ride"), ("MountainBikeRide", "ride"), ("indoor_cycling", "ride"),
+        ("mountain_biking", "ride"), ("cycling", "ride"),
+        ("Swim", "swim"), ("lap_swimming", "swim"), ("open_water_swimming", "swim"),
+        ("Run", "run"), ("running", "run"), ("TrailRun", "run"), ("treadmill_running", "run"),
+        ("Walk", "walk"), ("walking", "walk"), ("Hike", "walk"), ("hiking", "walk"),
+        ("WeightTraining", "strength"), ("strength_training", "strength"),
+        ("Kayaking", "paddle"), ("kayaking_v2", "paddle"), ("whitewater_rafting_kayaking", "paddle"),
+        ("Tennis", None), ("other", None), ("multi_sport", None), ("Workout", None), (None, None),
+    ],
+)  # fmt: skip
+def test_sport_family(activity_type: str | None, family: str | None) -> None:
+    assert sport_family(activity_type) == family
+
+
+def test_garmin_origin_does_not_link_a_different_sport_nearby(data_dir: Path) -> None:
+    # Fuerza de 5 min a las 18:30 en Garmin; el ciclismo de Garmin aún no está
+    # (Garmin falló en sync --all). El Ride de Strava (garmin_ping) no es la fuerza.
+    add_garmin(data_dir, "9901", "2026-01-10T18:30:00Z", duration_s=320, activity_type="strength_training")
+    ride = strava_activity(901, "2026-01-10T18:41:00Z", elapsed=3600, sport="Ride", external_id="garmin_ping_1")
+
+    result = run_strava(data_dir, FakeStrava([ride]))
+
+    assert (result.linked, result.downloaded) == (0, 1)
+    assert _rows(data_dir, "SELECT * FROM activity_links") == []
+
+
+def test_garmin_origin_with_several_candidates_is_not_linked(data_dir: Path) -> None:
+    # Calentamiento (carrera, 5 min) y carrera en Garmin; la carrera aún sin
+    # original (B-009). Sin la regla del candidato único, se enlazaría con el
+    # calentamiento, que es del mismo deporte.
+    add_garmin(data_dir, "9911", "2026-02-01T08:00:00Z", duration_s=300)
+    add_garmin(data_dir, "9912", "2026-02-01T08:10:00Z", status="pending")
+    run = strava_activity(911, "2026-02-01T08:12:00Z", elapsed=3600, external_id="garmin_ping_2")
+
+    result = run_strava(data_dir, FakeStrava([run]), limit=0)
+
+    assert result.linked == 0
+
+
+def test_garmin_origin_unknown_sport_is_not_linked_by_the_wide_window(data_dir: Path) -> None:
+    add_garmin(data_dir, "9921", "2026-03-01T10:00:00Z", activity_type="other")
+    act = strava_activity(921, "2026-03-01T10:05:00Z", sport="Tennis", external_id="garmin_ping_3")
+
+    assert run_strava(data_dir, FakeStrava([act]), limit=0).linked == 0
+
+
+def test_strong_evidence_still_links_regardless_of_sport_or_neighbours(data_dir: Path) -> None:
+    # Mismo segundo (aunque haya otra actividad cerca): sigue enlazando.
+    add_garmin(data_dir, "9931", "2026-04-01T18:30:00Z", duration_s=300, activity_type="strength_training")
+    add_garmin(data_dir, "9932", "2026-04-01T18:41:00Z", activity_type="indoor_cycling")
+    ride = strava_activity(931, "2026-04-01T18:41:00Z", elapsed=4300, sport="Ride", external_id="garmin_ping_4")
+
+    run_strava(data_dir, FakeStrava([ride]), limit=0)
+
+    links = _rows(data_dir, "SELECT linked_activity_id FROM activity_links WHERE activity_id = '931'")
+    assert [r[0] for r in links] == ["9932"]

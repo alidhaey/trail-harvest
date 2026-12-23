@@ -108,6 +108,7 @@ def add_garmin(
     status: str = "done",
     original: bool = True,
     attempts: int = 0,
+    activity_type: str = "running",
 ) -> None:
     """Inserta una actividad de Garmin en la BD (como si ya se hubiera sincronizado).
 
@@ -125,7 +126,7 @@ def add_garmin(
                     activity_id=activity_id,
                     start_time_utc=start_utc,
                     start_time_local=start_utc[:-1],
-                    activity_type="running",
+                    activity_type=activity_type,
                     name=f"Garmin {activity_id}",
                     distance_m=10000.0,
                     duration_s=duration_s,
