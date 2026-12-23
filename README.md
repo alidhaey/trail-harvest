@@ -21,6 +21,7 @@ Recolectores disponibles:
 | Ficheros consolidados (PGN único de ajedrez), sin tocar lo descargado | `python -m trail_harvest consolidate` ([ver](#consolidación-consolidate)) |
 | Copia de seguridad: BD y originales | `python -m trail_harvest backup` ([ver](#copia-de-seguridad-backup)) |
 | Comprobar la integridad de la BD y de lo descargado (solo lee) | `python -m trail_harvest verify` ([ver](#verificación-verify)) |
+| Estado global: fuentes, últimas ejecuciones, backup, espacio (solo lee) | `python -m trail_harvest status` ([ver](#estado-status)) |
 
 Qué hace la aplicación y qué hará: [ROADMAP.md](ROADMAP.md). Lo pendiente,
 por orden de prioridad: [TODO.md](TODO.md); lo ya cerrado, con fecha, rama
@@ -1365,6 +1366,42 @@ El JSON lleva `format` (1), `checked_at`, `data_dir`, `options`, `checked`
 
 ---
 
+## Estado (`status`)
+
+```bash
+.venv/bin/python -m trail_harvest status --data-dir ~/datos/trail-harvest
+```
+
+Un resumen rápido de cómo está todo (F-043), en menos de un segundo. **Solo
+lee**, como `verify`: no escribe nada en la carpeta de datos, no usa la red y
+no calcula sha256 (la integridad es cosa de `verify`).
+
+- **BD:** versión del esquema (al día, se migrará o más nueva) y tamaño; si
+  hay una sync en marcha.
+- **Por fuente:** actividades (total, descargadas, enlazadas a Garmin,
+  pendientes, con error) o partidas (total, provisionales de GameBot, sin
+  PGN, la más reciente).
+- **Últimas ejecuciones** (de `sync_runs`): fecha, duración, resultado y
+  novedades; la última correcta si no es la misma; las que quedaron sin
+  terminar. Si el ritmo no está en ×1 o el histórico de Garmin está
+  completo, también lo dice. Con `-v`, las 10 últimas.
+- **Consolidación:** si `chess.pgn` está al día.
+- **Backup:** fecha, ficheros y errores de la última instantánea de
+  `backup_dir` (leída de su `manifest.json`); «destino no accesible» si el
+  disco no está montado, «sin configurar» si no hay `backup_dir`.
+- **Espacio** de cada carpeta, de la BD y de las copias `.bak`.
+- **Requiere atención:** última ejecución fallida o sin terminar, ninguna
+  sync correcta en más de 7 días, errores que ya no se reintentan, partidas
+  sin PGN, `chess.pgn` desactualizado, backup sin configurar, de hace más de
+  30 días o con errores.
+
+`--json` da lo mismo en JSON (`format` 1, claves estables) para scripts o la
+app lectora; `--source FUENTE…` limita las fuentes. **El código de salida es
+0 siempre que pueda informar**, aunque haya cosas que requieran atención
+(`status` informa; para comprobar, `verify --strict`); 2 si no hay BD.
+
+---
+
 ## Ejecución automática (systemd)
 
 El PC no está encendido a horas fijas, así que en vez de cron se usa un
@@ -1730,6 +1767,7 @@ trail_harvest/
 ├── config.py         # config.toml: data_dir, sources, consolidate_dir, backup_dir y opciones por fuente
 ├── backup.py         # backup: instantánea de la BD validada y espejo incremental de los originales
 ├── verify.py         # verify: integridad de la BD, ficheros, enlaces, huérfanos y ajedrez (solo lee)
+├── status.py         # status: estado global por fuente, ejecuciones, consolidación, backup y espacio (solo lee)
 ├── consolidate/
 │   ├── run.py        # consolidate: directorio, BD en solo lectura, escribir solo si cambia
 │   └── chess.py      # chess.pgn: todas las partidas en un único PGN, etiquetas añadidas

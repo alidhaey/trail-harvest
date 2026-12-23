@@ -24,6 +24,7 @@ Available collectors:
 | Consolidated files (single chess PGN), without touching the downloaded data | `python -m trail_harvest consolidate` ([see](#consolidation-consolidate)) |
 | Backup: database and originals | `python -m trail_harvest backup` ([see](#backup-backup)) |
 | Check the integrity of the database and the downloads (read-only) | `python -m trail_harvest verify` ([see](#verification-verify)) |
+| Global status: sources, last runs, backup, space (read-only) | `python -m trail_harvest status` ([see](#status-status)) |
 
 What the application does and will do: [ROADMAP-en.md](ROADMAP-en.md).
 What is pending, in order of priority: [TODO-en.md](TODO-en.md); what is
@@ -1410,6 +1411,42 @@ The JSON has `format` (1), `checked_at`, `data_dir`, `options`, `checked`
 
 ---
 
+## Status (`status`)
+
+```bash
+.venv/bin/python -m trail_harvest status --data-dir ~/datos/trail-harvest
+```
+
+A quick summary of how everything is (F-043), in less than a second.
+**Read-only**, like `verify`: it writes nothing in the data folder, does not
+use the network and does not compute sha256 (integrity is `verify`'s job).
+
+- **Database:** schema version (current, will be migrated, or newer) and
+  size; whether a sync is running.
+- **Per source:** activities (total, downloaded, linked to Garmin, pending,
+  with errors) or games (total, provisional from GameBot, without PGN, the
+  most recent).
+- **Last runs** (from `sync_runs`): date, duration, result and news; the
+  last successful one if it is not the same; those left unfinished. It also
+  says when the pace is not ×1 or the Garmin history is complete. With `-v`,
+  the last 10.
+- **Consolidation:** whether `chess.pgn` is up to date.
+- **Backup:** date, files and errors of the latest snapshot in `backup_dir`
+  (read from its `manifest.json`); "destination not reachable" if the disk
+  is not mounted, "not configured" if there is no `backup_dir`.
+- **Space** of each folder, the database and the `.bak` copies.
+- **Needs attention:** last run failed or unfinished, no successful sync in
+  more than 7 days, errors that are no longer retried, games without PGN,
+  stale `chess.pgn`, backup not configured, older than 30 days or with
+  errors.
+
+`--json` gives the same as JSON (`format` 1, stable keys) for scripts or the
+reading app; `--source SOURCE…` limits the sources. **The exit code is 0
+whenever it can report**, even if something needs attention (`status`
+reports; to check, `verify --strict`); 2 without a database.
+
+---
+
 ## Automatic runs (systemd)
 
 The PC is not on at fixed times, so instead of cron a **systemd user
@@ -1777,6 +1814,7 @@ trail_harvest/
 ├── config.py         # config.toml: data_dir, sources, consolidate_dir, backup_dir and per-source options
 ├── backup.py         # backup: validated database snapshot and incremental mirror of the originals
 ├── verify.py         # verify: integrity of the database, files, links, orphans and chess (read-only)
+├── status.py         # status: global status per source, runs, consolidation, backup and space (read-only)
 ├── consolidate/
 │   ├── run.py        # consolidate: directory, read-only database, write only if changed
 │   └── chess.py      # chess.pgn: all games in a single PGN, added tags
