@@ -1,5 +1,6 @@
 """CLI: ``python -m trail_harvest sync (--all | FUENTE...)`` (F-026),
-``python -m trail_harvest consolidate`` (F-036) y ``backup`` (F-041).
+``python -m trail_harvest consolidate`` (F-036), ``backup`` (F-041) y
+``verify`` (F-040).
 
 ``sync`` lanza el ``sync`` de cada recolector, uno detrás de otro y en el
 mismo proceso, con las opciones del fichero de configuración. Cada uno
@@ -110,6 +111,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     b.add_argument("--dry-run", action="store_true", help="solo informa; no escribe nada")
     b.add_argument("-v", "--verbose", action="store_true", help="log detallado")
+
+    v = sub.add_parser(
+        "verify",
+        help="comprueba la integridad de la BD y de lo descargado (solo lee, no repara)",
+    )
+    v.add_argument("--config", type=Path, help=f"fichero de configuración (por defecto: {DEFAULT_CONFIG_FILE}, si existe)")
+    v.add_argument("--data-dir", type=Path, help="carpeta raíz de datos (manda sobre data_dir del fichero)")
+    v.add_argument(
+        "--source",
+        nargs="+",
+        choices=KNOWN_SOURCES,
+        metavar="FUENTE",
+        help=f"solo estas fuentes ({', '.join(KNOWN_SOURCES)}); por defecto, todas",
+    )
+    v.add_argument("--quick", action="store_true", help="no calcula el sha256 de los ficheros (solo existencia y tamaño)")
+    v.add_argument("--full", action="store_true", help="integrity_check completo de la BD en vez de quick_check")
+    v.add_argument("--strict", action="store_true", help="código 1 también si hay avisos")
+    v.add_argument("--json", action="store_true", help="informe en JSON por la salida estándar")
+    v.add_argument("--report", type=Path, metavar="FICHERO", help="guarda además el informe JSON en FICHERO (fuera de la carpeta de datos)")
+    v.add_argument("-v", "--verbose", action="store_true", help="muestra todos los hallazgos, no solo unos ejemplos")
     return parser
 
 
@@ -151,6 +172,33 @@ def run_backup(args: argparse.Namespace, config: Config) -> int:
     output = args.output if args.output is not None else config.backup_dir
     signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
     return run(data_dir, output, dry_run=args.dry_run)
+
+
+def run_verify(args: argparse.Namespace, config: Config) -> int:
+    from .consolidate.run import ConsolidateDirError, resolve_dir
+    from .verify import run_verify as run
+
+    data_dir = args.data_dir.expanduser() if args.data_dir else config.data_dir
+    if data_dir is None:
+        print("verify: falta la carpeta de datos: --data-dir o data_dir en el fichero de configuración", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        consolidate_dir: Path | None = resolve_dir(data_dir, config.consolidate_dir)
+    except ConsolidateDirError as e:
+        print(f"verify: {e}; no se comprueba la consolidación", file=sys.stderr)
+        consolidate_dir = None
+    signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
+    return run(
+        data_dir,
+        sources=args.source,
+        quick=args.quick,
+        full=args.full,
+        strict=args.strict,
+        as_json=args.json,
+        report_path=args.report,
+        verbose=args.verbose,
+        consolidate_dir=consolidate_dir,
+    )
 
 
 def plan(args: argparse.Namespace, config: Config) -> tuple[Path, list[tuple[str, list[str]]]]:
@@ -313,6 +361,13 @@ def report(results: list[tuple[str, int, RunCounts | None]], planned: list[str])
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "verify":
+        try:
+            config = load_config(args.config)
+        except ConfigError as e:
+            print(f"verify: {e}", file=sys.stderr)
+            return EXIT_USAGE
+        return run_verify(args, config)
     if args.command in ("consolidate", "backup"):
         try:
             config = load_config(args.config)
