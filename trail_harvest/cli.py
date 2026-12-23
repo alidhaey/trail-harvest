@@ -1,5 +1,5 @@
-"""CLI: ``python -m trail_harvest sync (--all | FUENTE...)`` (F-026) y
-``python -m trail_harvest consolidate`` (F-036).
+"""CLI: ``python -m trail_harvest sync (--all | FUENTE...)`` (F-026),
+``python -m trail_harvest consolidate`` (F-036) y ``backup`` (F-041).
 
 ``sync`` lanza el ``sync`` de cada recolector, uno detrás de otro y en el
 mismo proceso, con las opciones del fichero de configuración. Cada uno
@@ -96,6 +96,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     c.add_argument("--dry-run", action="store_true", help="solo informa; no escribe nada")
     c.add_argument("-v", "--verbose", action="store_true", help="log detallado")
+
+    b = sub.add_parser(
+        "backup",
+        help="copia de seguridad: instantánea de la BD y espejo de los originales",
+    )
+    b.add_argument("--config", type=Path, help=f"fichero de configuración (por defecto: {DEFAULT_CONFIG_FILE}, si existe)")
+    b.add_argument("--data-dir", type=Path, help="carpeta raíz de datos (manda sobre data_dir del fichero)")
+    b.add_argument(
+        "--output",
+        type=Path,
+        help="destino del backup (manda sobre backup_dir del fichero); mejor en otro disco",
+    )
+    b.add_argument("--dry-run", action="store_true", help="solo informa; no escribe nada")
+    b.add_argument("-v", "--verbose", action="store_true", help="log detallado")
     return parser
 
 
@@ -119,6 +133,24 @@ def run_consolidate(args: argparse.Namespace, config: Config) -> int:
         log.error("%s", e)
         return EXIT_USAGE
     return run(data_dir, out_dir, full=args.full, dry_run=args.dry_run, allow_shrink=args.allow_shrink)
+
+
+def run_backup(args: argparse.Namespace, config: Config) -> int:
+    from .backup import run_backup as run
+
+    data_dir = args.data_dir.expanduser() if args.data_dir else config.data_dir
+    if data_dir is None:
+        setup_logging(verbose=args.verbose, log_dir=None, name="backup")
+        log.error("falta la carpeta de datos: --data-dir o data_dir en el fichero de configuración")
+        return EXIT_USAGE
+    setup_logging(
+        verbose=args.verbose,
+        log_dir=None if args.dry_run or not data_dir.is_dir() else data_dir / "logs",
+        name="backup",
+    )
+    output = args.output if args.output is not None else config.backup_dir
+    signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
+    return run(data_dir, output, dry_run=args.dry_run)
 
 
 def plan(args: argparse.Namespace, config: Config) -> tuple[Path, list[tuple[str, list[str]]]]:
@@ -281,14 +313,14 @@ def report(results: list[tuple[str, int, RunCounts | None]], planned: list[str])
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command == "consolidate":
+    if args.command in ("consolidate", "backup"):
         try:
             config = load_config(args.config)
         except ConfigError as e:
-            setup_logging(verbose=args.verbose, log_dir=None, name="consolidate")
+            setup_logging(verbose=args.verbose, log_dir=None, name=args.command)
             log.error("%s", e)
             return EXIT_USAGE
-        return run_consolidate(args, config)
+        return run_consolidate(args, config) if args.command == "consolidate" else run_backup(args, config)
     if not args.all and not args.fuentes:
         parser.error("indica --all o alguna FUENTE")
     if args.max_cooldowns is not None and args.max_cooldowns < 0:

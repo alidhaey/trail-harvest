@@ -1,10 +1,11 @@
-"""Fichero de configuración de ``sync --all`` (F-026) y ``consolidate`` (F-036).
+"""Fichero de configuración de ``sync --all`` (F-026), ``consolidate`` (F-036) y ``backup`` (F-041).
 
 ``~/.config/trail-harvest/config.toml`` (o ``--config``)::
 
     data_dir = "~/datos/trail-harvest"
     sources = ["garmin", "strava", "lichess", "chesscom", "fics"]
     consolidate_dir = "consolidate"   # F-036; relativo a data_dir
+    backup_dir = "/media/usb/trail-harvest-backup"   # F-041; ruta absoluta
 
     [garmin]
     formats = ["original", "gpx"]
@@ -33,6 +34,7 @@ KNOWN_SOURCES = ("garmin", "strava", "lichess", "chesscom", "fics")
 RESERVED_OPTIONS = {
     "data_dir": "va arriba del todo, fuera de las secciones",
     "consolidate_dir": "va arriba del todo, fuera de las secciones",
+    "backup_dir": "va arriba del todo, fuera de las secciones",
     "dry_run": "se pasa a sync --all",
     "verbose": "se pasa a sync --all (-v)",
     "user": "las cuentas no van en el fichero: guárdala con el subcomando de la fuente",
@@ -48,6 +50,7 @@ class Config:
     data_dir: Path | None = None
     sources: tuple[str, ...] = KNOWN_SOURCES
     consolidate_dir: Path | None = None  # tal cual; relativo a data_dir (F-036)
+    backup_dir: Path | None = None  # absoluta (F-041)
     options: dict[str, dict[str, Any]] = field(default_factory=dict)
     path: Path | None = None  # fichero leído; None si no había
 
@@ -98,6 +101,13 @@ def parse_config(data: dict[str, Any], path: Path | None = None) -> Config:
     if consolidate_dir is not None and (not isinstance(consolidate_dir, str) or not consolidate_dir.strip()):
         raise ConfigError(f"{where}consolidate_dir debe ser una ruta (texto)")
 
+    backup_dir = data.pop("backup_dir", None)
+    if backup_dir is not None:
+        if not isinstance(backup_dir, str) or not backup_dir.strip():
+            raise ConfigError(f"{where}backup_dir debe ser una ruta (texto)")
+        if not Path(backup_dir).expanduser().is_absolute():
+            raise ConfigError(f"{where}backup_dir debe ser una ruta absoluta (mejor en otro disco)")
+
     sources = data.pop("sources", list(KNOWN_SOURCES))
     if not isinstance(sources, list) or not all(isinstance(s, str) for s in sources):
         raise ConfigError(f"{where}sources debe ser una lista de nombres")
@@ -124,6 +134,7 @@ def parse_config(data: dict[str, Any], path: Path | None = None) -> Config:
         data_dir=Path(data_dir).expanduser() if data_dir else None,
         sources=tuple(sources),
         consolidate_dir=Path(consolidate_dir) if consolidate_dir else None,
+        backup_dir=Path(backup_dir).expanduser() if backup_dir else None,
         options=options,
         path=path,
     )
