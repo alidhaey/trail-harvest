@@ -22,6 +22,7 @@ Available collectors:
 | FICS: chess games (ficsgames.org) | `python -m trail_harvest.collectors.fics` |
 | All of them in a row, with a configuration file | `python -m trail_harvest sync --all` ([see](#all-at-once-sync---all)) |
 | Consolidated files (single chess PGN), without touching the downloaded data | `python -m trail_harvest consolidate` ([see](#consolidation-consolidate)) |
+| Backup: database and originals | `python -m trail_harvest backup` ([see](#backup-backup)) |
 
 Planned and closed features, ideas and bugs are tracked in
 [TODO-en.md](TODO-en.md) ([TODO.md](TODO.md) in Spanish).
@@ -1176,6 +1177,9 @@ sources = ["garmin", "strava", "lichess", "chesscom", "fics"]
 # consolidate directory (default «consolidate»; relative to data_dir)
 consolidate_dir = "consolidate"
 
+# backup destination (absolute path; better on another disk). --output wins
+backup_dir = "/media/usb/trail-harvest-backup"
+
 # One optional section per source, with options of its `sync`:
 # the option name with «_» instead of «-»
 [garmin]
@@ -1258,6 +1262,86 @@ summary counts them).
 - Its log goes to `<data-dir>/logs/consolidate-YYYY-MM-DD.log`.
 - The [systemd service](#automatic-runs-systemd) launches it after
   `sync --all`.
+
+---
+
+## Backup (`backup`)
+
+```bash
+.venv/bin/python -m trail_harvest backup --data-dir ~/datos/trail-harvest --output /media/usb/trail-harvest-backup
+```
+
+trail-harvest exists to keep a copy of what is in the original sources;
+`backup` protects that copy. It always does both things (F-041):
+
+- a **database snapshot** with the SQLite Backup API, consistent even if a
+  sync is running, and **validated** (`integrity_check`,
+  `foreign_key_check`, schema version and counts) before it is accepted;
+- a **mirror of the originals** (`garmin/`, `strava/`, `chess/` and
+  `logs/`), incremental: it only copies what is new or has changed (with
+  your data, about 350 MB the first time; seconds afterwards).
+
+```
+<destination>/
+├── snapshots/YYYY-MM-DDTHHMMSSZ/   # one per run
+│   ├── trail-harvest.db            # the database, self-contained (no -wal)
+│   ├── manifest.json               # versions, counts, what was copied and what not
+│   └── SHA256SUMS
+├── files/                          # mirror of the originals, with its SHA256SUMS
+└── versions/YYYY-MM-DDTHHMMSSZ/    # what the mirror had before replacing it
+```
+
+- **The destination is mandatory:** `--output` or `backup_dir` (absolute
+  path) in the [configuration file](#configuration-file-optional). Without a
+  destination, or if it is inside the data folder, code 2.
+- **It warns if the destination is on the same physical disk** as the data
+  (it sees through LVM and encryption): it protects against deletions and
+  corruption, but not against a disk failure. For that, another device
+  (USB, NAS, another computer). If it cannot tell (e.g. a network drive), it
+  says so too.
+- **It never deletes anything from the destination.** A file that
+  disappears from the data is kept in the mirror; one that changes (e.g.
+  the current chess month) is first moved to `versions/` (logs, which only
+  grow, are replaced).
+- **It does not copy a damaged original over the good copy:** if a file's
+  sha256 no longer matches the one recorded in the database, it leaves the
+  mirror as it was, records it in the manifest and exits with code 1.
+- **It never writes in the data folder** (except its log,
+  `logs/backup-YYYY-MM-DD.log`) or in the database, and it does not touch
+  `~/.config` (tokens and keys are not backed up: they are created again
+  with each source's subcommands). Nor `consolidate/` (it is regenerated),
+  the `.bak` files or the locks.
+- **No half-written snapshots:** it writes to a temporary folder and renames
+  it at the end; a Ctrl+C (code 130), a full disk or a failed validation
+  (code 1) leave nothing half-done. It checks the free space before
+  starting.
+- Files and folders it creates get `0600`/`0700` permissions.
+- `--dry-run`: says what it would copy, how much space it needs and whether
+  any original is damaged, without writing anything (no log, no
+  destination).
+- Another backup to the same destination at the same time: code 4.
+- Checking a copy without trail-harvest: `sha256sum -c SHA256SUMS` inside the
+  snapshot and inside `files/`.
+
+**Restoring** (always into a new folder first, never over the data):
+
+```bash
+R=~/datos/trail-harvest-restored
+B=/media/usb/trail-harvest-backup
+cp -a "$B/files/." "$R/" && rm "$R/SHA256SUMS"
+cp "$B/snapshots/<the latest>/trail-harvest.db" "$R/"
+.venv/bin/python -m trail_harvest consolidate --data-dir "$R"   # regenerates derived files
+```
+
+**What can be recovered without a backup**, if the database is lost but not
+the files:
+
+| Data | Without the database |
+|---|---|
+| Chess games | Can be rebuilt from the raw monthly files. |
+| Garmin activities and Strava exclusives | From `summary.json`, `activity.json` and their files. |
+| Strava duplicates linked to Garmin (they have no files) | Strava has to be listed again and the links recomputed (they may come out different). |
+| Run history, first-seen dates, attempts and errors, cursors | Lost. |
 
 ---
 
@@ -1625,7 +1709,8 @@ ORDER BY a.start_time_utc;
 ```
 trail_harvest/
 ├── cli.py            # sync --all / sync SOURCE… / consolidate
-├── config.py         # config.toml: data_dir, sources, consolidate_dir and per-source options
+├── config.py         # config.toml: data_dir, sources, consolidate_dir, backup_dir and per-source options
+├── backup.py         # backup: validated database snapshot and incremental mirror of the originals
 ├── consolidate/
 │   ├── run.py        # consolidate: directory, read-only database, write only if changed
 │   └── chess.py      # chess.pgn: all games in a single PGN, added tags

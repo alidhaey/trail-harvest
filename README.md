@@ -19,6 +19,7 @@ Recolectores disponibles:
 | FICS: partidas de ajedrez (ficsgames.org) | `python -m trail_harvest.collectors.fics` |
 | Todos seguidos, con un fichero de configuración | `python -m trail_harvest sync --all` ([ver](#todos-a-la-vez-sync---all)) |
 | Ficheros consolidados (PGN único de ajedrez), sin tocar lo descargado | `python -m trail_harvest consolidate` ([ver](#consolidación-consolidate)) |
+| Copia de seguridad: BD y originales | `python -m trail_harvest backup` ([ver](#copia-de-seguridad-backup)) |
 
 Las funcionalidades, ideas y bugs previstos y cerrados se registran en
 [TODO.md](TODO.md).
@@ -1142,6 +1143,9 @@ sources = ["garmin", "strava", "lichess", "chesscom", "fics"]
 # Directorio de consolidate (por defecto «consolidate»; relativo a data_dir)
 consolidate_dir = "consolidate"
 
+# Destino de backup (ruta absoluta; mejor en otro disco). --output manda
+backup_dir = "/media/usb/trail-harvest-backup"
+
 # Una sección opcional por fuente, con opciones de su `sync`:
 # el nombre de la opción con «_» en vez de «-»
 [garmin]
@@ -1221,6 +1225,82 @@ resumen las cuenta).
 - Su log va a `<data-dir>/logs/consolidate-YYYY-MM-DD.log`.
 - El [servicio de systemd](#ejecución-automática-systemd) lo lanza después
   de `sync --all`.
+
+---
+
+## Copia de seguridad (`backup`)
+
+```bash
+.venv/bin/python -m trail_harvest backup --data-dir ~/datos/trail-harvest --output /media/usb/trail-harvest-backup
+```
+
+trail-harvest existe para conservar una copia de lo que hay en las fuentes
+originales; `backup` protege esa copia. Hace siempre las dos cosas (F-041):
+
+- una **instantánea de la BD** con la Backup API de SQLite, coherente aunque
+  haya una sync en marcha, y **validada** (`integrity_check`,
+  `foreign_key_check`, versión del esquema y recuentos) antes de darla por
+  buena;
+- un **espejo de los originales** (`garmin/`, `strava/`, `chess/` y `logs/`),
+  incremental: solo copia lo nuevo o lo que ha cambiado (con tus datos, la
+  primera vez unos 350 MB; después, segundos).
+
+```
+<destino>/
+├── snapshots/AAAA-MM-DDTHHMMSSZ/   # una por ejecución
+│   ├── trail-harvest.db            # la BD, autónoma (sin -wal)
+│   ├── manifest.json               # versiones, recuentos, qué se copió y qué no
+│   └── SHA256SUMS
+├── files/                          # espejo de los originales, con su SHA256SUMS
+└── versions/AAAA-MM-DDTHHMMSSZ/    # lo que el espejo tenía antes de sustituirlo
+```
+
+- **El destino es obligatorio:** `--output` o `backup_dir` (ruta absoluta)
+  en el [fichero de configuración](#fichero-de-configuración-opcional). Sin
+  destino, o si está dentro de la carpeta de datos, código 2.
+- **Avisa si el destino está en el mismo disco físico** que los datos
+  (atraviesa LVM y cifrado): protege de borrados y corrupción, pero no de un
+  fallo del disco. Para eso, otro dispositivo (USB, NAS, otro equipo). Si no
+  se puede saber (p. ej. una unidad de red), también lo dice.
+- **Nunca borra nada del destino.** Un fichero que desaparece de los datos se
+  conserva en el espejo; uno que cambia (p. ej. el mes en curso de ajedrez)
+  se mueve antes a `versions/` (los logs, que solo crecen, se sustituyen).
+- **No copia un original dañado sobre la copia buena:** si el sha256 de un
+  fichero ya no coincide con el registrado en la BD, lo deja como estaba en
+  el espejo, lo anota en el manifiesto y sale con código 1.
+- **Nunca escribe en la carpeta de datos** (salvo su log,
+  `logs/backup-YYYY-MM-DD.log`) ni en la BD, y no toca `~/.config` (los
+  tokens y claves no se respaldan: se vuelven a crear con los subcomandos de
+  cada fuente). Tampoco `consolidate/` (se regenera), los `.bak` ni los
+  locks.
+- **Sin instantáneas a medias:** se escribe en un temporal y se renombra al
+  final; un Ctrl+C (código 130), un disco lleno o un fallo de validación
+  (código 1) no dejan nada a medias. Antes de empezar comprueba el espacio.
+- Ficheros y carpetas que crea, con permisos `0600`/`0700`.
+- `--dry-run`: dice qué copiaría, cuánto espacio hace falta y si algún
+  original está dañado, sin escribir nada (ni log, ni el destino).
+- Otro backup al mismo destino a la vez: código 4.
+- Comprobar una copia sin trail-harvest: `sha256sum -c SHA256SUMS` dentro de
+  la instantánea y dentro de `files/`.
+
+**Restaurar** (siempre primero en una carpeta nueva, nunca encima de los datos):
+
+```bash
+R=~/datos/trail-harvest-restaurado
+B=/media/usb/trail-harvest-backup
+cp -a "$B/files/." "$R/" && rm "$R/SHA256SUMS"
+cp "$B/snapshots/<la más reciente>/trail-harvest.db" "$R/"
+.venv/bin/python -m trail_harvest consolidate --data-dir "$R"   # regenera lo derivado
+```
+
+**Qué se puede recuperar sin backup**, si se pierde la BD pero no los ficheros:
+
+| Dato | Sin la BD |
+|---|---|
+| Partidas de ajedrez | Se pueden reconstruir desde los ficheros mensuales en bruto. |
+| Actividades de Garmin y exclusivas de Strava | Desde `summary.json`, `activity.json` y sus ficheros. |
+| Duplicados de Strava enlazados con Garmin (no tienen ficheros) | Hay que volver a listar Strava y recalcular los enlaces (pueden salir distintos). |
+| Historial de ejecuciones, primera vez vista, intentos y errores, cursores | Se pierden. |
 
 ---
 
@@ -1586,7 +1666,8 @@ ORDER BY a.start_time_utc;
 ```
 trail_harvest/
 ├── cli.py            # sync --all / sync FUENTE…: lanza los recolectores seguidos; consolidate
-├── config.py         # config.toml: data_dir, sources, consolidate_dir y opciones por fuente
+├── config.py         # config.toml: data_dir, sources, consolidate_dir, backup_dir y opciones por fuente
+├── backup.py         # backup: instantánea de la BD validada y espejo incremental de los originales
 ├── consolidate/
 │   ├── run.py        # consolidate: directorio, BD en solo lectura, escribir solo si cambia
 │   └── chess.py      # chess.pgn: todas las partidas en un único PGN, etiquetas añadidas
