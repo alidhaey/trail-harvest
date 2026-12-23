@@ -23,6 +23,7 @@ Available collectors:
 | All of them in a row, with a configuration file | `python -m trail_harvest sync --all` ([see](#all-at-once-sync---all)) |
 | Consolidated files (single chess PGN), without touching the downloaded data | `python -m trail_harvest consolidate` ([see](#consolidation-consolidate)) |
 | Backup: database and originals | `python -m trail_harvest backup` ([see](#backup-backup)) |
+| Check the integrity of the database and the downloads (read-only) | `python -m trail_harvest verify` ([see](#verification-verify)) |
 
 Planned and closed features, ideas and bugs are tracked in
 [TODO-en.md](TODO-en.md) ([TODO.md](TODO.md) in Spanish).
@@ -1331,6 +1332,7 @@ B=/media/usb/trail-harvest-backup
 cp -a "$B/files/." "$R/" && rm "$R/SHA256SUMS"
 cp "$B/snapshots/<the latest>/trail-harvest.db" "$R/"
 .venv/bin/python -m trail_harvest consolidate --data-dir "$R"   # regenerates derived files
+.venv/bin/python -m trail_harvest verify --data-dir "$R"        # checks what was restored
 ```
 
 **What can be recovered without a backup**, if the database is lost but not
@@ -1342,6 +1344,65 @@ the files:
 | Garmin activities and Strava exclusives | From `summary.json`, `activity.json` and their files. |
 | Strava duplicates linked to Garmin (they have no files) | Strava has to be listed again and the links recomputed (they may come out different). |
 | Run history, first-seen dates, attempts and errors, cursors | Lost. |
+
+---
+
+## Verification (`verify`)
+
+```bash
+.venv/bin/python -m trail_harvest verify --data-dir ~/datos/trail-harvest
+```
+
+Checks that the database and the downloads are complete and consistent
+(F-040). **Read-only:** it writes nothing in the data folder (no log, no
+lock, no `-wal`/`-shm`), repairs nothing, does not use the network and does
+not touch `~/.config`. With the author's data it takes a few seconds (it has
+to read ~330 MB for the sha256).
+
+| What | Check |
+|---|---|
+| Database | Schema version, `quick_check` (`integrity_check` with `--full`) and `foreign_key_check`. |
+| Files (`files`) | They exist and their size and sha256 match what was recorded (no sha256 with `--quick`). |
+| Activities | Folder of the downloaded ones; Garmin original; detail (`activity.json`) of Strava exclusives; errors `sync` no longer retries (5 attempts); pending ones. |
+| Strava → Garmin links | The Garmin activity has its original, each Strava activity has a single link and the current rules would still create it (`manual` links are not recomputed). |
+| Orphans | Files in `garmin/` and `strava/` that are not in the database, temporary files left by an interruption, empty folders. |
+| Chess | Each game is in its raw monthly file, and each game of those files is in the database; games without PGN. |
+| Consolidation | `chess.pgn` matches the database (if not, run `consolidate`). |
+
+Each finding has a level:
+
+- **error**: something is missing or does not match (a damaged or deleted
+  file, a game missing from its file, a damaged database…). Exit code 1.
+- **warning**: something worth reviewing (a file the database does not know,
+  a link that would not be created today, a sync in progress…). Exit code 0,
+  or 1 with `--strict`.
+- **info** and **expected**: normal situations that are counted, such as a
+  format the provider does not offer or a Strava activity that is not
+  downloaded because it is the same as a Garmin one.
+
+With no errors and no warnings it ends with `Todo correcto.` and exit
+code 0. Without a database (or with invalid options), exit code 2.
+
+| Option | Effect |
+|---|---|
+| `--source SOURCE…` | Only those sources (`garmin`, `strava`, `lichess`, `chesscom`, `fics`). |
+| `--quick` | Skips the sha256 (existence and size only): for a fast check. |
+| `--full` | Full `integrity_check` of the database instead of `quick_check`. |
+| `--strict` | Exit code 1 also when there are warnings. |
+| `--json` | The full report as JSON on standard output. |
+| `--report FILE` | Also saves the JSON report to `FILE` (it cannot be in the data folder). |
+| `-v` | Shows every finding, not just three examples of each kind. |
+
+The JSON has `format` (1), `checked_at`, `data_dir`, `options`, `checked`
+(how much was checked), `totals` (per level) and `findings`, each with
+`level`, `check` (e.g. `file.sha256`), `source`, `id`, `path` and `message`.
+
+- **If a sync is running** it warns (whatever it is writing may show up as a
+  failure): better run it again when it finishes. Locks are detected without
+  touching them (`/proc/locks`).
+- **It does not repair:** it reports. A damaged original is recovered from
+  the [backup](#backup-backup); a missing file, often, with another sync (or
+  `extract-originals` / `relink`).
 
 ---
 
@@ -1711,6 +1772,7 @@ trail_harvest/
 ├── cli.py            # sync --all / sync SOURCE… / consolidate
 ├── config.py         # config.toml: data_dir, sources, consolidate_dir, backup_dir and per-source options
 ├── backup.py         # backup: validated database snapshot and incremental mirror of the originals
+├── verify.py         # verify: integrity of the database, files, links, orphans and chess (read-only)
 ├── consolidate/
 │   ├── run.py        # consolidate: directory, read-only database, write only if changed
 │   └── chess.py      # chess.pgn: all games in a single PGN, added tags

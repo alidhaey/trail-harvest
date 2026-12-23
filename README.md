@@ -20,6 +20,7 @@ Recolectores disponibles:
 | Todos seguidos, con un fichero de configuración | `python -m trail_harvest sync --all` ([ver](#todos-a-la-vez-sync---all)) |
 | Ficheros consolidados (PGN único de ajedrez), sin tocar lo descargado | `python -m trail_harvest consolidate` ([ver](#consolidación-consolidate)) |
 | Copia de seguridad: BD y originales | `python -m trail_harvest backup` ([ver](#copia-de-seguridad-backup)) |
+| Comprobar la integridad de la BD y de lo descargado (solo lee) | `python -m trail_harvest verify` ([ver](#verificación-verify)) |
 
 Las funcionalidades, ideas y bugs previstos y cerrados se registran en
 [TODO.md](TODO.md).
@@ -1291,6 +1292,7 @@ B=/media/usb/trail-harvest-backup
 cp -a "$B/files/." "$R/" && rm "$R/SHA256SUMS"
 cp "$B/snapshots/<la más reciente>/trail-harvest.db" "$R/"
 .venv/bin/python -m trail_harvest consolidate --data-dir "$R"   # regenera lo derivado
+.venv/bin/python -m trail_harvest verify --data-dir "$R"        # comprueba lo restaurado
 ```
 
 **Qué se puede recuperar sin backup**, si se pierde la BD pero no los ficheros:
@@ -1301,6 +1303,64 @@ cp "$B/snapshots/<la más reciente>/trail-harvest.db" "$R/"
 | Actividades de Garmin y exclusivas de Strava | Desde `summary.json`, `activity.json` y sus ficheros. |
 | Duplicados de Strava enlazados con Garmin (no tienen ficheros) | Hay que volver a listar Strava y recalcular los enlaces (pueden salir distintos). |
 | Historial de ejecuciones, primera vez vista, intentos y errores, cursores | Se pierden. |
+
+---
+
+## Verificación (`verify`)
+
+```bash
+.venv/bin/python -m trail_harvest verify --data-dir ~/datos/trail-harvest
+```
+
+Comprueba que la BD y lo descargado están completos y coinciden (F-040).
+**Solo lee:** no escribe nada en la carpeta de datos (ni log, ni lock, ni
+`-wal`/`-shm`), no repara nada, no usa la red y no toca `~/.config`. Con tus
+datos tarda unos segundos (hay que leer ~330 MB para el sha256).
+
+| Qué | Comprobación |
+|---|---|
+| BD | Versión del esquema, `quick_check` (`integrity_check` con `--full`) y `foreign_key_check`. |
+| Ficheros (`files`) | Que existen y que coinciden el tamaño y el sha256 registrados (sin sha256 con `--quick`). |
+| Actividades | Carpeta de las descargadas; original de Garmin; detalle (`activity.json`) de las exclusivas de Strava; errores que `sync` ya no reintenta (5 intentos); pendientes. |
+| Enlaces Strava → Garmin | Que la de Garmin tiene el original, que cada actividad de Strava tiene un solo enlace y que las reglas actuales lo seguirían creando (los `manual` no se recalculan). |
+| Huérfanos | Ficheros de `garmin/` y `strava/` que no están en la BD, temporales de un corte, carpetas vacías. |
+| Ajedrez | Que cada partida está en su fichero mensual en bruto, y cada partida de esos ficheros, en la BD; partidas sin PGN. |
+| Consolidación | Que `chess.pgn` corresponde a la BD (si no, ejecuta `consolidate`). |
+
+Cada hallazgo tiene un nivel:
+
+- **error**: falta algo o no coincide (un fichero dañado o borrado, una
+  partida que no está en su fichero, la BD dañada…). Código 1.
+- **aviso** (`warning`): algo que conviene revisar (un fichero que no figura
+  en la BD, un enlace que hoy no se crearía, una sync en curso…). Código 0,
+  o 1 con `--strict`.
+- **información** y **esperado**: situaciones normales que se cuentan, como
+  un formato que el proveedor no ofrece o una actividad de Strava que no se
+  descarga porque es la misma que una de Garmin.
+
+Sin errores ni avisos, termina con `Todo correcto.` y código 0. Sin BD (o
+con opciones no válidas), código 2.
+
+| Opción | Efecto |
+|---|---|
+| `--source FUENTE…` | Solo esas fuentes (`garmin`, `strava`, `lichess`, `chesscom`, `fics`). |
+| `--quick` | No calcula el sha256 (solo existencia y tamaño): para comprobar rápido. |
+| `--full` | `integrity_check` completo de la BD en vez de `quick_check`. |
+| `--strict` | Código 1 también si hay avisos. |
+| `--json` | El informe completo en JSON por la salida estándar. |
+| `--report FICHERO` | Guarda además el informe JSON en `FICHERO` (no puede estar en la carpeta de datos). |
+| `-v` | Muestra todos los hallazgos, no solo tres ejemplos de cada tipo. |
+
+El JSON lleva `format` (1), `checked_at`, `data_dir`, `options`, `checked`
+(cuánto se ha revisado), `totals` (por nivel) y `findings`, cada uno con
+`level`, `check` (p. ej. `file.sha256`), `source`, `id`, `path` y `message`.
+
+- **Si hay una sync en marcha** lo avisa (lo que esté escribiendo puede salir
+  como fallo): mejor repetirlo cuando termine. Los locks se detectan sin
+  tocarlos (`/proc/locks`).
+- **No repara:** dice qué hay. Un original dañado se recupera del
+  [backup](#copia-de-seguridad-backup); un fichero que falta, a menudo, con
+  otra sync (o `extract-originals` / `relink`).
 
 ---
 
@@ -1668,6 +1728,7 @@ trail_harvest/
 ├── cli.py            # sync --all / sync FUENTE…: lanza los recolectores seguidos; consolidate
 ├── config.py         # config.toml: data_dir, sources, consolidate_dir, backup_dir y opciones por fuente
 ├── backup.py         # backup: instantánea de la BD validada y espejo incremental de los originales
+├── verify.py         # verify: integridad de la BD, ficheros, enlaces, huérfanos y ajedrez (solo lee)
 ├── consolidate/
 │   ├── run.py        # consolidate: directorio, BD en solo lectura, escribir solo si cambia
 │   └── chess.py      # chess.pgn: todas las partidas en un único PGN, etiquetas añadidas
