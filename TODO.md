@@ -64,15 +64,6 @@ CLI. Permisos mínimos, sin secretos ni red hacia los proveedores. Antes,
 medir la cobertura de partida (sin umbral impuesto). GitHub es un espejo
 que se actualiza a mano (`origin` es el servidor propio).
 
-### F-043 · `status`: estado global en solo lectura
-- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
-
-`python -m trail_harvest status [--json]`, local y rápido: actividades y
-partidas por fuente, enlazadas y exclusivas, cola y errores, partidas
-provisionales (GameBot), última sincronización y última correcta con su
-duración, estado de la consolidación, espacio ocupado y versión del
-esquema. Lo costoso, solo con opciones.
-
 ### F-039 · Evidencias y confianza de los enlaces entre fuentes
 - Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa (B-008, B-009)
 

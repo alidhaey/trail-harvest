@@ -17,13 +17,12 @@ Estados: **hecho** · **pendiente** (con su orden en el TODO) · **descartado**.
 Orden de [TODO.md](TODO.md); lo decide el usuario.
 
 1. F-042 · Integración continua (GitHub Actions).
-2. F-043 · `status`: estado global en solo lectura.
-3. F-039 · Evidencias y confianza de los enlaces entre fuentes (requiere
+2. F-039 · Evidencias y confianza de los enlaces entre fuentes (requiere
    decidir una migración v4).
-4. F-022 · Aprovechar la exportación ZIP de la cuenta de Strava.
-5. F-033 · Recorrido de las actividades de Garmin desde el FIT.
-6. F-034 · Actividades unificadas (Garmin + Strava).
-7. F-044 · Rendimiento de `backup` en destinos lentos.
+3. F-022 · Aprovechar la exportación ZIP de la cuenta de Strava.
+4. F-033 · Recorrido de las actividades de Garmin desde el FIT.
+5. F-034 · Actividades unificadas (Garmin + Strava).
+6. F-044 · Rendimiento de `backup` en destinos lentos.
 
 ## Recolección (fase 1)
 
@@ -35,7 +34,7 @@ Orden de [TODO.md](TODO.md); lo decide el usuario.
 | Lichess, Chess.com | hecho | F-009, F-010, F-011 |
 | FICS: ficsgames.org con tiempos por jugada, y GameBot si la web no responde | hecho | F-031, F-032 |
 | Ritmo adaptativo y respeto de los límites de cada proveedor | hecho | F-004 |
-| Exportación ZIP de Strava: originales que la API no da | pendiente (4) | F-022 |
+| Exportación ZIP de Strava: originales que la API no da | pendiente (3) | F-022 |
 | Polar, Runtastic (adidas Running) | descartado: ya no hay cuenta / servicio cerrado | F-015, F-021 |
 | Ajustar el ritmo con datos reales | descartado: no hubo bloqueos | F-017 |
 | Varias cuentas por plataforma | descartado: sistema personal (el layout ya lo admitiría) | F-027 |
@@ -46,7 +45,7 @@ Orden de [TODO.md](TODO.md); lo decide el usuario.
 |---|---|---|
 | Enlaces Strava → Garmin (`activity_links`): una actividad no se descarga dos veces | hecho | F-014, F-024, B-008, B-009 |
 | `relink`: enlazar exclusivas ya descargadas cuando llega su original de Garmin | hecho | F-025 |
-| Evidencias y confianza de cada enlace, para auditarlos y reevaluarlos | pendiente (3) | F-039 |
+| Evidencias y confianza de cada enlace, para auditarlos y reevaluarlos | pendiente (2) | F-039 |
 | Duplicados dentro de una misma fuente | descartado: no hay ninguno en los datos reales | F-028 |
 
 ## Consolidación (fase 2: ficheros derivados, sin tocar lo descargado)
@@ -55,8 +54,8 @@ Orden de [TODO.md](TODO.md); lo decide el usuario.
 |---|---|---|
 | Base común: proceso aparte que solo lee la BD y lo descargado | hecho | F-036 |
 | `chess.pgn`: todas las partidas en un único PGN, protegido ante una BD vacía | hecho | F-035, B-010 |
-| Recorrido GPX/GeoJSON de las actividades de Garmin desde el FIT | pendiente (5) | F-033 |
-| Actividades unificadas (Garmin + Strava): un fichero por actividad real | pendiente (6) | F-034 |
+| Recorrido GPX/GeoJSON de las actividades de Garmin desde el FIT | pendiente (4) | F-033 |
+| Actividades unificadas (Garmin + Strava): un fichero por actividad real | pendiente (5) | F-034 |
 
 ## Protección de los datos
 
@@ -64,7 +63,7 @@ Orden de [TODO.md](TODO.md); lo decide el usuario.
 |---|---|---|
 | `backup`: instantánea validada de la BD y espejo incremental de los originales | hecho | F-041 |
 | `verify`: integridad de la BD, ficheros, enlaces, huérfanos y ajedrez (solo lee) | hecho | F-040 |
-| `backup` más rápido en destinos lentos (USB, red) | pendiente (7) | F-044 |
+| `backup` más rápido en destinos lentos (USB, red) | pendiente (6) | F-044 |
 
 ## Operación
 
@@ -73,7 +72,7 @@ Orden de [TODO.md](TODO.md); lo decide el usuario.
 | Base común de los recolectores (lock, `sync_runs`, dry-run, códigos de salida) | hecho | F-006 |
 | Fichero de configuración y `sync --all`, con las novedades por fuente | hecho | F-007, F-026, F-038 |
 | Ejecución automática al arrancar (timer de systemd de usuario) | hecho | F-023 |
-| `status`: estado global, rápido y en solo lectura | pendiente (2) | F-043 |
+| `status`: estado global, rápido y en solo lectura | hecho | F-043 |
 | Integración continua (tests y lint en cada push) | pendiente (1) | F-042 |
 | Lock portable (Windows) | descartado: Linux (y macOS) es el objetivo | F-019 |
 

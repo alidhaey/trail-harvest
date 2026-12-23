@@ -904,6 +904,33 @@ show what the application does or the order of what is pending.
 - Checked with a script that the text of the 54 entries (47 closed and 7
   open) is complete in the new files.
 
+### F-043 · `status`: read-only global status
+- Status: implemented · Created: 2026-12-23 · Origin: external technical review
+- Closed: 2026-12-23 · Branch: `feature/F-043-status` · Commit: `7c0531e`
+
+`python -m trail_harvest status [--json]`, local and fast: activities and
+games per source, linked and exclusive, queue and errors, provisional games
+(GameBot), last sync and last successful one with its duration,
+consolidation status, disk usage and schema version. Costly checks only
+behind options.
+- [x] `python -m trail_harvest status [--source SOURCE…] [--json] [-v]`:
+      database, sources, last runs (last, last successful, unfinished,
+      running), history state and pace, `chess.pgn`, last backup (its
+      `manifest.json`), space and "needs attention".
+- [x] Read-only, like `verify`; no sha256: 0.3 s with the real data.
+- Decided (2026-12-23): **exit code 0 whenever it can report** (2 without a
+  database): `status` reports, it does not check; to check, `verify
+  --strict`.
+- Done: `trail_harvest/status.py`, subcommand in `cli.py`; 15 tests
+  (`test_status.py`); README (ES/EN) and DESARROLLO (`9528831`).
+- On the real data (2026-12-23): nothing needs attention; the five sources
+  with their last sync successful, `chess.pgn` up to date (2,813 games), the
+  backup on the test USB read from its manifest (4,305 files, no errors)
+  and 410 MiB in total. With no `config.toml` on the machine, without
+  `--config` it says "backup not configured". The data folder is unchanged.
+- The 2 Strava activities of the multisport one are downloaded and also
+  linked: `status` explains it under the table.
+
 ## Bugs
 
 Found and fixed during development, before the commit indicated.

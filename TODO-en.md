@@ -69,15 +69,6 @@ permissions, no secrets and no network to the providers. First, measure
 the starting coverage (no imposed threshold). GitHub is a mirror updated by
 hand (`origin` is the own server).
 
-### F-043 · `status`: read-only global status
-- Status: idea · Created: 2026-12-23 · Origin: external technical review
-
-`python -m trail_harvest status [--json]`, local and fast: activities and
-games per source, linked and exclusive, queue and errors, provisional games
-(GameBot), last sync and last successful one with its duration,
-consolidation status, disk usage and schema version. Costly checks only
-behind options.
-
 ### F-039 · Evidence and confidence of cross-source links
 - Status: idea · Created: 2026-12-23 · Origin: external technical review (B-008, B-009)
 

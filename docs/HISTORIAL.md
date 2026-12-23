@@ -868,6 +868,33 @@ ver qué hace la aplicación ni el orden de lo pendiente.
 - Comprobado con un script que el texto de las 54 entradas (47 cerradas y
   7 abiertas) está entero en los ficheros nuevos.
 
+### F-043 · `status`: estado global en solo lectura
+- Estado: implementada · Creada: 2026-12-23 · Origen: revisión técnica externa
+- Cerrada: 2026-12-23 · Rama: `feature/F-043-status` · Commit: `7c0531e`
+
+`python -m trail_harvest status [--json]`, local y rápido: actividades y
+partidas por fuente, enlazadas y exclusivas, cola y errores, partidas
+provisionales (GameBot), última sincronización y última correcta con su
+duración, estado de la consolidación, espacio ocupado y versión del
+esquema. Lo costoso, solo con opciones.
+- [x] `python -m trail_harvest status [--source FUENTE…] [--json] [-v]`:
+      BD, fuentes, últimas ejecuciones (última, última correcta, sin
+      terminar, en curso), estado del histórico y ritmo, `chess.pgn`, último
+      backup (su `manifest.json`), espacio y «requiere atención».
+- [x] Solo lee, como `verify`; sin sha256: 0,3 s con los datos reales.
+- Decidido (2026-12-23): **código 0 siempre que pueda informar** (2 sin BD):
+  `status` informa, no comprueba; para comprobar, `verify --strict`.
+- Hecho: `trail_harvest/status.py`, subcomando en `cli.py`; 15 tests
+  (`test_status.py`); README (ES/EN) y DESARROLLO (`9528831`).
+- Con los datos reales (2026-12-23): nada que requiera atención; las cinco
+  fuentes con su última sync correcta, `chess.pgn` al día (2.813 partidas),
+  el backup del USB de prueba leído de su manifiesto (4.305 ficheros, sin
+  errores) y 410 MiB en total. Sin `config.toml` en el equipo, sin
+  `--config` dice «backup sin configurar». La carpeta de datos queda sin
+  cambios.
+- Las 2 actividades de Strava de la multideporte están descargadas y además
+  enlazadas: `status` lo explica bajo la tabla.
+
 ## Bugs
 
 Detectados y corregidos durante el desarrollo, antes del commit indicado.
