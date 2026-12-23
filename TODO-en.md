@@ -192,17 +192,6 @@ behind options.
   pairs less than 15 min apart (linked correctly today via
   `garmin_push_<id>`).
 
-#### B-009 · Linked to a Garmin activity whose original was never downloaded
-- Status: idea · Created: 2026-12-23 · Origin: external technical review
-
-- Symptom: the Strava activity stays `done` without being downloaded even
-  though the Garmin one was never downloaded: no copy is left.
-- How to reproduce: Garmin in `error` with 5 attempts (out of the queue) or
-  `pending` → `find_garmin_duplicate` returns it anyway (by time or by
-  `external_id`).
-- Cause: `db.find_by_id` and `db.find_near_start` do not look at `status`
-  or `files`.
-
 ---
 
 ## Closed
@@ -1068,6 +1057,25 @@ Found and fixed during development, before the commit indicated.
   the log.
 - Fix: they are passed to `_store` in a separate list; test in
   `test_fics_gamebot.py`.
+
+#### B-009 · Linked to a Garmin activity whose original was never downloaded
+- Closed: 2026-12-23 · Branch: `fix/B-009-enlace-sin-original` · Commit: `591c2b8`
+
+- Symptom: the Strava activity stays `done` without being downloaded even
+  though the Garmin one was never downloaded: no copy is left.
+- How to reproduce: Garmin in `error` with 5 attempts (out of the queue) or
+  `pending` → `find_garmin_duplicate` returns it anyway (by time or by
+  `external_id`).
+- Cause: `db.find_by_id` and `db.find_near_start` do not look at `status`
+  or `files`.
+- Fix: `find_garmin_duplicate` only accepts a Garmin activity that is
+  `done` with an original (`original_zip`/`fit`/`gpx`/`tcx`) `done` in
+  `files` (`db.has_done_file`). Otherwise the Strava one is downloaded and
+  `relink` links it once the original arrives. If the `external_id` names a
+  Garmin activity without its original, no other one is searched by time.
+  4 tests (`test_strava_sync.py`, `test_strava_relink.py`); README and
+  DESARROLLO (`a9c5e16`). With the copy of the real DB: the 868 links come
+  out the same and none of the 334 exclusives changes.
 
 #### B-010 · `consolidate` replaces a valid `chess.pgn` with an empty one
 - Closed: 2026-12-23 · Branch: `fix/B-010-consolidate-vacio` · Commit: `e17d753`

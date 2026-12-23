@@ -191,17 +191,6 @@ esquema. Lo costoso, solo con opciones.
   carpeta. En los datos reales hay 8 pares fuerza → ciclismo en sala a
   menos de 15 min (hoy enlazados bien por `garmin_push_<id>`).
 
-#### B-009 · Se enlaza con una actividad de Garmin sin original descargado
-- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
-
-- Síntoma: la actividad de Strava queda `done` sin descargar aunque la de
-  Garmin nunca se descargó: no queda ninguna copia.
-- Cómo reproducirlo: Garmin en `error` con 5 intentos (fuera de la cola) o
-  `pending` → `find_garmin_duplicate` la devuelve igual (por hora o por
-  `external_id`).
-- Causa: `db.find_by_id` y `db.find_near_start` no miran `status` ni
-  `files`.
-
 ---
 
 ## Cerradas
@@ -1038,6 +1027,25 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
   escribir el log.
 - Corrección: se pasan a `_store` en una lista aparte; test en
   `test_fics_gamebot.py`.
+
+#### B-009 · Se enlaza con una actividad de Garmin sin original descargado
+- Cerrada: 2026-12-23 · Rama: `fix/B-009-enlace-sin-original` · Commit: `591c2b8`
+
+- Síntoma: la actividad de Strava queda `done` sin descargar aunque la de
+  Garmin nunca se descargó: no queda ninguna copia.
+- Cómo reproducirlo: Garmin en `error` con 5 intentos (fuera de la cola) o
+  `pending` → `find_garmin_duplicate` la devuelve igual (por hora o por
+  `external_id`).
+- Causa: `db.find_by_id` y `db.find_near_start` no miran `status` ni
+  `files`.
+- Corrección: `find_garmin_duplicate` solo acepta una actividad de Garmin
+  `done` con algún original (`original_zip`/`fit`/`gpx`/`tcx`) `done` en
+  `files` (`db.has_done_file`). Si no, la de Strava se descarga y `relink`
+  la enlaza cuando llegue el original. Si el `external_id` nombra una de
+  Garmin sin original, no se busca otra por hora. 4 tests
+  (`test_strava_sync.py`, `test_strava_relink.py`); README y DESARROLLO
+  (`a9c5e16`). Con la copia de la BD real: los 868 enlaces salen iguales y
+  ninguna de las 334 exclusivas cambia.
 
 #### B-010 · `consolidate` sustituye un `chess.pgn` válido por uno vacío
 - Cerrada: 2026-12-23 · Rama: `fix/B-010-consolidate-vacio` · Commit: `e17d753`
