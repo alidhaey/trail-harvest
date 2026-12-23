@@ -139,22 +139,6 @@ monthly files and `chess.pgn` versus the DB.
   during the audit, like B-001).
 - Repairs, if they come, will be a separate command with `--dry-run`.
 
-#### F-041 · `backup`: consistent copy of the DB and manifest
-- Status: idea · Created: 2026-12-23 · Origin: external technical review
-
-Without `trail-harvest.db` these are lost: the 866 linked Strava duplicates
-(no files; Strava would have to be listed again and the links recomputed),
-`sync_runs`, `first_seen_at`, attempts and errors. Rebuildable from disk:
-chess (raw files) and Garmin and Strava exclusives (`summary.json`,
-`activity.json`, files).
-- [ ] `python -m trail_harvest backup [--output PATH] [--dry-run]`: SQLite
-      Backup API (valid with WAL and active writers), manifest with schema
-      and software version, date and checksums, validation of the copy
-      (`integrity_check`), atomic write and no secrets.
-- [ ] Document what can and cannot be rebuilt; evaluate `rebuild-index`
-      and its limits.
-- The current `.bak-*` copies are inside the data folder, on the same disk.
-
 #### F-042 · Continuous integration (GitHub Actions)
 - Status: idea · Created: 2026-12-23 · Origin: external technical review
 
@@ -994,6 +978,44 @@ The final `sync --all` summary only showed the exit code
       code, as before. Reading the counts does not create the DB.
 - [x] Tests in `tests/test_sync_all.py`; README and README-en.
 - Real test (2026-12-23): `systemctl --user start trail-harvest.service`: `sync --all` (5 sources, code 0), no new items; the summary in `all-2026-12-23.log` shows `· 0 nuevas, 0 descargadas` for every source. Reading the real DB, the rows from the 13:18 sync give garmin 2/2, strava 2/0, lichess 9/9 and chesscom 21/21.
+
+#### F-041 · `backup`: consistent copy of the DB and manifest
+- Status: implemented · Created: 2026-12-23 · Origin: external technical review
+- Closed: 2026-12-23 · Branch: `feature/F-041-backup` · Commit: `bfdcf97`
+
+Without `trail-harvest.db` these are lost: the 866 linked Strava duplicates
+(no files; Strava would have to be listed again and the links recomputed),
+`sync_runs`, `first_seen_at`, attempts and errors. Rebuildable from disk:
+chess (raw files) and Garmin and Strava exclusives (`summary.json`,
+`activity.json`, files).
+- [x] `python -m trail_harvest backup [--output PATH] [--dry-run]`: SQLite
+      Backup API (valid with WAL and active writers), manifest with schema
+      and software version, date and checksums, validation of the copy
+      (`integrity_check`), atomic write and no secrets.
+- [x] Document what can and cannot be rebuilt; evaluate `rebuild-index`
+      and its limits.
+- The current `.bak-*` copies are inside the data folder, on the same disk.
+- Decided (2026-12-23): `backup` **always copies the database and the
+  originals** (the goal is to keep what is in the sources); the destination
+  is **mandatory** (`--output` or `backup_dir`, absolute path) and it warns
+  if it is on the **same physical disk** (via `/sys/dev/block`, seeing
+  through LVM). The computer has a single disk: a USB drive, NAS or another
+  computer is needed.
+- Done: `trail_harvest/backup.py` (snapshot with the Backup API —
+  `immutable` if there is no `-wal` and the database does not change,
+  otherwise with locks—, validation, incremental mirror that never deletes
+  and keeps what it replaces in `versions/`, an original with a different
+  sha256 never overwrites the good copy, manifest and `SHA256SUMS`,
+  temporary folder renamed at the end, lock on the destination, 0600/0700
+  permissions, `--dry-run`, codes 0/1/2/4/130), `backup_dir` in
+  `config.py`. 23 tests (`test_backup.py`), restore included; README
+  (scenario, restore and what can be recovered without a backup) and
+  DESARROLLO (`62ddef9`).
+- Dry-run with the real data (2026-12-23, read only): 4,304 originals
+  (335 MB), **none with a sha256 different from the recorded one**, 1.3 s.
+  The first real backup to another device is still pending.
+  `rebuild-index` was not done (the 866 linked duplicates require querying
+  Strava again).
 
 ### Bugs
 

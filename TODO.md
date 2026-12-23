@@ -138,23 +138,6 @@ ficheros mensuales y `chess.pgn` frente a la BD.
   `-wal`/`-shm` (visto en la auditoría, como B-001).
 - Las reparaciones, si llegan, serán un comando aparte y con `--dry-run`.
 
-#### F-041 · `backup`: copia consistente de la BD y manifiesto
-- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
-
-Sin `trail-harvest.db` se pierde: los 866 duplicados de Strava enlazados
-(sin ficheros; habría que volver a listar Strava y recalcular los
-enlaces), `sync_runs`, `first_seen_at`, intentos y errores. Se reconstruye
-desde disco: ajedrez (ficheros en bruto) y Garmin y exclusivas de Strava
-(`summary.json`, `activity.json`, ficheros).
-- [ ] `python -m trail_harvest backup [--output RUTA] [--dry-run]`: SQLite
-      Backup API (válida con WAL y escritores activos), manifiesto con
-      versión del esquema y del programa, fecha y checksums, validación de
-      la copia (`integrity_check`), escritura atómica y sin secretos.
-- [ ] Documentar qué se puede reconstruir y qué no; evaluar
-      `rebuild-index` y sus límites.
-- Las copias `.bak-*` actuales están dentro de la carpeta de datos, en el
-  mismo disco.
-
 #### F-042 · Integración continua (GitHub Actions)
 - Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
 
@@ -964,6 +947,42 @@ El resumen final de `sync --all` solo mostraba el código de salida
       código, como antes. Leer el recuento no crea la BD.
 - [x] Tests en `tests/test_sync_all.py`; README y README-en.
 - Prueba real (2026-12-23): `systemctl --user start trail-harvest.service`: `sync --all` (5 fuentes, código 0), sin novedades; el resumen de `all-2026-12-23.log` muestra `· 0 nuevas, 0 descargadas` en cada fuente. Leyendo la BD real, las filas de la sync de las 13:18 dan garmin 2/2, strava 2/0, lichess 9/9 y chesscom 21/21.
+
+#### F-041 · `backup`: copia consistente de la BD y manifiesto
+- Estado: implementada · Creada: 2026-12-23 · Origen: revisión técnica externa
+- Cerrada: 2026-12-23 · Rama: `feature/F-041-backup` · Commit: `bfdcf97`
+
+Sin `trail-harvest.db` se pierde: los 866 duplicados de Strava enlazados
+(sin ficheros; habría que volver a listar Strava y recalcular los
+enlaces), `sync_runs`, `first_seen_at`, intentos y errores. Se reconstruye
+desde disco: ajedrez (ficheros en bruto) y Garmin y exclusivas de Strava
+(`summary.json`, `activity.json`, ficheros).
+- [x] `python -m trail_harvest backup [--output RUTA] [--dry-run]`: SQLite
+      Backup API (válida con WAL y escritores activos), manifiesto con
+      versión del esquema y del programa, fecha y checksums, validación de
+      la copia (`integrity_check`), escritura atómica y sin secretos.
+- [x] Documentar qué se puede reconstruir y qué no; evaluar
+      `rebuild-index` y sus límites.
+- Las copias `.bak-*` actuales están dentro de la carpeta de datos, en el
+  mismo disco.
+- Decidido (2026-12-23): `backup` copia **siempre la BD y los originales**
+  (el objetivo es conservar lo que hay en las fuentes); el destino es
+  **obligatorio** (`--output` o `backup_dir`, ruta absoluta) y avisa si está
+  en el **mismo disco físico** (por `/sys/dev/block`, atravesando LVM). El
+  equipo tiene un solo disco: hace falta un USB, NAS u otro equipo.
+- Hecho: `trail_harvest/backup.py` (instantánea con la Backup API —
+  `immutable` si no hay `-wal` y la BD no cambia, si no con bloqueos—,
+  validación, espejo incremental que nunca borra y guarda lo sustituido en
+  `versions/`, original con otro sha256 que no pisa la copia buena,
+  manifiesto y `SHA256SUMS`, temporal renombrado al final, lock en el
+  destino, permisos 0600/0700, `--dry-run`, códigos 0/1/2/4/130),
+  `backup_dir` en `config.py`. 23 tests (`test_backup.py`), restauración
+  incluida; README (escenario, restauración y qué se recupera sin backup) y
+  DESARROLLO (`62ddef9`).
+- Dry-run con los datos reales (2026-12-23, solo lectura): 4.304 originales
+  (335 MB), **ninguno con sha256 distinto del registrado**, 1,3 s. Falta el
+  primer backup real a otro dispositivo. `rebuild-index` no se ha hecho
+  (los 866 duplicados enlazados exigen volver a consultar Strava).
 
 ### Bugs
 
