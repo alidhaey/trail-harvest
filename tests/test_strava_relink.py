@@ -164,3 +164,16 @@ def test_cli_exit_codes(downloaded: Path, tmp_path: Path) -> None:
         assert cli.main(["relink", "--data-dir", str(downloaded)]) == 4
     assert cli.main(["relink", "--data-dir", str(downloaded), "--dry-run"]) == 0
     assert _links(downloaded) == {}
+
+
+def test_links_once_the_garmin_original_arrives(downloaded: Path) -> None:
+    """B-009: lo que se descargó porque Garmin aún no tenía el original se enlaza después."""
+    conn = db.connect(db.db_path(downloaded))
+    with conn:
+        conn.execute("DELETE FROM files WHERE source = 'garmin' AND format LIKE 'original%'")
+    conn.close()
+    assert run_relink(downloaded).links == []
+
+    add_garmin(downloaded, "9703", "2018-05-03T08:00:00Z", duration_s=1200)  # ya existe: solo ficheros
+    add_garmin(downloaded, "9702", "2018-05-02T08:00:00Z", duration_s=3600)
+    assert {link.garmin_id for link in run_relink(downloaded).links} == {"9703", "9702"}

@@ -349,6 +349,25 @@ def find_by_id(conn: sqlite3.Connection, source: str, activity_id: str) -> sqlit
     ).fetchone()
 
 
+def has_done_file(
+    conn: sqlite3.Connection, source: str, activity_id: str, formats: Sequence[str]
+) -> bool:
+    """``True`` si la actividad está ``done`` y tiene en ``files`` alguno de
+    ``formats`` en estado ``done`` (no comprueba el disco: eso es de ``verify``)."""
+    marks = ",".join("?" * len(formats))
+    row = conn.execute(
+        f"""
+        SELECT 1 FROM activities a
+          JOIN files f ON f.source = a.source AND f.activity_id = a.activity_id
+         WHERE a.source = ? AND a.activity_id = ? AND a.status = 'done'
+           AND f.status = 'done' AND f.format IN ({marks})
+         LIMIT 1
+        """,
+        (source, activity_id, *formats),
+    ).fetchone()
+    return row is not None
+
+
 def find_near_start(
     conn: sqlite3.Connection, source: str, start_from_utc: str, start_to_utc: str
 ) -> list[sqlite3.Row]:

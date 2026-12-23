@@ -99,8 +99,21 @@ def six_activities() -> list[dict[str, Any]]:
     return [strava_activity(200 + n, f"2016-03-{n:02d}T08:00:00Z") for n in range(6, 0, -1)]
 
 
-def add_garmin(data_dir: Path, activity_id: str, start_utc: str, duration_s: float = 3600.0) -> None:
-    """Inserta una actividad de Garmin en la BD (como si ya se hubiera sincronizado)."""
+def add_garmin(
+    data_dir: Path,
+    activity_id: str,
+    start_utc: str,
+    duration_s: float = 3600.0,
+    *,
+    status: str = "done",
+    original: bool = True,
+    attempts: int = 0,
+) -> None:
+    """Inserta una actividad de Garmin en la BD (como si ya se hubiera sincronizado).
+
+    Por defecto, descargada con su original (``original_zip`` y ``original_fit``
+    en ``files``), como deja ``sync`` de Garmin con los formatos por defecto.
+    """
     conn = db.connect(db.db_path(data_dir))
     db.migrate(conn)
     with conn:
@@ -119,8 +132,21 @@ def add_garmin(data_dir: Path, activity_id: str, start_utc: str, duration_s: flo
                     summary={"activityId": int(activity_id)},
                 )
             ],
-            status="done",
+            status=status,
         )
+        conn.execute(
+            "UPDATE activities SET attempts = ? WHERE source = 'garmin' AND activity_id = ?",
+            (attempts, activity_id),
+        )
+    if status == "done":
+        rel = f"garmin/{start_utc[:4]}/{start_utc[5:7]}/{activity_id}"
+        files = [db.FileRecord("summary", f"{rel}/summary.json", 10, "0" * 64, "done")]
+        if original:
+            files += [
+                db.FileRecord("original_zip", f"{rel}/original.zip", 100, "1" * 64, "done"),
+                db.FileRecord("original_fit", f"{rel}/original.fit", 90, "2" * 64, "done"),
+            ]
+        db.add_files(conn, "garmin", activity_id, files)
     conn.close()
 
 

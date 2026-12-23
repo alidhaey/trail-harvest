@@ -8,6 +8,7 @@ La actividad del borde puede repetirse en la página siguiente; se descarta.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -17,6 +18,8 @@ from typing import Any, TypeVar
 from ...common import db
 from .client import StravaSource
 from .models import RemoteActivity, garmin_ids_from_external, guess_origin
+
+log = logging.getLogger(__name__)
 
 T = TypeVar("T")
 Caller = Callable[[Callable[[], T], str], T]
@@ -29,6 +32,9 @@ SAME_START_S = 2
 GARMIN_ORIGIN_TOLERANCE_S = 900
 DURATION_TOLERANCE = 0.05  # 5 %
 DURATION_MIN_TOLERANCE_S = 60.0
+# Formatos de Garmin que guardan la grabación original (B-009): sin alguno de
+# ellos descargado, la actividad de Garmin no sustituye a la de Strava.
+GARMIN_ORIGINAL_FORMATS = ("original_zip", "original_fit", "original_gpx", "original_tcx")
 
 
 @dataclass
@@ -129,6 +135,10 @@ def _durations_match(garmin_s: float | None, strava: RemoteActivity) -> bool:
     return False
 
 
+def _original_available(conn: sqlite3.Connection, garmin_id: str) -> bool:
+    return db.has_done_file(conn, GARMIN, garmin_id, GARMIN_ORIGINAL_FORMATS)
+
+
 def find_garmin_duplicate(conn: sqlite3.Connection, a: RemoteActivity) -> tuple[str, str] | None:
     """``(id de Garmin, método)`` si la actividad de Strava ya está en Garmin.
 
@@ -143,10 +153,20 @@ def find_garmin_duplicate(conn: sqlite3.Connection, a: RemoteActivity) -> tuple[
          recortado en una de las dos plataformas;
        - o la actividad de Strava viene de Garmin: la original tiene que estar;
        - o la duración coincide (±5 %, mínimo ±60 s).
+
+    Solo cuenta una actividad de Garmin **descargada con su original**
+    (``done`` y algún ``GARMIN_ORIGINAL_FORMATS`` en ``files``; B-009): si
+    no, la de Strava podría ser la única copia y se descarga. Si el
+    ``external_id`` señala una actividad de Garmin sin original, no se busca
+    otra por hora. ``relink`` la enlaza cuando llegue el original.
     """
-    for garmin_id in garmin_ids_from_external(a.external_id):
-        if db.find_by_id(conn, GARMIN, garmin_id) is not None:
+    named = [g for g in garmin_ids_from_external(a.external_id) if db.find_by_id(conn, GARMIN, g) is not None]
+    for garmin_id in named:
+        if _original_available(conn, garmin_id):
             return garmin_id, "external_id"
+    if named:
+        log.debug("%s: Garmin %s aún sin original descargado; se trata como exclusiva", a.activity_id, named[0])
+        return None
     if a.start_time_utc is None:
         return None
     from_garmin = guess_origin(a.raw) == "garmin"
@@ -159,6 +179,13 @@ def find_garmin_duplicate(conn: sqlite3.Connection, a: RemoteActivity) -> tuple[
         gap = abs(int(start.timestamp()) - target)
         same_start = gap <= SAME_START_S
         if not (same_start or from_garmin or _durations_match(row["duration_s"], a)):
+            continue
+        if not _original_available(conn, row["activity_id"]):
+            log.debug(
+                "%s: Garmin %s aún sin original descargado; no cuenta como duplicado",
+                a.activity_id,
+                row["activity_id"],
+            )
             continue
         if best is None or gap < best[0]:
             best = (gap, row["activity_id"])

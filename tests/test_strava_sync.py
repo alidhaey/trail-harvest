@@ -292,3 +292,47 @@ def test_multisport_leg_links_to_garmin_parent(data_dir: Path) -> None:
         ("602", "3866640556", "external_id"),
     ]
     assert result.linked == 2
+
+
+# ---- B-009: solo se omite la descarga si el original de Garmin está --------- #
+
+
+def test_garmin_without_original_is_not_a_duplicate(data_dir: Path) -> None:
+    # Ni en error fuera de la cola, ni pendiente, ni descargada sin original:
+    # la copia de Strava puede ser la única. Se descarga (duplicado temporal).
+    add_garmin(data_dir, "9701", "2024-01-01T08:00:00Z", status="error", attempts=5)
+    add_garmin(data_dir, "9702", "2024-01-02T08:00:00Z", status="pending")
+    add_garmin(data_dir, "9703", "2024-01-03T08:00:00Z", original=False)
+    acts = [  # de la más reciente a la más antigua, como el listado de Strava
+        strava_activity(703, "2024-01-03T08:00:00Z", elapsed=3600, external_id="garmin_push_9703"),
+        strava_activity(702, "2024-01-02T08:00:10Z", elapsed=3600),
+        strava_activity(701, "2024-01-01T08:00:00Z", elapsed=3600, external_id="garmin_ping_1"),
+    ]
+
+    result = run_strava(data_dir, FakeStrava(acts))
+
+    assert (result.linked, result.downloaded) == (0, 3)
+    assert _rows(data_dir, "SELECT * FROM activity_links") == []
+
+
+def test_external_id_without_original_does_not_fall_back_to_time(data_dir: Path) -> None:
+    # El external_id dice cuál es: si esa no tiene original, no se busca otra por hora.
+    add_garmin(data_dir, "9801", "2024-02-01T08:00:00Z", status="pending")
+    add_garmin(data_dir, "9802", "2024-02-01T08:00:00Z")  # otra, con original, a la misma hora
+    act = strava_activity(801, "2024-02-01T08:00:00Z", elapsed=3600, external_id="garmin_push_9801")
+
+    result = run_strava(data_dir, FakeStrava([act]), limit=0)
+
+    assert result.linked == 0
+    assert _rows(data_dir, "SELECT * FROM activity_links") == []
+
+
+def test_queued_activity_is_downloaded_if_garmin_original_is_still_missing(data_dir: Path) -> None:
+    source = FakeStrava(six_activities()[:1])
+    run_strava(data_dir, source, limit=0)
+    add_garmin(data_dir, "9206", "2016-03-06T08:00:20Z", status="error", attempts=1)  # Garmin falló
+
+    result = run_strava(data_dir, source)
+
+    assert (result.linked, result.downloaded) == (0, 1)
+    assert _rows(data_dir, "SELECT * FROM activity_links") == []
