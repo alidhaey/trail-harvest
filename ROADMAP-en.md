@@ -27,6 +27,8 @@ Order of [TODO-en.md](TODO-en.md); the user decides it.
 4. F-033 · Track of Garmin activities from the FIT.
 5. F-034 · Unified activities (Garmin + Strava).
 6. F-044 · `backup` performance on slow destinations.
+7. F-047 · New base URL of the Strava API (on hold: it cannot be done until
+   Strava announces that it is available).
 
 ## Collection (phase 1)
 
@@ -37,6 +39,7 @@ Order of [TODO-en.md](TODO-en.md); the user decides it.
 | Strava (API v3): only what is not already in Garmin is downloaded | done | F-013 |
 | Lichess, Chess.com | done | F-009, F-010, F-011 |
 | FICS: ficsgames.org with move times, and GameBot if the website does not respond | done | F-031, F-032 |
+| Strava: new API base URL | pending (7), waiting for Strava's announcement | F-047 |
 | Adaptive pacing, respecting each provider's limits | done | F-004 |
 | Strava ZIP export: originals the API does not provide | pending (3) | F-022 |
 | Polar, Runtastic (adidas Running) | discarded: no account any more / service shut down | F-015, F-021 |

@@ -157,6 +157,21 @@ recalcular sus sha256.
       clústeres de 128 KB, 335 MB ocuparon ~560 MB).
 - Medir de nuevo cuando el USB esté en ext4.
 
+### F-047 · Nueva URL base de la API de Strava
+- Estado: en espera · Creada: 2026-12-24 · Origen: correo de Strava API Team
+
+**Bloqueada: no se puede hacer hasta que Strava avise** de que la URL nueva
+está disponible. Será `https://v3.api.strava.com`, a principios de 2027, sin
+fecha confirmada (ya no el 2027-01-04). La anunciada en junio,
+`https://api-v3.strava.com`, queda anulada: no usarla. Hasta el aviso se
+sigue con la actual, `https://www.strava.com/api/v3`.
+- [ ] Esperar el correo de Strava con la fecha de disponibilidad.
+- [ ] Confirmar lo que el correo no aclara: la ruta exacta (si conserva
+      `/api/v3`), hasta cuándo funcionará la URL actual y si cambian las de
+      OAuth (`www.strava.com/oauth/…`, en `auth.py`).
+- [ ] Probar una petición contra la URL nueva y cambiar `BASE_URL` en
+      `trail_harvest/collectors/strava/client.py`.
+
 ## Bugs
 
 _(Ninguno abierto.)_
