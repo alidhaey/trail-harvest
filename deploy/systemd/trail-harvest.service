@@ -1,6 +1,6 @@
 # trail-harvest: sincroniza Garmin, después Strava, Lichess, Chess.com y FICS (sync --all).
 # Después consolida lo descargado (consolidate).
-# Lo lanza trail-harvest.timer 5 minutos después del arranque.
+# Lo lanza trail-harvest.timer 5 minutos después del arranque y cada día a las 13:00.
 # Instalación y uso: README.md, sección «Ejecución automática (systemd)».
 #
 # Ajusta las dos rutas si tu repositorio o tu carpeta de datos están en otro

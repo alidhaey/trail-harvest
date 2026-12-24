@@ -879,7 +879,7 @@ python3 -m venv --without-pip .venv && pip --python .venv/bin/python install -e 
 
 En VS Code, selecciona `.venv/bin/python` como intérprete. Si no, el
 editor marca `garminconnect` como no instalado.
-| Timer de systemd de usuario en vez de cron | El PC no está encendido a horas fijas: con cron se perdían ejecuciones. `OnStartupSec=5min` da una por arranque, con la red ya levantada (F-023). |
+| Timer de systemd de usuario en vez de cron | El PC no está encendido a horas fijas: con cron se perdían ejecuciones. `OnStartupSec=5min` da una por arranque, con la red ya levantada (F-023). `OnCalendar` a las 13:00 cubre el equipo que pasa días encendido; repetir el mismo día casi no pide nada. |
 | Garmin y Strava en un solo servicio, en ese orden | Strava enlaza lo que Garmin acaba de traer en vez de descargarlo. El prefijo `-` evitaba que un fallo de Garmin impidiera Strava (desde F-026 lo hace `sync --all`). |
 | Lichess en el mismo servicio, al final (F-010) | No depende de Garmin ni de Strava. Sin partidas nuevas es una tanda de ~1 s. Usa el token guardado para saber la cuenta, así que el `ExecStart` no lleva `--user`. |
 | Chess.com en el mismo servicio, después de Lichess (F-011) | Tampoco depende de nadie. Sin partidas nuevas son 4 peticiones (~3 s). Usa el usuario guardado con `user`: el `ExecStart` no lleva datos personales. |

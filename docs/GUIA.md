@@ -225,8 +225,8 @@ sin pedir nada a las plataformas.
 ### Mantenerlo todo al día sin acordarte
 
 Con systemd (el sistema de servicios de Linux), trail-harvest se ejecuta
-solo **5 minutos después de encender el equipo**: sincroniza todas las
-fuentes y regenera el PGN. Se instala una vez:
+solo **5 minutos después de encender el equipo** y, si sigue encendido,
+**cada día a las 13:00**: sincroniza todas las fuentes y regenera el PGN. Se instala una vez:
 
 ```bash
 systemctl --user link   "$PWD/deploy/systemd/trail-harvest.service"
@@ -234,8 +234,7 @@ systemctl --user enable "$PWD/deploy/systemd/trail-harvest.timer"
 loginctl enable-linger "$USER"
 ```
 
-En un servidor que no se reinicia, conviene que se ejecute a diario (ver
-[más abajo](#4-en-un-pc-o-en-un-servidor)).
+La hora se puede cambiar (ver [más abajo](#4-en-un-pc-o-en-un-servidor)).
 
 ### Hacer una copia de seguridad en otro disco
 
@@ -275,25 +274,26 @@ trail-harvest funciona igual en los dos. Lo que cambia:
 
 | | PC | Servidor (también en la nube) |
 |---|---|---|
-| Cuándo se ejecuta | Al encender (el timer incluido) | Mejor a diario: el servidor casi nunca se reinicia |
+| Cuándo se ejecuta | Al encender y cada día a las 13:00 (el timer incluido) | Igual; casi siempre será la ejecución diaria |
 | Conectar Strava | `auth` abre el navegador | `auth --manual`: te da una dirección para abrir en otro equipo |
 | Conectar Garmin | `api-key` la pide por teclado | Igual (o por la entrada estándar, desde un gestor de contraseñas) |
 | Copia de seguridad | A un USB o un NAS | A otro volumen, o a otro equipo montado como carpeta |
 
-**Ejecutarlo a diario en un servidor.** El timer incluido solo se dispara al
-arrancar. Para añadir una ejecución diaria sin tocar los ficheros del
+**Cambiar la hora de la ejecución diaria**, sin tocar los ficheros del
 repositorio:
 
 ```bash
 systemctl --user edit trail-harvest.timer
 ```
 
-y escribir:
+y escribir (la línea vacía borra el horario anterior entero, por eso se
+repite el del arranque):
 
 ```ini
 [Timer]
-OnCalendar=daily
-Persistent=true
+OnCalendar=
+OnStartupSec=5min
+OnCalendar=*-*-* 04:00
 ```
 
 **Privacidad en la nube.** En un servidor ajeno, el proveedor tiene acceso

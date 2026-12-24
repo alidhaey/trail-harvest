@@ -1491,12 +1491,13 @@ reports; to check, `verify --strict`); 2 without a database.
 ## Automatic runs (systemd)
 
 The PC is not on at fixed times, so instead of cron a **systemd user
-timer** is used: one sync 5 minutes after booting. The units are in
+timer** is used: one sync 5 minutes after booting and another every day at
+13:00, in case it stays on. The units are in
 [deploy/systemd/](deploy/systemd/):
 
 | Unit | What it does |
 |---|---|
-| `trail-harvest.timer` | `OnStartupSec=5min`: launches the service once per boot. |
+| `trail-harvest.timer` | `OnStartupSec=5min` and `OnCalendar=*-*-* 13:00`: launches the service after each boot and every day at 13:00. If the PC is suspended then, when it wakes up; if it is off, after the next boot. |
 | `trail-harvest.service` | `oneshot`: a single [`sync --all`](#all-at-once-sync---all) (Garmin, Strava, Lichess, Chess.com and FICS) with `--max-cooldowns 0` and, afterwards, [`consolidate`](#consolidation-consolidate). |
 
 - **Garmin goes first** so that Strava finds in the database what it has
@@ -1508,7 +1509,7 @@ timer** is used: one sync 5 minutes after booting. The units are in
   that failed: you can see it in `systemctl --user --failed` and in `status`
   without looking at the journal. The summary in the journal says which
   source and why. A one-off network outage also leaves it `failed` until the
-  next boot.
+  next run.
 - No terminal (`StandardInput=null`): if the Garmin session, the Strava
   authorization or the Lichess token is missing, it exits with code 3
   instead of waiting. It is fixed by hand with `$TH api-key` / `$TS auth` /
@@ -1547,7 +1548,8 @@ loginctl enable-linger "$USER"
 ```
 
 They are symlinks to the repo: a `git pull` updates the units; afterwards
-`systemctl --user daemon-reload` is enough.
+`systemctl --user daemon-reload` is enough. If you restart the timer more than
+5 minutes after booting, it launches a sync immediately.
 
 **Check that it is installed:**
 
@@ -1561,8 +1563,8 @@ loginctl show-user "$USER" -p Linger               # Linger=yes
 
 The service is `oneshot`: it only shows as `active` while it is syncing; the
 rest of the time it is `inactive (dead)`, and that is normal. What keeps it
-scheduled is the timer. After it has run, `list-timers` shows it under
-`LAST`/`PASSED` with no `NEXT`: it will not run again until the next boot.
+scheduled is the timer. After it has run, `list-timers` shows the next
+13:00 run under `NEXT`.
 
 **See all your user's services** (the trail-harvest ones and those started by
 the desktop):

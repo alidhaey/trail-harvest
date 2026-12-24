@@ -1447,11 +1447,11 @@ app lectora; `--source FUENTE…` limita las fuentes. **El código de salida es
 
 El PC no está encendido a horas fijas, así que en vez de cron se usa un
 **timer de systemd de usuario**: una sincronización 5 minutos después de
-arrancar. Las unidades están en [deploy/systemd/](deploy/systemd/):
+arrancar y otra cada día a las 13:00, por si se queda encendido. Las unidades están en [deploy/systemd/](deploy/systemd/):
 
 | Unidad | Qué hace |
 |---|---|
-| `trail-harvest.timer` | `OnStartupSec=5min`: lanza el servicio una vez por arranque. |
+| `trail-harvest.timer` | `OnStartupSec=5min` y `OnCalendar=*-*-* 13:00`: lanza el servicio tras cada arranque y cada día a las 13:00. Si a esa hora está suspendido, al despertar; si está apagado, tras el siguiente arranque. |
 | `trail-harvest.service` | `oneshot`: un único [`sync --all`](#todos-a-la-vez-sync---all) (Garmin, Strava, Lichess, Chess.com y FICS) con `--max-cooldowns 0` y, después, [`consolidate`](#consolidación-consolidate). |
 
 - **Garmin va primero** para que Strava encuentre en la BD lo que acaba de
@@ -1462,8 +1462,8 @@ arrancar. Las unidades están en [deploy/systemd/](deploy/systemd/):
   se ejecutan igual, pero **el servicio queda `failed`** con el código de la
   primera que falló: se ve en `systemctl --user --failed` y en el `status`
   sin mirar el journal. El resumen del journal dice qué fuente y por qué.
-  Un corte de red puntual también lo deja `failed` hasta el siguiente
-  arranque.
+  Un corte de red puntual también lo deja `failed` hasta la siguiente
+  ejecución.
 - Sin terminal (`StandardInput=null`): si falta la sesión de Garmin, la
   autorización de Strava o el token de Lichess, sale con código 3 en vez de
   quedarse esperando. Se arregla a mano con `$TH api-key` / `$TS auth` /
@@ -1501,7 +1501,8 @@ loginctl enable-linger "$USER"
 ```
 
 Son enlaces simbólicos al repo: un `git pull` actualiza las unidades; después
-basta con `systemctl --user daemon-reload`.
+basta con `systemctl --user daemon-reload`. Si reinicias el timer pasados los 5
+minutos del arranque, lanza una sincronización al momento.
 
 **Comprobar que está instalado:**
 
@@ -1515,8 +1516,8 @@ loginctl show-user "$USER" -p Linger               # Linger=yes
 
 El servicio es `oneshot`: solo aparece `active` mientras sincroniza; el resto
 del tiempo está `inactive (dead)`, y es normal. Lo que lo mantiene programado
-es el timer. Tras ejecutarse, `list-timers` lo muestra en `LAST`/`PASSED` sin
-`NEXT`: no vuelve a tocar hasta el siguiente arranque.
+es el timer. Tras ejecutarse, `list-timers` muestra en `NEXT` la siguiente de
+las 13:00.
 
 **Ver todos los servicios de tu usuario** (los de trail-harvest y los que
 arranca el escritorio):

@@ -229,8 +229,8 @@ generated again without asking the platforms for anything.
 ### Keep everything up to date without thinking about it
 
 With systemd (Linux's service manager), trail-harvest runs by itself **5
-minutes after the machine starts**: it syncs every source and regenerates
-the PGN. It is installed once:
+minutes after the machine starts** and, if it stays on, **every day at
+13:00**: it syncs every source and regenerates the PGN. It is installed once:
 
 ```bash
 systemctl --user link   "$PWD/deploy/systemd/trail-harvest.service"
@@ -238,8 +238,7 @@ systemctl --user enable "$PWD/deploy/systemd/trail-harvest.timer"
 loginctl enable-linger "$USER"
 ```
 
-On a server that never restarts, it is better to run it daily (see
-[below](#4-on-a-pc-or-on-a-server)).
+The time can be changed (see [below](#4-on-a-pc-or-on-a-server)).
 
 ### Make a backup on another disk
 
@@ -280,24 +279,26 @@ trail-harvest works the same on both. What changes:
 
 | | PC | Server (cloud too) |
 |---|---|---|
-| When it runs | At start-up (the included timer) | Better daily: a server hardly ever restarts |
+| When it runs | At start-up and every day at 13:00 (the included timer) | The same; almost always the daily run |
 | Connecting Strava | `auth` opens the browser | `auth --manual`: it gives you an address to open on another machine |
 | Connecting Garmin | `api-key` asks for it at the keyboard | The same (or via standard input, from a password manager) |
 | Backup | To a USB drive or a NAS | To another volume, or to another machine mounted as a folder |
 
-**Running it daily on a server.** The included timer only fires at
-start-up. To add a daily run without touching the repository files:
+**Changing the time of the daily run**, without touching the repository
+files:
 
 ```bash
 systemctl --user edit trail-harvest.timer
 ```
 
-and write:
+and write (the empty line clears the whole previous schedule, which is why
+the start-up one is repeated):
 
 ```ini
 [Timer]
-OnCalendar=daily
-Persistent=true
+OnCalendar=
+OnStartupSec=5min
+OnCalendar=*-*-* 04:00
 ```
 
 **Privacy in the cloud.** On someone else's server, the provider has
