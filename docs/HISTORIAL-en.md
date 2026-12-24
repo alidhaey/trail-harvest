@@ -20,7 +20,7 @@ discarded ones. What the application does today, in short:
 
 ### F-001 · Garmin Connect activity collector
 - Status: implemented · Created: 2026-12-12 · Origin: initial request
-- Closed: 2026-12-12 · Branch: `main` · Commit: `3805e66`
+- Closed: 2026-12-12 · Branch: `main` · Commit: `938fbed`
 
 `sync` CLI with dry-run, `--limit`, `--since/--until`, `--full`, pauses,
 batches and formats; SSO login + MFA; two-phase sync with a queue;
@@ -29,20 +29,20 @@ without network.
 
 ### F-002 · Authentication with the Garmin Personal API key
 - Status: implemented · Created: 2026-12-12 · Origin: conversation
-- Closed: 2026-12-12 · Branch: `main` · Commit: `3805e66`
+- Closed: 2026-12-12 · Branch: `main` · Commit: `938fbed`
 
 `api-key` subcommand, cached 24 h token (0600), `--auth auto|api-key|login`.
 
 ### F-003 · Documentation by scenario and for development
 - Status: implemented · Created: 2026-12-12 · Origin: conversation
-- Closed: 2026-12-12 · Branch: `main` · Commit: `1b0a33c`
+- Closed: 2026-12-12 · Branch: `main` · Commit: `161a7c7`
 
 README with the usage guide by scenario (first use, full sync, later runs)
 and `docs/DESARROLLO.md`.
 
 ### F-004 · Adaptive pace
 - Status: implemented · Created: 2026-12-12 · Origin: conversation (slow full sync)
-- Closed: 2026-12-12 · Branch: `main` · Commit: `a62ed99`
+- Closed: 2026-12-12 · Branch: `main` · Commit: `017094b`
 
 Faster base pace (~350–400 activities/h versus ~70), a factor that doubles
 on a 429 and recovers after streaks without blocks, cooldowns and
@@ -58,7 +58,7 @@ from Lichess, Chess.com and FICS.
 
 ### F-013 · Strava collector (API only)
 - Status: implemented · Created: 2026-12-12 · Origin: F-005
-- Closed: 2026-12-12 · Branch: `feature/F-013-strava` · Commits: `43b87a7`, `4d7886f`
+- Closed: 2026-12-12 · Branch: `feature/F-013-strava` · Commits: `cf9a50c`, `3962f0b`
 - It was implemented without waiting for F-006 (the orchestration was
   copied from Garmin and will be unified later) and includes the Strava →
   Garmin part of F-014.
@@ -97,7 +97,7 @@ website's "original export" uses the browser session: do not use it.
 - [x] First real authorization and sync: athlete 33652708; 1200 activities
       → 864 linked to Garmin (544 by `external_id`, 320 by time) and 336
       exclusive (2017–2019: Polar and a few from Runtastic). The duplicate
-      rules were adjusted with the real cases (`4d7886f`).
+      rules were adjusted with the real cases (`3962f0b`).
 - Automatic runs move to F-023 (systemd timer, not cron).
 - Pending on data (not code): link the 2 legs of the 2019-07-21 multisport
   activity that were downloaded before the fix (see F-025). Done by hand on
@@ -114,7 +114,7 @@ website's "original export" uses the browser session: do not use it.
 
 ### F-023 · Automatic run at boot (systemd user timer)
 - Status: implemented · Created: 2026-12-12 · Origin: conversation (replaces cron)
-- Closed: 2026-12-12 · Branch: `feature/F-023-arranque-systemd` · Commit: `8b30f04`
+- Closed: 2026-12-12 · Branch: `feature/F-023-arranque-systemd` · Commit: `7ec23c0`
 
 The PC is not on at fixed times: instead of cron, run the sync once, 5
 minutes after booting.
@@ -140,7 +140,7 @@ minutes after booting.
 
 ### F-006 · Common base for several collectors
 - Status: implemented · Created: 2026-12-12 · Origin: F-005
-- Closed: 2026-12-12 · Branch: `feature/F-006-base-comun` · Commit: `7dcdc6a`
+- Closed: 2026-12-12 · Branch: `feature/F-006-base-comun` · Commit: `39f9c23`
 
 Extract the shared "runner" to `common/`: lock, `sync_runs`, classification
 of the stop, exit codes, summary, `RetryingCaller` and adaptive pace. Each
@@ -157,7 +157,7 @@ collector only implements its own logic (listing and fetching data).
 
 ### F-009 · Data model for chess games
 - Status: implemented · Created: 2026-12-12 · Origin: F-005
-- Closed: 2026-12-13 · Branch: `feature/F-009-esquema-ajedrez` · Commit: `97a22ec`
+- Closed: 2026-12-13 · Branch: `feature/F-009-esquema-ajedrez` · Commit: `545a7a6`
 
 - [x] Schema migration to **v3** (v2 is already used by Strava) with the
       `chess_games` table: `source (lichess|chesscom|fics), game_id, account,
@@ -181,7 +181,7 @@ collector only implements its own logic (listing and fetching data).
 
 ### F-010 · Lichess collector
 - Status: implemented · Created: 2026-12-12 · Origin: F-005 · Depends on: F-006, F-009
-- Closed: 2026-12-13 · Branch: `feature/F-010-lichess` · Commit: `d315e5f`
+- Closed: 2026-12-13 · Branch: `feature/F-010-lichess` · Commit: `c8fa42a`
 
 - API: `GET /api/games/user/{user}` returns an NDJSON *stream* with
   `since`/`until` (ms); options for clocks, openings and evaluations.
@@ -220,7 +220,7 @@ collector only implements its own logic (listing and fetching data).
 
 ### F-011 · Chess.com collector
 - Status: implemented · Created: 2026-12-12 · Origin: F-005 · Depends on: F-006, F-009
-- Closed: 2026-12-13 · Branch: `feature/F-011-chesscom` · Commit: `8b835e3`
+- Closed: 2026-12-13 · Branch: `feature/F-011-chesscom` · Commit: `3e32954`
 
 - Public *Published-Data* API, no authentication:
   `/pub/player/{user}/games/archives` → months;
@@ -270,7 +270,7 @@ The rest moves to F-026; several accounts per platform, to F-027.
 
 ### F-026 · Configuration file and `sync --all`
 - Status: implemented · Created: 2026-12-13 · Origin: F-007
-- Closed: 2026-12-13 · Branch: `feature/F-026-config-sync-all` · Commit: `aa0e99b`
+- Closed: 2026-12-13 · Branch: `feature/F-026-config-sync-all` · Commit: `a213cdf`
 
 - [x] `~/.config/trail-harvest/config.toml` (or `--config`), read with
       `tomllib`: `data_dir`, `sources` (which collectors and in what order)
@@ -408,7 +408,7 @@ original data.
 
 ### F-020 · Extract the original GPX/TCX when the zip has no FIT
 - Status: implemented · Created: 2026-12-12 · Origin: first full sync (2026-12-12)
-- Closed: 2026-12-13 · Branch: `feature/F-020-original-gpx-tcx` · Commit: `1407282`
+- Closed: 2026-12-13 · Branch: `feature/F-020-original-gpx-tcx` · Commit: `cc68684`
 
 Observed in the first sync: the oldest activities (August 2015 – February
 2017, 58: 57 cycling and 1 running) have no FIT. Their `original.zip`
@@ -439,7 +439,7 @@ Today only the zip is saved, so the app would have to unzip it.
 
 ### F-025 · Relink activities already downloaded
 - Status: implemented · Created: 2026-12-12 · Origin: F-014
-- Closed: 2026-12-13 · Branch: `feature/F-025-strava-relink` · Commit: `fc03d9e`
+- Closed: 2026-12-13 · Branch: `feature/F-025-strava-relink` · Commit: `79a4baa`
 
 Today duplicates are looked for when listing and right before downloading.
 If the rules improve or Garmin fetches the activity later, an exclusive
@@ -515,7 +515,7 @@ distance).
 
 ### F-016 · Verify GPX/TCX with the Garmin Personal API
 - Status: implemented · Created: 2026-12-12 · Origin: F-002
-- Closed: 2026-12-13 · Branch: `feature/F-016-gpx-tcx-personal-api` · Commit: `65e0a0e`
+- Closed: 2026-12-13 · Branch: `feature/F-016-gpx-tcx-personal-api` · Commit: `aa192d6`
 
 The Personal API only documents the original; GPX and TCX are attempted
 through the export routes. Check with the real API and adjust the
@@ -595,7 +595,7 @@ F-029 games without requesting the moves again.
 
 ### F-031 · FICS collector from ficsgames.org
 - Status: implemented · Created: 2026-12-14 · Origin: F-029, F-030
-- Closed: 2026-12-14 · Branch: `feature/F-031-fics-web` · Commit: `df6e1b7`
+- Closed: 2026-12-14 · Branch: `feature/F-031-fics-web` · Commit: `769b644`
 
 Verified on 2026-12-13/14 (few requests, no mass downloads):
 - Download per player and year: `GET /download/games?gametype=11&player=…&
@@ -637,7 +637,7 @@ website does not respond (F-032).
   (and into the systemd service), last. 32 tests.
 - Real test (2026-12-14): the website answered **429** after 11 years
   requested in ~5 min with 15–30 s pauses; they were raised to 45–90 s and
-  `Retry-After` is respected (`3ffd8b3`). Done in three batches (one cut off
+  `Retry-After` is respected (`4beeb22`). Done in three batches (one cut off
   by hand and another when the session closed; each continued where the
   previous one left off): 1160 games (2010-08 to 2026-03), 65 month files,
   16 years requested plus the current one; going backwards stopped at 2010
@@ -650,7 +650,7 @@ website does not respond (F-032).
 
 ### F-032 · GameBot fallback when ficsgames.org does not respond
 - Status: implemented · Created: 2026-12-14 · Origin: F-029
-- Closed: 2026-12-14 · Branch: `feature/F-032-fics-gamebot` · Commit: `0e13111`
+- Closed: 2026-12-14 · Branch: `feature/F-032-fics-gamebot` · Commit: `d7385cd`
 
 If the website does not respond (retries exhausted), fetch through GameBot
 (telnet, as a guest) only the new games, without per-move times, and
@@ -701,7 +701,7 @@ requesting anything from Garmin, to make it easier for the app to read.
 
 ### F-037 · GPLv3 license
 - Status: implemented · Created: 2026-12-14 · Origin: conversation (GitHub repository)
-- Closed: 2026-12-14 · Branch: `feature/F-037-licencia-gpl3` · Commit: `030c4fc`
+- Closed: 2026-12-14 · Branch: `feature/F-037-licencia-gpl3` · Commit: `f6941e5`
 
 GPLv2 was considered first; after *only* versus *or later* was explained,
 the user chose GPLv3.
@@ -716,7 +716,7 @@ the user chose GPLv3.
 
 ### F-036 · Common base for consolidation (phase 2)
 - Status: implemented · Created: 2026-12-14 · Origin: conversation (F-033, F-034, F-035) · Phase: 2
-- Closed: 2026-12-14 · Branch: `feature/F-035-consolidate-ajedrez` · Commit: `316968c`
+- Closed: 2026-12-14 · Branch: `feature/F-035-consolidate-ajedrez` · Commit: `e07f46c`
 
 **Criterion (2026-12-14):** syncing downloads the providers' activities and
 games and leaves them exactly as they arrive. Everything derived (generated
@@ -766,7 +766,7 @@ Decided (2026-12-14):
 
 ### F-035 · Unified archive of chess games (FICS + Lichess + Chess.com)
 - Status: implemented · Created: 2026-12-14 · Origin: F-018 (conversation) · Phase: 2 · Depends on: F-036
-- Closed: 2026-12-14 · Branch: `feature/F-035-consolidate-ajedrez` · Commit: `316968c`
+- Closed: 2026-12-14 · Branch: `feature/F-035-consolidate-ajedrez` · Commit: `e07f46c`
 
 Currently games are stored by provider, account and month in
 `chess/<provider>/<account>/`. Generate a PGN with all the games, with
@@ -809,7 +809,7 @@ applied in the consolidated file.
 
 ### F-038 · New items per source in the `sync --all` summary
 - Status: implemented · Created: 2026-12-23 · Origin: conversation (log `all-2026-12-23.log`)
-- Closed: 2026-12-23 · Branch: `feature/F-038-resumen-novedades` · Commit: `3daee13`
+- Closed: 2026-12-23 · Branch: `feature/F-038-resumen-novedades` · Commit: `4d38636`
 
 The final `sync --all` summary only showed the exit code
 (`garmin   :   0  ok`), which read as "0 new items" even though the
@@ -825,7 +825,7 @@ The final `sync --all` summary only showed the exit code
 
 ### F-040 · `verify`: read-only integrity check
 - Status: implemented · Created: 2026-12-23 · Origin: external technical review
-- Closed: 2026-12-23 · Branch: `feature/F-040-verify` · Commit: `b4762d3`
+- Closed: 2026-12-23 · Branch: `feature/F-040-verify` · Commit: `5aa6035`
 
 With no network and writing nothing: registered files that are missing or
 have a different size or sha256, orphans, `done` without valid data,
@@ -841,7 +841,7 @@ versus the DB.
       `/proc/locks`, `--report` outside the data folder.
 - Decided (2026-12-23): sha256 **by default**; `--quick` skips it.
 - Done: `trail_harvest/verify.py`, subcommand in `cli.py`; 26 tests
-  (`test_verify.py`); README (ES/EN) and DESARROLLO (`659f2cd`).
+  (`test_verify.py`); README (ES/EN) and DESARROLLO (`d5ffed4`).
 - On the real data (2026-12-23, also with `--full --strict`): 0 errors and
   0 warnings; 4,171 files with sha256 (327 MiB) in 1.5 s, 868 links the
   current rules still create the same way, 2,813 games in their 98 monthly
@@ -852,7 +852,7 @@ versus the DB.
 
 ### F-041 · `backup`: consistent copy of the DB and manifest
 - Status: implemented · Created: 2026-12-23 · Origin: external technical review
-- Closed: 2026-12-23 · Branch: `feature/F-041-backup` · Commit: `bfdcf97`
+- Closed: 2026-12-23 · Branch: `feature/F-041-backup` · Commit: `9b1c0ee`
 
 Without `trail-harvest.db` these are lost: the 866 linked Strava duplicates
 (no files; Strava would have to be listed again and the links recomputed),
@@ -881,7 +881,7 @@ chess (raw files) and Garmin and Strava exclusives (`summary.json`,
   permissions, `--dry-run`, codes 0/1/2/4/130), `backup_dir` in
   `config.py`. 23 tests (`test_backup.py`), restore included; README
   (scenario, restore and what can be recovered without a backup) and
-  DESARROLLO (`62ddef9`).
+  DESARROLLO (`2f844ea`).
 - Dry-run with the real data (2026-12-23, read only): 4,304 originals
   (335 MB), **none with a sha256 different from the recorded one**, 1.3 s.
   The first real backup to another device is still pending.
@@ -890,7 +890,7 @@ chess (raw files) and Garmin and Strava exclusives (`summary.json`,
 
 ### F-045 · Separate roadmap, TODO and history
 - Status: implemented · Created: 2026-12-23 · Origin: conversation
-- Closed: 2026-12-23 · Branch: `feature/F-045-roadmap-historial` · Commit: `25788dd`
+- Closed: 2026-12-23 · Branch: `feature/F-045-roadmap-historial` · Commit: `1c3af92`
 
 `TODO.md` had 1,127 lines, almost all of them closed entries, and did not
 show what the application does or the order of what is pending.
@@ -906,7 +906,7 @@ show what the application does or the order of what is pending.
 
 ### F-043 · `status`: read-only global status
 - Status: implemented · Created: 2026-12-23 · Origin: external technical review
-- Closed: 2026-12-23 · Branch: `feature/F-043-status` · Commit: `7c0531e`
+- Closed: 2026-12-23 · Branch: `feature/F-043-status` · Commit: `fee6bdd`
 
 `python -m trail_harvest status [--json]`, local and fast: activities and
 games per source, linked and exclusive, queue and errors, provisional games
@@ -922,7 +922,7 @@ behind options.
   database): `status` reports, it does not check; to check, `verify
   --strict`.
 - Done: `trail_harvest/status.py`, subcommand in `cli.py`; 15 tests
-  (`test_status.py`); README (ES/EN) and DESARROLLO (`9528831`).
+  (`test_status.py`); README (ES/EN) and DESARROLLO (`d9eb8ea`).
 - On the real data (2026-12-23): nothing needs attention; the five sources
   with their last sync successful, `chess.pgn` up to date (2,813 games), the
   backup on the test USB read from its manifest (4,305 files, no errors)
@@ -933,7 +933,7 @@ behind options.
 
 ### F-046 · Getting started guide for anyone new to trail-harvest
 - Status: implemented · Created: 2026-12-24 · Origin: conversation
-- Closed: 2026-12-24 · Branch: `feature/F-046-guia-iniciacion` · Commit: `b2afcb2`
+- Closed: 2026-12-24 · Branch: `feature/F-046-guia-iniciacion` · Commit: `7660adf`
 
 The README documents every command in depth, but there is no entry point
 for someone who does not know what the application is.
@@ -945,7 +945,7 @@ for someone who does not know what the application is.
 - Approach: instructive without overwhelming; the full options are left
   to the README.
 - Checked with `--help` that every option cited exists.
-- Revised (2026-12-24, `2d2df36`): it is no longer assumed that Garmin sends
+- Revised (2026-12-24, `b1414e9`): it is no longer assumed that Garmin sends
   the activities to Strava; each combination is explained.
 
 ## Bugs
@@ -953,7 +953,7 @@ for someone who does not know what the application is.
 Found and fixed during development, before the commit indicated.
 
 ### B-001 · The dry-run created `-wal`/`-shm` files next to the database
-- Closed: 2026-12-12 · Branch: `main` · Commit: `3805e66`
+- Closed: 2026-12-12 · Branch: `main` · Commit: `938fbed`
 - Symptom: after a `--dry-run`, `trail-harvest.db-wal` and `-shm` appeared.
 - Cause: in WAL mode, SQLite creates those files even with a read-only
   connection.
@@ -961,31 +961,31 @@ Found and fixed during development, before the commit indicated.
   active).
 
 ### B-002 · An interrupted `--full` reported 0 new activities
-- Closed: 2026-12-12 · Branch: `main` · Commit: `3805e66`
+- Closed: 2026-12-12 · Branch: `main` · Commit: `938fbed`
 - Symptom: if the `--full` listing was cut off, the summary said `Nuevas: 0`
   even though pages had already been saved.
 - Fix: `result.found` is updated after each page commit.
 
 ### B-003 · The log filter did not hide `Authorization: ApiKey …`
-- Closed: 2026-12-12 · Branch: `main` · Commit: `3805e66`
+- Closed: 2026-12-12 · Branch: `main` · Commit: `938fbed`
 - Cause: the pattern only covered `Bearer`.
 - Fix: also redact `ApiKey …` and `api_key=` keys.
 
 ### B-004 · `BrokenPipeError` tracebacks with `sync … | head`
-- Closed: 2026-12-12 · Branch: `main` · Commit: `3805e66`
+- Closed: 2026-12-12 · Branch: `main` · Commit: `938fbed`
 - Fix: `logging.raiseExceptions = False`.
 
 ### B-005 · Each cooldown multiplied the pauses by 4 instead of 2
-- Closed: 2026-12-12 · Branch: `main` · Commit: `a62ed99`
+- Closed: 2026-12-12 · Branch: `main` · Commit: `017094b`
 - Cause: after a cooldown, the first 429 of the new cycle slowed down again.
 - Fix: each call slows down once for the first 429, plus once per cooldown.
 
 ### B-006 · Cooldowns counted as new blocks in the summary
-- Closed: 2026-12-12 · Branch: `main` · Commit: `a62ed99`
+- Closed: 2026-12-12 · Branch: `main` · Commit: `017094b`
 - Fix: `slow_down(new_block=False)` in cooldowns.
 
 ### B-007 · The FICS log counted games completed by the website as new
-- Closed: 2026-12-14 · Branch: `fix/B-007-fics-log-completadas` · Commit: `3d140fc`
+- Closed: 2026-12-14 · Branch: `fix/B-007-fics-log-completadas` · Commit: `237018a`
 - Symptom: when the website came back after the GameBot fallback, the year's
   log said `2026: 2 partidas, +2 nuevas` even though none were new (they
   were 2 completed ones; the summary did say `Nuevas encontradas : 0`).
@@ -997,7 +997,7 @@ Found and fixed during development, before the commit indicated.
   `test_fics_gamebot.py`.
 
 ### B-008 · False duplicate positive in the extended Strava → Garmin window
-- Closed: 2026-12-23 · Branch: `fix/B-008-ventana-ampliada` · Commit: `5e4de53`
+- Closed: 2026-12-23 · Branch: `fix/B-008-ventana-ampliada` · Commit: `cbc1aae`
 
 - Symptom: a Strava activity recorded with a Garmin is linked to a
   different Garmin activity and is not downloaded.
@@ -1018,13 +1018,13 @@ Found and fixed during development, before the commit indicated.
   strength) and that it is the only Garmin activity in the window;
   otherwise the Strava one is downloaded. 30 tests in
   `test_strava_sync.py` (26 from the family table with the real types);
-  README and DESARROLLO (`f54bdb2`). With the copy of the real DB: the 868
+  README and DESARROLLO (`317f2a3`). With the copy of the real DB: the 868
   links come out the same and no exclusive changes. No real activity was
   affected: the 6 links that used the window are swims with no other
   candidate.
 
 ### B-009 · Linked to a Garmin activity whose original was never downloaded
-- Closed: 2026-12-23 · Branch: `fix/B-009-enlace-sin-original` · Commit: `591c2b8`
+- Closed: 2026-12-23 · Branch: `fix/B-009-enlace-sin-original` · Commit: `16344a9`
 
 - Symptom: the Strava activity stays `done` without being downloaded even
   though the Garmin one was never downloaded: no copy is left.
@@ -1039,11 +1039,11 @@ Found and fixed during development, before the commit indicated.
   `relink` links it once the original arrives. If the `external_id` names a
   Garmin activity without its original, no other one is searched by time.
   4 tests (`test_strava_sync.py`, `test_strava_relink.py`); README and
-  DESARROLLO (`a9c5e16`). With the copy of the real DB: the 868 links come
+  DESARROLLO (`a8ec326`). With the copy of the real DB: the 868 links come
   out the same and none of the 334 exclusives changes.
 
 ### B-010 · `consolidate` replaces a valid `chess.pgn` with an empty one
-- Closed: 2026-12-23 · Branch: `fix/B-010-consolidate-vacio` · Commit: `e17d753`
+- Closed: 2026-12-23 · Branch: `fix/B-010-consolidate-vacio` · Commit: `c60a8ee`
 
 - Symptom: `chess.pgn` becomes 0 bytes and the command exits with code 0.
 - How to reproduce: valid `chess.pgn` and an empty DB, a schema v2 DB
@@ -1058,5 +1058,5 @@ Found and fixed during development, before the commit indicated.
   with one that has fewer (code 1, the file is kept), also with `--full`
   and in dry-run; `--allow-shrink` allows a legitimate drop. An unreadable
   database ends in code 1 without a traceback. 9 tests in
-  `test_consolidate.py`; README and DESARROLLO (`70c0f11`). Checked that
+  `test_consolidate.py`; README and DESARROLLO (`18fb1f2`). Checked that
   the real `chess.pgn` carries one `PlatformGameId` per game (2,813).
