@@ -948,6 +948,45 @@ for someone who does not know what the application is.
 - Revised (2026-12-24, `b1414e9`): it is no longer assumed that Garmin sends
   the activities to Strava; each combination is explained.
 
+### F-048 · Daily health data from Garmin (steps, heart rate, sleep…)
+- Status: implemented · Created: 2026-12-24 · Origin: conversation
+- Closed: 2026-12-24 · Branch: `feature/F-048-garmin-health` · Commit: `87c4960`
+
+Fetch with the Personal API the daily data that are not activities: steps,
+stress, daily summary, heart rate, sleep, Body Battery, HRV, SpO2, VO2 max,
+fitness age, weight, hydration, food and heart rate zones.
+
+Decided (2026-12-24):
+- [x] Location: `<data-dir>/garmin/health/YYYY/MM/YYYY-MM-DD.json`, one file
+      per day with Garmin's response as is for each type. Another brand
+      would go in its own folder (`<source>/health/`).
+- [x] Independent of the watch: every type is always requested; what it does
+      not measure is recorded as "no data", not as an error. Unknown fields
+      are kept and an empty response never replaces stored data.
+
+Checked against the API (2026-12-24, read-only):
+- **Garmin archives old heart rate samples**: with the API key they arrive
+  (~700 per day, every 2 min) from about August 2026; before that, only the
+  summary. They are not deleted: the mobile app shows them because it asks
+  for them to be restored (`POST …/wellness/epoch/request/{date}`), a
+  request the Personal API does not offer (404).
+- Nor does it offer (404) the stress, respiration, movement or floors series.
+- Steps and stress by range: 28 days work; one year gives HTTP 400.
+- "No data" comes in several forms: 204, an empty list or `null` fields.
+
+Tasks:
+- [x] Index table by day and type (new migration), without health values.
+- [x] Collector `garmin_health`, also in `sync --all`: newest to oldest; request the last few days again (late watch sync).
+- [x] User-only permissions on `health/` (0700) and its files (0600).
+- [x] `verify`, `backup` and `status` know the new files.
+- [x] Archived detail: reloading the chart in the mobile app brings it back
+      for 7 days and then it reaches the API; `--recheck` fetches it. Whole
+      years are left for F-049.
+- [x] Download the history available through the API: 4,153 days requested,
+      2,774 with data, in about 7 h 35 min. The only failure (an HTTP 400 on
+      one day's food) was solved by repeating it. `verify`: 0 errors, 0 warnings.
+- [x] README and DESARROLLO: document the collector and schema v4; correct that the Personal API only documents activities.
+
 ## Bugs
 
 Found and fixed during development, before the commit indicated.
