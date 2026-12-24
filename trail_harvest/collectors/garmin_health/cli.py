@@ -34,6 +34,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--since", type=_date, help="desde este día (por defecto, el de tu primera actividad de Garmin)")
     p.add_argument("--until", type=_date, help="hasta este día, incluido (por defecto, ayer)")
     p.add_argument(
+        "--recheck",
+        action="store_true",
+        help="vuelve a pedir los días indicados con --since aunque ya estén (p. ej. tras «Recargar gráfico» en el móvil)",
+    )
+    p.add_argument(
         "--refresh-days",
         type=_non_negative_int,
         default=5,
@@ -59,12 +64,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.since and args.until and args.since > args.until:
         parser.error("--since no puede ser posterior a --until")
+    if args.recheck and not args.since:
+        parser.error("--recheck necesita --since (y, si quieres, --until)")
     options = SyncOptions(
         data_dir=args.data_dir.expanduser(),
         dry_run=args.dry_run,
         limit=args.limit,
         since=args.since,
         until=args.until,
+        recheck=args.recheck,
         refresh_days=args.refresh_days,
         max_cooldowns=args.max_cooldowns,
         tokens_dir=args.tokens_dir,

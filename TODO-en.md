@@ -90,10 +90,11 @@ Tasks:
 - [x] Collector `garmin_health`, also in `sync --all`: newest to oldest; request the last few days again (late watch sync).
 - [x] User-only permissions on `health/` (0700) and its files (0600).
 - [x] `verify`, `backup` and `status` know the new files.
-- [ ] Get the archived detail of old days: check whether it reaches the API
-      after opening the day in the app, or use the login session. Until then
-      a day saved without samples must be able to be requested again.
-- [ ] README and DESARROLLO: document the collector and schema v4; correct that the Personal API only documents activities.
+- [x] Archived detail: reloading the chart in the mobile app brings it back
+      for 7 days and then it reaches the API; `--recheck` fetches it. Whole
+      years are left for F-049.
+- [ ] Download the history available through the API.
+- [x] README and DESARROLLO: document the collector and schema v4; correct that the Personal API only documents activities.
 
 ### F-042 · Continuous integration (GitHub Actions)
 - Status: idea · Created: 2026-12-23 · Origin: external technical review
@@ -208,6 +209,17 @@ announcement, the current one stays: `https://www.strava.com/api/v3`.
       OAuth ones change (`www.strava.com/oauth/…`, in `auth.py`).
 - [ ] Test a request against the new URL and change `BASE_URL` in
       `trail_harvest/collectors/strava/client.py`.
+
+### F-049 · Old health detail from the Garmin account export
+- Status: idea · Created: 2026-12-24 · Origin: F-048
+
+The API does not give heart rate samples older than about 5 months, and
+reloading them in the mobile app goes day by day and has a limit. The full
+Garmin account export (ZIP) could bring them all.
+- [ ] Request the export and check whether it has daily heart rate and in
+      what format.
+- [ ] Decide how to store it next to `garmin/health/` without mixing it with
+      the API responses.
 
 ## Bugs
 

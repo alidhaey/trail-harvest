@@ -86,10 +86,11 @@ Tareas:
       reciente a lo más antiguo; volver a pedir los últimos días (sincronización tardía).
 - [x] Permisos solo para el usuario en `health/` (0700) y ficheros (0600).
 - [x] `verify`, `backup` y `status` conocen los ficheros nuevos.
-- [ ] Traer el detalle archivado de los días antiguos: ver si llega a la API
-      tras abrir el día en el móvil, o usar la sesión de login. Hasta entonces,
-      un día guardado sin muestras debe poder volver a pedirse.
-- [ ] README y DESARROLLO: documentar el recolector y el esquema v4; corregir que la Personal API solo documenta actividades.
+- [x] Detalle archivado: «Recargar gráfico» en el móvil lo devuelve 7 días y
+      entonces llega por la API; se trae con `--recheck`. El de años enteros
+      queda para F-049.
+- [ ] Descargar el histórico disponible por la API.
+- [x] README y DESARROLLO: documentar el recolector y el esquema v4; corregir que la Personal API solo documenta actividades.
 
 ### F-042 · Integración continua (GitHub Actions)
 - Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
@@ -207,6 +208,16 @@ sigue con la actual, `https://www.strava.com/api/v3`.
       OAuth (`www.strava.com/oauth/…`, en `auth.py`).
 - [ ] Probar una petición contra la URL nueva y cambiar `BASE_URL` en
       `trail_harvest/collectors/strava/client.py`.
+
+### F-049 · Detalle de salud antiguo desde la exportación de Garmin
+- Estado: idea · Creada: 2026-12-24 · Origen: F-048
+
+La API no da las muestras de pulso de hace más de unos 5 meses, y recargarlas
+en el móvil va día a día y con un límite. La exportación completa de la
+cuenta de Garmin (ZIP) podría traerlas todas.
+- [ ] Pedir la exportación y comprobar si trae el pulso diario y en qué formato.
+- [ ] Decidir cómo guardarlo junto a `garmin/health/` sin mezclarlo con las
+      respuestas de la API.
 
 ## Bugs
 

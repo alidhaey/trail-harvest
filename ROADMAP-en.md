@@ -30,6 +30,7 @@ Order of [TODO-en.md](TODO-en.md); the user decides it.
 7. F-044 · `backup` performance on slow destinations.
 8. F-047 · New base URL of the Strava API (on hold: it cannot be done until
    Strava announces that it is available).
+9. F-049 · Old health detail from the Garmin account export.
 
 ## Collection (phase 1)
 
@@ -38,6 +39,7 @@ Order of [TODO-en.md](TODO-en.md); the user decides it.
 | Garmin Connect: activities with their original (FIT, or GPX/TCX if imported that way) and summary | done | F-001, F-020 |
 | Garmin: authentication with the Personal API key; GPX/TCX check | done | F-002, F-016 |
 | Garmin: daily health data (steps, heart rate, sleep…) | pending (1) | F-048 |
+| Garmin: old health detail from the account export | pending (9) | F-049 |
 | Strava (API v3): only what is not already in Garmin is downloaded | done | F-013 |
 | Lichess, Chess.com | done | F-009, F-010, F-011 |
 | FICS: ficsgames.org with move times, and GameBot if the website does not respond | done | F-031, F-032 |

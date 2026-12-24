@@ -159,6 +159,12 @@ def test_sync_writes_one_private_file_per_day(tmp_path: Path) -> None:
 def test_long_history_is_split_in_ranges_newest_first_and_resumes(tmp_path: Path) -> None:
     source = FakeHealth()
     since = date(2026, 10, 15)  # 70 días
+    source.override["daily_summary"] = lambda a, b: {
+        "data": [
+            {"calendarDate": (date.fromisoformat(a) + timedelta(days=i)).isoformat(), "steps": 9}
+            for i in range((date.fromisoformat(b) - date.fromisoformat(a)).days + 1)
+        ]
+    }
     first = sync(tmp_path, source, since=since, limit=40)
     assert (first.found, first.remaining) == (40, 30)
     assert source.of("steps") == [("2026-11-26", "2026-12-23"), ("2026-11-14", "2026-11-25")]
@@ -210,9 +216,26 @@ def test_old_days_skip_requests_when_the_summary_is_empty(tmp_path: Path) -> Non
     source = FakeHealth()
     old = {"since": date(2024, 6, 10), "until": date(2024, 6, 11)}
     source.override["sleep_summary"] = lambda a, b: [{"calendarDate": "2024-06-11", "sleepTimeSeconds": 100}]
+    source.override["daily_summary"] = lambda a, b: {"data": [{"calendarDate": "2024-06-11", "movement": {"steps": {"value": 9}}}]}
     sync(tmp_path, source, **old)
     assert source.of("hrv") == []
-    assert source.of("sleep") == [("2024-06-11", "2024-06-11")]
+    for name in ("sleep", "heart_rate", "spo2", "fitness_age"):
+        assert source.of(name) == [("2024-06-11", "2024-06-11")]
+
+
+def test_recheck_brings_a_chart_reloaded_in_the_phone(tmp_path: Path) -> None:
+    source = FakeHealth()
+    old = {"since": date(2026, 7, 27), "until": date(2026, 7, 28)}
+    source.override["heart_rate"] = lambda a, b: hr(a, 0)
+    source.override["daily_summary"] = lambda a, b: {"data": [{"calendarDate": a, "steps": 9}, {"calendarDate": b, "steps": 9}]}
+    sync(tmp_path, source, **old)
+    source.calls.clear()
+    assert sync(tmp_path, source, hour=20, **old).downloaded == 0
+    assert source.calls == []
+    source.override["heart_rate"] = lambda a, b: hr(a, 720 if a == "2026-07-27" else 0)
+    result = sync(tmp_path, source, hour=21, recheck=True, **old)
+    assert (result.downloaded, result.remaining) == (1, 0)
+    assert len(metrics_of(tmp_path, "2026-07-27")["heart_rate"]["response"]["heartRateValues"]) == 720
 
 
 # ---- errores ----------------------------------------------------------------------- #
@@ -347,6 +370,11 @@ def test_status_text(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
     sync(tmp_path, FakeHealth())
     assert status.run_status(tmp_path) == 0
     assert "Salud (Garmin): 2 días con datos, del 2026-12-22 al 2026-12-23" in capsys.readouterr().out
+
+
+def test_cli_recheck_needs_since(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["sync", "--data-dir", str(tmp_path), "--recheck"])
 
 
 def test_cli_rejects_reversed_dates(tmp_path: Path) -> None:

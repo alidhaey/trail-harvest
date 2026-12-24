@@ -48,6 +48,7 @@ class SyncOptions:
     limit: int | None = DEFAULT_LIMIT  # días
     since: date | None = None
     until: date | None = None
+    recheck: bool = False  # volver a pedir también lo definitivo (gráficos recargados en el móvil)
     refresh_days: int = 5  # un día no es definitivo hasta pasados estos (el reloj sincroniza tarde)
     max_cooldowns: int = 1
     tokens_dir: Path = Path("~/.garminconnect")
@@ -74,6 +75,7 @@ class SyncOptions:
             "limit": self.limit,
             "since": self.since.isoformat() if self.since else None,
             "until": self.until.isoformat() if self.until else None,
+            "recheck": self.recheck,
             "refresh_days": self.refresh_days,
             "max_cooldowns": self.max_cooldowns,
             "auth": self.auth.value,
@@ -174,6 +176,7 @@ class HealthCollector(runner.Collector):
         super().__init__(options)
         self._now = now
         self._today = today
+        self._started = now().replace(microsecond=0)
 
     def new_result(self, mode: str) -> SyncResult:
         return SyncResult(mode=mode)
@@ -217,7 +220,10 @@ class HealthCollector(runner.Collector):
                 stamp = seen.get((day.isoformat(), metric.name))
                 if stamp is not None:
                     at = datetime.fromisoformat(stamp)
-                    if self._is_settled(day, at) or now - at < RECHECK_AFTER:
+                    if self.options.recheck:
+                        if at >= self._started:  # ya pedido en esta misma ejecución
+                            continue
+                    elif self._is_settled(day, at) or now - at < RECHECK_AFTER:
                         continue
                 names.add(metric.name)
             if names:
@@ -275,7 +281,7 @@ class HealthCollector(runner.Collector):
             if metric.name not in names:
                 continue
             answer = ranges.get(metric.name, {}).get(day)
-            if answer is None and old and metric.gate and self._gate_closed(conn, metric.gate, day, answers):
+            if answer is None and old and not self.options.recheck and metric.gate and self._gate_closed(conn, metric.gate, day, answers):
                 answer = Answer("no_data")
             if answer is None:
                 answer = fetcher.day(metric, day)

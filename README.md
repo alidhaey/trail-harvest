@@ -93,8 +93,9 @@ reutiliza el token, y se pide otro cuando le queda menos de 1 h. Si Garmin
 rechaza la clave (porque ha caducado o la has borrado), `sync` sale con código 3.
 
 Limitaciones de la Personal API:
-- Oficialmente solo documenta la descarga del **fichero original** (zip/FIT),
-  el listado y el detalle. **`gpx` y `tcx` no están disponibles**: las rutas
+- De las actividades solo documenta la descarga del **fichero original**
+  (zip/FIT), el listado y el detalle (también da los
+  [datos diarios de salud](#datos-diarios-de-salud-garmin_health)). **`gpx` y `tcx` no están disponibles**: las rutas
   de exportación de Garmin Connect responden 404 incluso en actividades con
   GPS (verificado el 2026-12-13, F-016). Si se piden, quedan como
   `unavailable` y la actividad no falla, pero cuesta una petición por
@@ -385,6 +386,41 @@ pendientes, descargadas, fallidas, tiempo total y estimación de lo que queda
 (con `--limit`, también cuántas ejecuciones más harían falta). El log
 completo, en nivel DEBUG y sin contraseñas ni tokens, se guarda en
 `<data-dir>/logs/garmin-YYYY-MM-DD.log`.
+
+### Datos diarios de salud (`garmin_health`)
+
+Pasos, pulsaciones, sueño, estrés, resumen diario, peso, VO2 máx., edad
+física, zonas de pulso, Body Battery, HRV, SpO2, hidratación, comidas…
+(F-048). Usa la misma clave de la Personal API:
+
+```bash
+.venv/bin/python -m trail_harvest.collectors.garmin_health sync --data-dir ~/datos/trail-harvest --dry-run
+.venv/bin/python -m trail_harvest.collectors.garmin_health sync --data-dir ~/datos/trail-harvest --limit 150
+```
+
+- **Va de ayer hacia atrás**, hasta el día de tu primera actividad de Garmin
+  (o `--since`), con un máximo de `--limit` días por ejecución (30). La
+  siguiente sigue donde se quedó. Hoy no se pide: está a medias.
+- **No depende del reloj.** Se piden siempre todos los tipos; los que no mide
+  quedan como `no_data`. Si un reloj nuevo los mide, aparecen solos.
+- **Los últimos días se repiten** hasta que pasan `--refresh-days` (5), por
+  si el reloj sincroniza tarde. Una respuesta más pobre nunca sustituye a lo
+  guardado.
+- **Son datos de salud:** `garmin/health/` se crea con permisos `0700` y sus
+  ficheros, `0600`. En la BD solo va el índice, sin valores.
+
+**Pulsaciones antiguas.** Garmin archiva el detalle (una muestra cada 2 min)
+a los 5 meses, más o menos; de los días anteriores, la API solo da el
+resumen. En la app del móvil, «Recargar gráfico» lo recupera durante 7 días,
+con un límite diario, y entonces también llega por la API (comprobado el
+2026-12-24). Para traer un día recargado:
+
+```bash
+.venv/bin/python -m trail_harvest.collectors.garmin_health sync --data-dir ~/datos/trail-harvest \
+  --since 2026-07-27 --until 2026-07-27 --recheck
+```
+
+Con la sesión de `login` en vez de la clave no se ha probado.
 
 ---
 
@@ -1104,7 +1140,8 @@ Los códigos de salida son los de Garmin (ver arriba). El log va a
 .venv/bin/python -m trail_harvest sync --all --data-dir ~/datos/trail-harvest
 ```
 
-Lanza el `sync` de cada recolector, uno detrás de otro: Garmin, Strava,
+Lanza el `sync` de cada recolector, uno detrás de otro: Garmin,
+los datos de salud de Garmin (`garmin-health`), Strava,
 Lichess, Chess.com y FICS. Es lo que ejecuta el [servicio de systemd](#ejecución-automática-systemd).
 Cada uno funciona exactamente igual que por separado: su ritmo, su lock, su
 log y su resumen. Antes hay que haber hecho la autenticación de cada uno
@@ -1136,7 +1173,7 @@ log y su resumen. Antes hay que haber hecho la autenticación de cada uno
 
 ### Fichero de configuración (opcional)
 
-Sin fichero, `sync --all` lanza las cinco fuentes con sus valores por
+Sin fichero, `sync --all` lanza todas las fuentes con sus valores por
 defecto y hace falta `--data-dir`. Para cambiar eso, crea
 `~/.config/trail-harvest/config.toml` (u otro, con `--config`):
 
@@ -1145,7 +1182,7 @@ defecto y hace falta `--data-dir`. Para cambiar eso, crea
 data_dir = "~/datos/trail-harvest"
 
 # Qué fuentes lanza --all y en qué orden (Garmin antes que Strava)
-sources = ["garmin", "strava", "lichess", "chesscom", "fics"]
+sources = ["garmin", "garmin-health", "strava", "lichess", "chesscom", "fics"]
 
 # Directorio de consolidate (por defecto «consolidate»; relativo a data_dir)
 consolidate_dir = "consolidate"
@@ -1543,6 +1580,7 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
 │   ├── activity.tcx     # si se pidió tcx y existe
 │   ├── activity.json    # si se pidió json: detalle completo de la actividad
 │   └── summary.json     # siempre: resumen de la actividad tal cual viene del listado
+├── garmin/health/YYYY/MM/YYYY-MM-DD.json        # (v4) datos de salud del día: {"metrics": {"sleep": {"fetched_at", "response"}, …}}
 ├── strava/activities/YYYY/MM/<activity_id>/     # solo las exclusivas de Strava
 │   ├── activity.json    # detail: detalle completo (GET /activities/{id})
 │   ├── streams.json     # streams: series por punto, indexadas por tipo
@@ -1601,7 +1639,7 @@ loginctl disable-linger "$USER"   # solo si nada más lo necesita
 
 ### Esquema SQLite
 
-Versionado con `PRAGMA user_version` (versión actual: **3**). La app debe
+Versionado con `PRAGMA user_version` (versión actual: **4**). La app debe
 comprobarlo antes de leer y avisar si es mayor del que conoce. La BD está en
 modo WAL, así que se puede leer mientras el recolector escribe.
 
@@ -1612,6 +1650,7 @@ Versiones (cada una solo **añade**; lo anterior no cambia):
 | 1 | `activities`, `files`, `sync_runs`, `sync_state`. |
 | 2 | `activities.origin` y `activity_links` (Strava). |
 | 3 | `chess_games` (ajedrez). Una app que entiende la v2 puede leer las actividades de una BD v3 sin cambios. |
+| 4 | `health_files` y `health_metrics` (datos diarios de salud). |
 
 La BD se migra sola la primera vez que se ejecuta un `sync` (de cualquier
 recolector) con el código nuevo.
@@ -1725,6 +1764,15 @@ Una partida terminada no cambia: si vuelve a llegar, se ignora. Excepción:
 en FICS, una partida traída por GameBot (`raw_json.via = 'gamebot'`, sin
 tiempos) se sustituye por la de la web en cuanto esta la da.
 
+#### `health_files` y `health_metrics`: datos diarios de salud *(v4)*
+
+Solo el índice: los valores están en los ficheros.
+
+| Tabla | Columnas |
+|---|---|
+| `health_files` | `source` (`garmin`), `day` (`YYYY-MM-DD`, local), `rel_path`, `size_bytes`, `sha256`, `updated_at`. PK: `(source, day)`. |
+| `health_metrics` | `source`, `day`, `metric` (`steps`, `sleep`, `heart_rate`…), `status` (`data` · `no_data` · `unavailable`: la clave no da acceso), `checked_at` (última vez que se pidió, UTC). PK: `(source, day, metric)`. |
+
 ### Consultas de ejemplo
 
 ```sql
@@ -1785,6 +1833,11 @@ trail_harvest/
 │   ├── extract.py    # extract-originals: extraer en local el original de zips ya descargados
 │   ├── sync.py       # GarminCollector: listado y descarga (sobre common/runner.py)
 │   └── models.py     # dataclasses y enums
+├── collectors/garmin_health/
+│   ├── cli.py        # argparse: sync
+│   ├── metrics.py    # qué se pide, si trae datos y reparto por días
+│   ├── store.py      # fichero de cada día (0600) y lectura del índice
+│   └── sync.py       # HealthCollector: días pendientes, rangos, repetición de los recientes
 ├── collectors/lichess/
 │   ├── cli.py        # argparse: token / sync
 │   ├── client.py     # token (0600), cliente HTTP, exportación NDJSON, errores
