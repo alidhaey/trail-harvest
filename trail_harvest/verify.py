@@ -16,6 +16,8 @@ Comprueba:
 - **Enlaces** Strava → Garmin: que el destino tiene original, que cada
   actividad de Strava tiene uno solo y que las reglas actuales
   (``find_garmin_duplicate``) lo seguirían creando.
+- **Datos de salud**: que el fichero de cada día está, no ha cambiado y solo
+  lo puede leer su dueño.
 - **Huérfanos** en ``garmin/`` y ``strava/``: ficheros que no están en
   ``files``, temporales que quedaron de un corte, carpetas vacías.
 - **Ajedrez**: que cada partida está en su fichero mensual en bruto y que
@@ -279,6 +281,32 @@ def check_files(conn: sqlite3.Connection, data_dir: Path, report: Report, source
                        source=source, id=aid, path=rel)  # fmt: skip
 
 
+def check_health(conn: sqlite3.Connection, data_dir: Path, report: Report, *, quick: bool) -> None:
+    """Datos diarios de salud (F-048): que cada día tiene su fichero, intacto y privado."""
+    for row in conn.execute("SELECT source, day, rel_path, size_bytes, sha256 FROM health_files ORDER BY source, day"):
+        source, day, rel = row["source"], row["day"], row["rel_path"]
+        report.checked["health_days"] += 1
+        path = data_dir / rel
+        try:
+            st = path.stat()
+            digest = None if quick or st.st_size != row["size_bytes"] else _hash_file(path)
+        except FileNotFoundError:
+            report.add(ERROR, "health.missing", "falta el fichero del día", source=source, id=day, path=rel)
+            continue
+        except OSError as e:
+            report.add(ERROR, "health.unreadable", f"no se puede leer: {e}", source=source, id=day, path=rel)
+            continue
+        if st.st_size != row["size_bytes"]:
+            report.add(ERROR, "health.size", f"mide {st.st_size} bytes y la BD dice {row['size_bytes']}",
+                       source=source, id=day, path=rel)  # fmt: skip
+        elif digest is not None and digest != row["sha256"]:
+            report.add(ERROR, "health.sha256", "el sha256 no coincide con el registrado (¿corrupto o modificado?)",
+                       source=source, id=day, path=rel)  # fmt: skip
+        if st.st_mode & 0o077:
+            report.add(WARNING, "health.permissions", "lo pueden leer otros usuarios (debería ser 600)",
+                       source=source, id=day, path=rel)  # fmt: skip
+
+
 def _original_formats() -> tuple[str, ...]:
     from .collectors.strava.listing import GARMIN_ORIGINAL_FORMATS
 
@@ -401,6 +429,8 @@ def _walk(root: Path) -> Iterator[tuple[Path, list[str], list[str]]]:
 
 def check_orphans(conn: sqlite3.Connection, data_dir: Path, report: Report, sources: list[str]) -> None:
     registered = {r[0] for r in conn.execute("SELECT rel_path FROM files WHERE status = 'done' AND rel_path IS NOT NULL")}
+    if db.get_schema_version(conn) >= 4:
+        registered |= {r[0] for r in conn.execute("SELECT rel_path FROM health_files")}
     for source in sources:
         root = data_dir / source
         if not root.is_dir():
@@ -588,6 +618,8 @@ def verify(
             check_activities(conn, data_dir, report, activity_sources, version)
             if version >= 2 and "strava" in activity_sources:
                 check_links(conn, data_dir, report)
+            if version >= 4 and "garmin" in activity_sources:
+                check_health(conn, data_dir, report, quick=quick)
             check_orphans(conn, data_dir, report, activity_sources)
         if chess_sources and version >= 3:
             check_chess(conn, data_dir, report, chess_sources)
@@ -622,6 +654,8 @@ def print_summary(report: Report, out: TextIO, *, verbose: bool) -> None:
         parts.append(f"{checked['links']} enlaces")
     if games:
         parts.append(f"{games} partidas")
+    if checked.get("health_days"):
+        parts.append(f"{checked['health_days']} días de salud")
     out.write("Revisado: " + ", ".join(parts) + "\n")
     groups: dict[tuple[str, str], list[Finding]] = defaultdict(list)
     for f in report.sorted_findings():

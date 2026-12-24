@@ -134,6 +134,28 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX idx_chess_played ON chess_games (source, account, played_at_utc);
     """,
+    # --- v4: índice de los datos diarios de salud (F-048), sin ningún valor ------
+    """
+    CREATE TABLE health_files (
+        source      TEXT    NOT NULL,
+        day         TEXT    NOT NULL,
+        rel_path    TEXT    NOT NULL,
+        size_bytes  INTEGER NOT NULL,
+        sha256      TEXT    NOT NULL,
+        updated_at  TEXT    NOT NULL,
+        PRIMARY KEY (source, day)
+    );
+
+    CREATE TABLE health_metrics (
+        source      TEXT NOT NULL,
+        day         TEXT NOT NULL,
+        metric      TEXT NOT NULL,
+        status      TEXT NOT NULL CHECK (status IN ('data', 'no_data', 'unavailable')),
+        checked_at  TEXT NOT NULL,
+        PRIMARY KEY (source, day, metric),
+        FOREIGN KEY (source, day) REFERENCES health_files (source, day) ON DELETE CASCADE
+    );
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
@@ -636,6 +658,46 @@ def chess_game_count(
 # --------------------------------------------------------------------------- #
 # Ejecuciones y estado
 # --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class HealthFile:
+    """Fichero con los datos de salud de un día (v4)."""
+
+    source: str
+    day: str
+    rel_path: str
+    size_bytes: int
+    sha256: str
+
+
+def save_health_day(
+    conn: sqlite3.Connection,
+    source: str,
+    day: str,
+    record: HealthFile,
+    statuses: dict[str, str],
+    checked_at: str,
+) -> None:
+    """Registra el fichero del día y el estado de cada tipo pedido."""
+    with conn:
+        conn.execute(
+            """
+            INSERT INTO health_files (source, day, rel_path, size_bytes, sha256, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (source, day) DO UPDATE SET rel_path = excluded.rel_path,
+                size_bytes = excluded.size_bytes, sha256 = excluded.sha256, updated_at = excluded.updated_at
+              WHERE excluded.sha256 <> health_files.sha256
+            """,
+            (source, day, record.rel_path, record.size_bytes, record.sha256, checked_at),
+        )
+        conn.executemany(
+            """
+            INSERT INTO health_metrics (source, day, metric, status, checked_at) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (source, day, metric) DO UPDATE SET status = excluded.status, checked_at = excluded.checked_at
+            """,
+            [(source, day, metric, status, checked_at) for metric, status in sorted(statuses.items())],
+        )
 
 
 def start_run(

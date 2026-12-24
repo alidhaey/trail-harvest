@@ -3,7 +3,7 @@
 ``~/.config/trail-harvest/config.toml`` (o ``--config``)::
 
     data_dir = "~/datos/trail-harvest"
-    sources = ["garmin", "strava", "lichess", "chesscom", "fics"]
+    sources = ["garmin", "garmin-health", "strava", "lichess", "chesscom", "fics"]
     consolidate_dir = "consolidate"   # F-036; relativo a data_dir
     backup_dir = "/media/usb/trail-harvest-backup"   # F-041; ruta absoluta
 
@@ -28,7 +28,9 @@ DEFAULT_CONFIG_FILE = Path("~/.config/trail-harvest/config.toml")
 
 # Orden por defecto: Garmin antes que Strava, para que Strava enlace lo que
 # Garmin acaba de traer en vez de descargarlo.
-KNOWN_SOURCES = ("garmin", "strava", "lichess", "chesscom", "fics")
+KNOWN_SOURCES = ("garmin", "garmin-health", "strava", "lichess", "chesscom", "fics")
+# Las que se pueden elegir en verify y status: los datos de salud van con garmin.
+DATA_SOURCES = tuple(s for s in KNOWN_SOURCES if s != "garmin-health")
 
 # Las decide sync --all o no van en el fichero (cuentas: F-026).
 RESERVED_OPTIONS = {

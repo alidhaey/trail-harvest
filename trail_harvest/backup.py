@@ -198,7 +198,10 @@ def registered_hashes(conn: sqlite3.Connection) -> dict[str, str]:
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'files'").fetchone():
         return {}
     rows = conn.execute("SELECT rel_path, sha256 FROM files WHERE status = 'done' AND rel_path IS NOT NULL")
-    return {r[0]: r[1] for r in rows if r[1]}
+    hashes = {r[0]: r[1] for r in rows if r[1]}
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'health_files'").fetchone():
+        hashes.update((r[0], r[1]) for r in conn.execute("SELECT rel_path, sha256 FROM health_files"))
+    return hashes
 
 
 def make_plan(data_dir: Path, dest: Path, registered: dict[str, str]) -> Plan:

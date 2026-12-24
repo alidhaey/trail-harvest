@@ -33,7 +33,7 @@ from .common.runner import (
     EXIT_TEMPFAIL,
     EXIT_USAGE,
 )
-from .config import DEFAULT_CONFIG_FILE, KNOWN_SOURCES, Config, ConfigError, load_config
+from .config import DATA_SOURCES, DEFAULT_CONFIG_FILE, KNOWN_SOURCES, Config, ConfigError, load_config
 
 log = logging.getLogger("trail_harvest.all")
 
@@ -56,10 +56,18 @@ def _collectors() -> dict[str, tuple[Main, Parse]]:
     from .collectors.chesscom import cli as chesscom
     from .collectors.fics import cli as fics
     from .collectors.garmin import cli as garmin
+    from .collectors.garmin_health import cli as garmin_health
     from .collectors.lichess import cli as lichess
     from .collectors.strava import cli as strava
 
-    mods = {"garmin": garmin, "strava": strava, "lichess": lichess, "chesscom": chesscom, "fics": fics}
+    mods = {
+        "garmin": garmin,
+        "garmin-health": garmin_health,
+        "strava": strava,
+        "lichess": lichess,
+        "chesscom": chesscom,
+        "fics": fics,
+    }
     return {name: (m.main, m.build_parser().parse_args) for name, m in mods.items()}
 
 
@@ -121,9 +129,9 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument(
         "--source",
         nargs="+",
-        choices=KNOWN_SOURCES,
+        choices=DATA_SOURCES,
         metavar="FUENTE",
-        help=f"solo estas fuentes ({', '.join(KNOWN_SOURCES)}); por defecto, todas",
+        help=f"solo estas fuentes ({', '.join(DATA_SOURCES)}); por defecto, todas",
     )
     v.add_argument("--quick", action="store_true", help="no calcula el sha256 de los ficheros (solo existencia y tamaño)")
     v.add_argument("--full", action="store_true", help="integrity_check completo de la BD en vez de quick_check")
@@ -138,9 +146,9 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument(
         "--source",
         nargs="+",
-        choices=KNOWN_SOURCES,
+        choices=DATA_SOURCES,
         metavar="FUENTE",
-        help=f"solo estas fuentes ({', '.join(KNOWN_SOURCES)}); por defecto, las que tienen datos",
+        help=f"solo estas fuentes ({', '.join(DATA_SOURCES)}); por defecto, las que tienen datos",
     )
     st.add_argument("--json", action="store_true", help="el estado en JSON por la salida estándar")
     st.add_argument("-v", "--verbose", action="store_true", help="las últimas ejecuciones de cada fuente, no solo la última")

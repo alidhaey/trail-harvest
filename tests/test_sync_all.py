@@ -62,7 +62,7 @@ def _run(argv: list[str], config: Config, fakes: FakeCollectors) -> int:
 def test_defaults_without_file() -> None:
     c = load_config()  # HOME aislado: no hay fichero
     assert c == Config()
-    assert c.sources == ("garmin", "strava", "lichess", "chesscom", "fics")
+    assert c.sources == ("garmin", "garmin-health", "strava", "lichess", "chesscom", "fics")
     assert c.data_dir is None and c.path is None
 
 
@@ -140,6 +140,7 @@ def test_generated_options_are_valid_for_the_real_collectors(tmp_path: Path) -> 
     c = parse_config(
         {
             "garmin": {"formats": ["original", "gpx"], "max_cooldowns": 0, "min_delay": 1, "max_delay": 2},
+            "garmin-health": {"limit": 60, "refresh_days": 3},
             "strava": {"formats": ["detail"], "batch_size": 10},
             "lichess": {"batch_size": 100, "full": True},
             "chesscom": {"full": True},
@@ -159,9 +160,9 @@ def test_all_runs_every_source_in_order(tmp_path: Path) -> None:
     fakes = FakeCollectors()
     config = parse_config({"data_dir": str(tmp_path), "garmin": {"formats": ["original", "gpx"]}})
     assert _run(["sync", "--all"], config, fakes) == 0
-    assert [s for s, _ in fakes.calls] == ["garmin", "strava", "lichess", "chesscom", "fics"]
+    assert [s for s, _ in fakes.calls] == ["garmin", "garmin-health", "strava", "lichess", "chesscom", "fics"]
     assert fakes.calls[0][1] == ["sync", "--data-dir", str(tmp_path), "--formats", "original", "gpx"]
-    assert fakes.calls[3][1] == ["sync", "--data-dir", str(tmp_path)]
+    assert fakes.calls[4][1] == ["sync", "--data-dir", str(tmp_path)]
     assert list((tmp_path / "logs").glob("all-*.log"))
 
 
@@ -183,7 +184,7 @@ def test_own_log_has_every_header_even_if_collectors_reconfigure_logging(tmp_pat
         assert f"══ {source} ══" in text
     for source in KNOWN_SOURCES[:-1]:
         nxt = KNOWN_SOURCES[KNOWN_SOURCES.index(source) + 1]
-        (theirs,) = (tmp_path / "logs").glob(f"{source}-*.log")
+        (theirs,) = (tmp_path / "logs").glob(f"{source}-2*.log")  # «garmin-*» también es garmin-health
         assert f"══ {nxt} ══" not in theirs.read_text(encoding="utf-8")
     assert "chesscom :   0  ok" in text
 
@@ -215,7 +216,7 @@ def test_unexpected_error_and_exit_in_a_collector(tmp_path: Path) -> None:
 def test_interrupt_stops_the_remaining(tmp_path: Path) -> None:
     fakes = FakeCollectors({"strava": KeyboardInterrupt()})
     assert _run(["sync", "--all", "--data-dir", str(tmp_path)], Config(), fakes) == 130
-    assert [s for s, _ in fakes.calls] == ["garmin", "strava"]
+    assert [s for s, _ in fakes.calls] == ["garmin", "garmin-health", "strava"]
 
     fakes = FakeCollectors({"garmin": 130})
     assert _run(["sync", "--all", "--data-dir", str(tmp_path)], Config(), fakes) == 130

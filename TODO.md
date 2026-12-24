@@ -55,6 +55,42 @@ Descripción, decisiones, tareas (- [ ]).
 
 ## Funcionalidades e ideas
 
+### F-048 · Datos diarios de salud de Garmin (pasos, pulsaciones, sueño…)
+- Estado: en curso (`feature/F-048-garmin-health`) · Creada: 2026-12-24 · Origen: conversación
+
+Traer con la Personal API los datos diarios que no son actividades: pasos,
+estrés, resumen diario, pulsaciones, sueño, Body Battery, HRV, SpO2, VO2
+máx., edad física, peso, hidratación, comidas y zonas de pulso.
+
+Decidido (2026-12-24):
+- [x] Ubicación: `<data-dir>/garmin/health/YYYY/MM/YYYY-MM-DD.json`, un
+      fichero por día con la respuesta de Garmin tal cual para cada tipo.
+      Otra marca iría en su carpeta (`<fuente>/health/`).
+- [x] Independiente del reloj: se piden siempre todos los tipos; lo que no
+      mida queda como «sin datos», no como error. Los campos desconocidos se
+      conservan y una respuesta vacía nunca sustituye a datos guardados.
+
+Comprobado con la API (2026-12-24, solo lectura):
+- **Garmin archiva las muestras de pulso antiguas**: con la clave de API
+  llegan (~700 por día, cada 2 min) desde más o menos agosto de 2026; antes,
+  solo el resumen. No se borran: el móvil las muestra porque pide que se
+  restauren (`POST …/wellness/epoch/request/{fecha}`), petición que la
+  Personal API no ofrece (404).
+- Tampoco ofrece (404) las series de estrés, respiración, movimiento o pisos.
+- Pasos y estrés por rango: 28 días funcionan; un año da HTTP 400.
+- «Sin datos» llega de varias formas: 204, lista vacía o campos a `null`.
+
+Tareas:
+- [x] Tabla índice por día y tipo (migración nueva), sin valores de salud.
+- [x] Recolector `garmin_health`, también en `sync --all`: de lo más
+      reciente a lo más antiguo; volver a pedir los últimos días (sincronización tardía).
+- [x] Permisos solo para el usuario en `health/` (0700) y ficheros (0600).
+- [x] `verify`, `backup` y `status` conocen los ficheros nuevos.
+- [ ] Traer el detalle archivado de los días antiguos: ver si llega a la API
+      tras abrir el día en el móvil, o usar la sesión de login. Hasta entonces,
+      un día guardado sin muestras debe poder volver a pedirse.
+- [ ] README y DESARROLLO: documentar el recolector y el esquema v4; corregir que la Personal API solo documenta actividades.
+
 ### F-042 · Integración continua (GitHub Actions)
 - Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
 

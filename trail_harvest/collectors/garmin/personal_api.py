@@ -322,6 +322,17 @@ class PersonalApiSource:
             raise NotAvailableError(f"Garmin devolvió un fichero vacío ({fmt.value})")
         return resp.content
 
+    def get_json(self, path: str, params: dict[str, str]) -> Any:
+        """GET genérico (datos de salud, F-048). ``None`` si viene sin contenido (204)."""
+        what = path.split("/")[1]  # sin la ruta entera: lleva fechas
+        resp = self._get(path, params=params, accept="application/json", what=what)
+        if not resp.content:
+            return None
+        try:
+            return resp.json()
+        except ValueError as e:
+            raise SourceError(f"{what}: la respuesta no es JSON") from e
+
     def get_activity(self, activity_id: str) -> dict[str, Any]:
         resp = self._get(
             DETAIL_PATH.format(id=activity_id), accept="application/json", what=f"detalle {activity_id}"

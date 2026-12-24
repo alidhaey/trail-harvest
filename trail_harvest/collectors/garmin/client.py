@@ -208,6 +208,11 @@ class GarminConnectSource:
             raise NotAvailableError(f"Garmin devolvió un fichero vacío ({fmt.value})")
         return bytes(data)
 
+    def get_json(self, path: str, params: dict[str, str]) -> Any:
+        """GET genérico (datos de salud, F-048). ``None`` si viene sin contenido."""
+        with translated():
+            return self._api.connectapi(path, params=params) or None
+
     def get_activity(self, activity_id: str) -> dict[str, Any]:
         with translated():
             data = self._api.get_activity(activity_id)

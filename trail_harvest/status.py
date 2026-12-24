@@ -163,6 +163,13 @@ def _activities(conn: sqlite3.Connection, source: str, version: int) -> dict[str
     return out
 
 
+def _health(conn: sqlite3.Connection) -> dict[str, Any]:
+    days, first, last = conn.execute(
+        "SELECT COUNT(DISTINCT day), MIN(day), MAX(day) FROM health_metrics WHERE source = 'garmin' AND status = 'data'"
+    ).fetchone()
+    return {"days_with_data": days, "first_day": first, "last_day": last}
+
+
 def _games(conn: sqlite3.Connection, source: str) -> dict[str, Any]:
     row = conn.execute(
         """
@@ -375,6 +382,16 @@ def collect(
                 info["state"] = _state(conn, source) if has_runs else {}
                 if present or selected is not None:
                     status["sources"][source] = info
+            if version >= 4 and (selected is None or "garmin" in selected):
+                name = "garmin-health"
+                health = {
+                    "kind": "health",
+                    "health": _health(conn),
+                    "runs": _runs(conn, name, f".lock-{name}" in status["running"]),
+                    "state": _state(conn, name),
+                }
+                if health["runs"]["total"]:
+                    status["sources"][name] = health
             status["consolidation"] = _consolidation(conn, ctx, version)
         else:
             status["consolidation"] = {"status": "not_applicable"}
@@ -465,6 +482,11 @@ def print_status(status: dict[str, Any], out: TextIO, *, verbose: bool) -> None:
         for source, g in games:
             last = (g["newest_played_utc"] or "—")[:10]
             w(f"  {source:<10}{g['total']:>7}{g['provisional']:>9}{g['no_pgn']:>9}   {last}\n")
+
+    health = (sources.get("garmin-health") or {}).get("health")
+    if health:
+        w(f"\nSalud (Garmin): {health['days_with_data']} días con datos")
+        w(f", del {health['first_day']} al {health['last_day']}\n" if health["days_with_data"] else "\n")
 
     with_runs = [(s, i) for s, i in sources.items() if (i.get("runs") or {}).get("total")]
     if with_runs:

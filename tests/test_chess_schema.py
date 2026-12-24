@@ -46,11 +46,11 @@ def conn(tmp_path: Path) -> sqlite3.Connection:
     return c
 
 
-def test_schema_version_is_3() -> None:
-    assert db.SCHEMA_VERSION == 3
+def test_schema_version_is_4() -> None:
+    assert db.SCHEMA_VERSION == 4
 
 
-def test_migration_v2_to_v3_keeps_data(tmp_path: Path) -> None:
+def test_migration_from_v2_keeps_data(tmp_path: Path) -> None:
     c = db.connect(tmp_path / "trail-harvest.db")
     for version in range(2):
         c.executescript(f"BEGIN;\n{db.MIGRATIONS[version]}\nPRAGMA user_version = {version + 1};\nCOMMIT;")
@@ -61,7 +61,7 @@ def test_migration_v2_to_v3_keeps_data(tmp_path: Path) -> None:
     c.execute("INSERT INTO sync_state (source, key, value, updated_at) VALUES ('garmin', 'k', 'v', 'x')")
     c.commit()
 
-    assert db.migrate(c) == 3
+    assert db.migrate(c) == db.SCHEMA_VERSION
     assert tuple(c.execute("SELECT activity_id, origin FROM activities").fetchone()) == ("7", "polar")
     assert db.get_state(c, "garmin", "k") == "v"
     assert c.execute("SELECT COUNT(*) FROM chess_games").fetchone()[0] == 0
