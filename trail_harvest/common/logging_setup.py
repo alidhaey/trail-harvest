@@ -13,6 +13,8 @@ _REDACTIONS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]*"), "[REDACTED-JWT]"),
     # Tokens personales de Lichess (lip_…), estén donde estén
     (re.compile(r"\blip_[A-Za-z0-9_-]+"), "lip_[REDACTED]"),
+    # Token de un bot de Telegram (va en la URL de su API)
+    (re.compile(r"\d{6,}:[A-Za-z0-9_-]{30,}"), "[REDACTED-BOT]"),
     # Cabeceras "ApiKey <clave>" / "Bearer <token>"
     (re.compile(r"\b(ApiKey|Bearer)\s+[^\s\"',}]+"), r"\1 [REDACTED]"),
     # pares clave=valor / "clave": "valor" con nombres sensibles
@@ -94,7 +96,7 @@ def setup_logging(
         root.addHandler(file_handler)
 
     # Librerías ruidosas: solo avisos, salvo en modo verbose.
-    for noisy in ("garminconnect", "urllib3", "curl_cffi"):
+    for noisy in ("garminconnect", "urllib3", "curl_cffi", "boto3", "botocore"):
         logging.getLogger(noisy).setLevel(logging.INFO if verbose else logging.WARNING)
 
     return log_path

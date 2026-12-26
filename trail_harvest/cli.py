@@ -1,10 +1,11 @@
 """CLI: ``python -m trail_harvest sync (--all | FUENTE...)`` (F-026),
 ``python -m trail_harvest consolidate`` (F-036), ``backup`` (F-041),
-``verify`` (F-040) y ``status`` (F-043).
+``verify`` (F-040), ``status`` (F-043), ``notify`` (F-050) y ``s3`` (F-051).
 
 ``sync`` lanza el ``sync`` de cada recolector, uno detrás de otro y en el
 mismo proceso, con las opciones del fichero de configuración. Cada uno
 conserva su ritmo, su lock y su log; el fallo de uno no impide los demás.
+Al terminar, si hay canales configurados, notifica el resumen.
 
 ``consolidate`` genera los ficheros derivados (fase 2) a partir de lo ya
 descargado, sin modificarlo: ver ``trail_harvest.consolidate``.
@@ -34,6 +35,7 @@ from .common.runner import (
     EXIT_USAGE,
 )
 from .config import DATA_SOURCES, DEFAULT_CONFIG_FILE, KNOWN_SOURCES, Config, ConfigError, load_config
+from .notify import SourceOutcome, notify_sync
 
 log = logging.getLogger("trail_harvest.all")
 
@@ -152,7 +154,67 @@ def build_parser() -> argparse.ArgumentParser:
     )
     st.add_argument("--json", action="store_true", help="el estado en JSON por la salida estándar")
     st.add_argument("-v", "--verbose", action="store_true", help="las últimas ejecuciones de cada fuente, no solo la última")
+
+    n = sub.add_parser("notify", help="configura y prueba las notificaciones de sync (Telegram y correo)")
+    nsub = n.add_subparsers(dest="notify_command", required=True)
+    nt = nsub.add_parser("telegram", help="guarda el bot y el chat, tras enviar una prueba")
+    nt.add_argument("--chat-id", help="chat de destino; por defecto, se busca entre los que han escrito al bot")
+    nsub.add_parser("email", help="guarda el servidor SMTP y la cuenta, tras enviar una prueba")
+    ntest = nsub.add_parser("test", help="envía una prueba por los canales configurados")
+    ntest.add_argument("--config", type=Path, help=f"fichero de configuración (por defecto: {DEFAULT_CONFIG_FILE}, si existe)")
+
+    s3 = sub.add_parser("s3", help="réplica incremental de los datos en el bucket de la sección [s3]")
+    s3.add_argument("--config", type=Path, help=f"fichero de configuración (por defecto: {DEFAULT_CONFIG_FILE}, si existe)")
+    s3.add_argument("--data-dir", type=Path, help="carpeta raíz de datos (manda sobre data_dir del fichero)")
+    s3.add_argument("--if-configured", action="store_true", help="sin sección [s3], no hace nada y sale con 0 (para systemd)")
+    s3.add_argument("--dry-run", action="store_true", help="solo informa; no sube ni escribe nada")
+    s3.add_argument("-v", "--verbose", action="store_true", help="log detallado")
     return parser
+
+
+def run_notify(args: argparse.Namespace) -> int:
+    from . import notify
+
+    setup_logging(verbose=False, log_dir=None, name="notify")
+    if args.notify_command == "telegram":
+        return notify.run_setup("telegram", args.chat_id)
+    if args.notify_command == "email":
+        return notify.run_setup("email")
+    try:
+        config = load_config(args.config)
+    except ConfigError as e:
+        log.error("%s", e)
+        return EXIT_USAGE
+    return notify.run_test(config.notify)
+
+
+def run_s3(args: argparse.Namespace, config: Config) -> int:
+    from .consolidate.run import ConsolidateDirError, resolve_dir
+    from .s3 import run_s3 as run
+
+    data_dir = args.data_dir.expanduser() if args.data_dir else config.data_dir
+    configured = config.s3 is not None and data_dir is not None
+    setup_logging(
+        verbose=args.verbose,
+        log_dir=data_dir / "logs" if configured and data_dir and data_dir.is_dir() and not args.dry_run else None,
+        name="s3",
+    )
+    if config.s3 is None:
+        if args.if_configured:
+            log.info("Sin sección [s3] en la configuración: no hay réplica que hacer")
+            return EXIT_OK
+        log.error("falta la sección [s3] (con bucket) en el fichero de configuración")
+        return EXIT_USAGE
+    if data_dir is None:
+        log.error("falta la carpeta de datos: --data-dir o data_dir en el fichero de configuración")
+        return EXIT_USAGE
+    try:
+        consolidate_dir = resolve_dir(data_dir, config.consolidate_dir)
+    except ConsolidateDirError as e:
+        log.error("%s", e)
+        return EXIT_USAGE
+    signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
+    return run(data_dir, config.s3, consolidate_dir=consolidate_dir, dry_run=args.dry_run)
 
 
 def run_consolidate(args: argparse.Namespace, config: Config) -> int:
@@ -332,7 +394,16 @@ def run_all(
             break
 
     _own_logging(args, data_dir)
-    return report(results, [s for s, _ in runs])
+    code = report(results, [s for s, _ in runs])
+    if not args.dry_run:
+        notify_sync(
+            config.notify,
+            [
+                SourceOutcome(s, c, n.downloaded if n else 0, EXIT_TEXT.get(c, "error") + _counts_text(n))
+                for s, c, n in results
+            ],
+        )
+    return code
 
 
 class RunCounts(NamedTuple):
@@ -413,14 +484,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{args.command}: {e}", file=sys.stderr)
             return EXIT_USAGE
         return run_verify(args, config) if args.command == "verify" else run_status(args, config)
-    if args.command in ("consolidate", "backup"):
+    if args.command == "notify":
+        return run_notify(args)
+    if args.command in ("consolidate", "backup", "s3"):
         try:
             config = load_config(args.config)
         except ConfigError as e:
             setup_logging(verbose=args.verbose, log_dir=None, name=args.command)
             log.error("%s", e)
             return EXIT_USAGE
-        return run_consolidate(args, config) if args.command == "consolidate" else run_backup(args, config)
+        return {"consolidate": run_consolidate, "backup": run_backup, "s3": run_s3}[args.command](args, config)
     if not args.all and not args.fuentes:
         parser.error("indica --all o alguna FUENTE")
     if args.max_cooldowns is not None and args.max_cooldowns < 0:

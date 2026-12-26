@@ -1,0 +1,17 @@
+# trail-harvest: réplica de los datos en un bucket S3 (F-051).
+# La lanza trail-harvest.service al terminar, después de consolidate. Sin
+# sección [s3] en ~/.config/trail-harvest/config.toml no hace nada.
+# Instalación y uso: README.md, sección «Réplica en S3 (s3)».
+
+[Unit]
+Description=trail-harvest: réplica de los datos en S3
+Documentation=file://%h/repositorios/trail-harvest/README.md
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/repositorios/trail-harvest
+Environment=DATA_DIR=%h/datos/trail-harvest
+StandardInput=null
+ExecStart=%h/repositorios/trail-harvest/.venv/bin/python -m trail_harvest s3 --if-configured --data-dir ${DATA_DIR}
+Nice=10
+IOSchedulingClass=idle

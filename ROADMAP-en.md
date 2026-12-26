@@ -73,6 +73,7 @@ Order of [TODO-en.md](TODO-en.md); the user decides it.
 |---|---|---|
 | `backup`: validated database snapshot and incremental mirror of the originals | done | F-041 |
 | `verify`: integrity of the database, files, links, orphans and chess (read-only) | done | F-040 |
+| `s3`: incremental replica in an S3 bucket | in progress | F-051 |
 | Faster `backup` on slow destinations (USB, network) | pending (6) | F-044 |
 
 ## Operation
@@ -83,6 +84,7 @@ Order of [TODO-en.md](TODO-en.md); the user decides it.
 | Configuration file and `sync --all`, with the news per source | done | F-007, F-026, F-038 |
 | Automatic run at boot (systemd user timer) | done | F-023 |
 | `status`: global status, fast and read-only | done | F-043 |
+| `sync` notifications by Telegram and email | in progress | F-050 |
 | Continuous integration (tests and lint on every push) | pending (1) | F-042 |
 | Portable lock (Windows) | discarded: Linux (and macOS) is the target | F-019 |
 

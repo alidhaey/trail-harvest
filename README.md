@@ -24,6 +24,8 @@ Recolectores disponibles:
 | Todos seguidos, con un fichero de configuración | `python -m trail_harvest sync --all` ([ver](#todos-a-la-vez-sync---all)) |
 | Ficheros consolidados (PGN único de ajedrez), sin tocar lo descargado | `python -m trail_harvest consolidate` ([ver](#consolidación-consolidate)) |
 | Copia de seguridad: BD y originales | `python -m trail_harvest backup` ([ver](#copia-de-seguridad-backup)) |
+| Réplica de los datos en un bucket S3 | `python -m trail_harvest s3` ([ver](#réplica-en-s3-s3)) |
+| Configurar y probar las notificaciones por Telegram o correo | `python -m trail_harvest notify` ([ver](#notificaciones-notify)) |
 | Comprobar la integridad de la BD y de lo descargado (solo lee) | `python -m trail_harvest verify` ([ver](#verificación-verify)) |
 | Estado global: fuentes, últimas ejecuciones, backup, espacio (solo lee) | `python -m trail_harvest status` ([ver](#estado-status)) |
 
@@ -47,7 +49,8 @@ python3 -m venv .venv
 > `python3 -m venv --without-pip .venv && pip --python .venv/bin/python install -e '.[dev]'`
 
 Dependencias: `garminconnect` (serie 0.3.x, ≥ 0.3.22), `curl_cffi` y
-`requests` (que ya instala `garminconnect`). Nada más.
+`requests` (que ya instala `garminconnect`). Nada más, salvo `boto3` si usas
+la [réplica en S3](#réplica-en-s3-s3) (`pip install -e '.[s3]'`).
 
 Tests (sin red: los clientes de Garmin, Strava, Lichess, Chess.com y FICS se sustituyen por unos falsos):
 
@@ -1198,6 +1201,16 @@ max_delay = 8                   # --max-delay 8
 
 [lichess]
 batch_size = 500                # --batch-size 500
+
+# Notificaciones al terminar (ver «Notificaciones»)
+[notify]
+when = "changes"                # changes | always | failures
+
+# Réplica en un bucket (ver «Réplica en S3»)
+[s3]
+bucket = "mi-bucket"
+prefix = "trail-harvest"
+profile = "default"
 ```
 
 - `true` equivale a poner la opción (`full = true` → `--full`); `false`, a
@@ -1209,6 +1222,39 @@ batch_size = 500                # --batch-size 500
 - Una clave desconocida, una fuente que no existe o una opción que el
   recolector no acepta dan código 2 con un mensaje que dice dónde está el
   error.
+
+---
+
+## Notificaciones (`notify`)
+
+Al terminar, `sync` puede enviar un resumen por **Telegram**, por **correo** o
+por los dos. Se configura una vez, en una terminal:
+
+```bash
+.venv/bin/python -m trail_harvest notify telegram   # token del bot (de @BotFather) y chat
+.venv/bin/python -m trail_harvest notify email      # servidor SMTP, usuario y contraseña
+.venv/bin/python -m trail_harvest notify test       # prueba por los canales configurados
+```
+
+- Cada uno **envía una prueba y solo guarda los datos si llega**, en
+  `~/.config/trail-harvest/telegram.json` y `email.json` (`0600`). Para dejar
+  de usar un canal, borra su fichero o quítalo de `channels`.
+- **Telegram:** crea el bot con @BotFather (`/newbot`) y escríbele un mensaje
+  cuando se te pida; así se encuentra el chat (o indícalo con `--chat-id`).
+- **Correo:** siempre cifrado (puerto 465 SSL, los demás STARTTLS). Con Gmail
+  hace falta una [contraseña de aplicación](https://support.google.com/accounts/answer/185833),
+  no la de la cuenta.
+- Un fallo al notificar se anota en el log y no cambia el código de `sync`.
+  Con `--dry-run` o Ctrl+C no se notifica.
+
+La sección `[notify]` del [fichero de configuración](#fichero-de-configuración-opcional)
+es opcional:
+
+| Clave | Valores |
+|---|---|
+| `when` | `changes` (por defecto): si se descargó algo o falló alguna fuente. `always`: siempre. `failures`: solo fallos. |
+| `channels` | `["telegram", "email"]`; por defecto, los que estén configurados. |
+| `ignore_new` | Fuentes cuyas novedades no bastan para avisar (sus fallos sí). `garmin-health` trae datos nuevos casi a diario: con `["garmin-health"]` solo avisan las actividades y partidas. |
 
 ---
 
@@ -1349,6 +1395,66 @@ cp "$B/snapshots/<la más reciente>/trail-harvest.db" "$R/"
 
 ---
 
+## Réplica en S3 (`s3`)
+
+```bash
+.venv/bin/pip install -e '.[s3]'                      # boto3, solo la primera vez
+.venv/bin/python -m trail_harvest s3 --dry-run        # qué subiría
+.venv/bin/python -m trail_harvest s3
+```
+
+Sube a un bucket los originales, los logs, lo consolidado y una instantánea
+validada de la BD (F-051). Es incremental: solo sube lo nuevo o cambiado.
+
+```
+s3://<bucket>/<prefix>/
+├── files/              # garmin/, strava/, chess/, logs/ y consolidate/
+├── trail-harvest.db
+└── index.json          # tamaño y sha256 de lo subido
+```
+
+Sección `[s3]` del [fichero de configuración](#fichero-de-configuración-opcional):
+
+| Clave | Qué es |
+|---|---|
+| `bucket` | Obligatoria. Solo el nombre; el bucket ya tiene que existir. |
+| `prefix` | Carpeta dentro del bucket (por defecto, la raíz). |
+| `profile` | Perfil de `~/.aws`. Sin él, la cadena normal de AWS (entorno, `default`…). |
+| `region` | Solo si el perfil no la tiene. |
+
+**Credenciales:** son las de AWS; trail-harvest no guarda ninguna. Con *access
+key*, `aws configure --profile trail-harvest`. Con un *role*, un perfil en
+`~/.aws/config` (las credenciales temporales se renuevan solas):
+
+```ini
+[profile trail-harvest]
+role_arn = arn:aws:iam::123456789012:role/trail-harvest
+source_profile = default
+region = eu-west-1
+```
+
+Permisos necesarios: `s3:ListBucket` y `s3:GetBucketVersioning` sobre el
+bucket, y `s3:GetObject` y `s3:PutObject` sobre `<prefix>/*`.
+
+- **Nunca borra nada del bucket**, y no sube un original dañado (sha256
+  distinto del registrado) sobre la copia buena: avisa y sale con código 1.
+- **Activa el versionado del bucket**: lo que cambia (la BD, el mes en curso de
+  ajedrez) se sustituye. Sin versionado, avisa en cada ejecución.
+- Que el bucket sea **privado**: incluye tus recorridos y datos de salud.
+- Si se corta, la siguiente vez sigue con lo que falte.
+- **Automática:** `trail-harvest.service` la lanza al terminar; ver
+  [systemd](#ejecución-automática-systemd). Su log: `<data-dir>/logs/s3-YYYY-MM-DD.log`.
+
+**Restaurar**, en una carpeta nueva:
+
+```bash
+aws s3 cp --recursive s3://mi-bucket/trail-harvest/files/ "$R/"
+aws s3 cp s3://mi-bucket/trail-harvest/trail-harvest.db "$R/"
+.venv/bin/python -m trail_harvest verify --data-dir "$R"
+```
+
+---
+
 ## Verificación (`verify`)
 
 ```bash
@@ -1453,6 +1559,7 @@ arrancar y otra cada día a las 13:00, por si se queda encendido. Las unidades e
 |---|---|
 | `trail-harvest.timer` | `OnStartupSec=5min` y `OnCalendar=*-*-* 13:00`: lanza el servicio tras cada arranque y cada día a las 13:00. Si a esa hora está suspendido, al despertar; si está apagado, tras el siguiente arranque. |
 | `trail-harvest.service` | `oneshot`: un único [`sync --all`](#todos-a-la-vez-sync---all) (Garmin, Strava, Lichess, Chess.com y FICS) con `--max-cooldowns 0` y, después, [`consolidate`](#consolidación-consolidate). |
+| `trail-harvest-s3.service` | `oneshot`: la [réplica en S3](#réplica-en-s3-s3). La lanza la anterior al terminar, bien o mal. Sin sección `[s3]` no hace nada. |
 
 - **Garmin va primero** para que Strava encuentre en la BD lo que acaba de
   bajar y lo enlace en vez de descargarlo. Lichess, Chess.com y FICS no
@@ -1494,6 +1601,7 @@ arrancar y otra cada día a las 13:00, por si se queda encendido. Las unidades e
 ```bash
 cd ~/repositorios/trail-harvest
 systemctl --user link   "$PWD/deploy/systemd/trail-harvest.service"
+systemctl --user link   "$PWD/deploy/systemd/trail-harvest-s3.service"
 systemctl --user enable "$PWD/deploy/systemd/trail-harvest.timer"
 # Que el gestor de usuario arranque con el PC (sin esto, los 5 minutos
 # cuentan desde que inicias sesión, no desde el encendido)
@@ -1548,7 +1656,7 @@ Desde otro usuario o como root, el equivalente es
 
 ```bash
 systemctl --user disable --now trail-harvest.timer  # quita el enlace y lo para
-systemctl --user disable trail-harvest.service      # quita el enlace del servicio
+systemctl --user disable trail-harvest.service trail-harvest-s3.service  # quita los enlaces de los servicios
 systemctl --user daemon-reload
 loginctl disable-linger "$USER"   # solo si nada más lo necesita
 ```
@@ -1817,7 +1925,9 @@ ORDER BY a.start_time_utc;
 ```
 trail_harvest/
 ├── cli.py            # sync --all / sync FUENTE…: lanza los recolectores seguidos; consolidate
-├── config.py         # config.toml: data_dir, sources, consolidate_dir, backup_dir y opciones por fuente
+├── config.py         # config.toml: data_dir, sources, consolidate_dir, backup_dir, notify, s3 y opciones por fuente
+├── notify.py         # notify: Telegram y correo, credenciales (0600), cuándo avisar tras sync
+├── s3.py             # s3: réplica incremental en un bucket (boto3 opcional)
 ├── backup.py         # backup: instantánea de la BD validada y espejo incremental de los originales
 ├── verify.py         # verify: integridad de la BD, ficheros, enlaces, huérfanos y ajedrez (solo lee)
 ├── status.py         # status: estado global por fuente, ejecuciones, consolidación, backup y espacio (solo lee)
@@ -1870,7 +1980,7 @@ trail_harvest/
     ├── pacing.py     # pausas con jitter, backoff y reintentos
     ├── fsutil.py     # escritura atómica, lock de ejecución
     └── logging_setup.py
-deploy/systemd/       # timer + servicio: sincronización tras el arranque y después consolidate
+deploy/systemd/       # timer + servicios: sincronización tras el arranque, consolidate y réplica en S3
 ```
 
 Solo `client.py` y `auth.py` importan `garminconnect`. Si la librería cambia

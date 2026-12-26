@@ -60,6 +60,22 @@ Description, decisions, tasks (- [ ]).
 
 ## Features and ideas
 
+### F-050 · Sync notifications (Telegram and email)
+- Status: in progress · Created: 2026-12-26 · Origin: conversation · Branch: `feature/F-050-notificaciones`
+
+Report the result when `sync` finishes. Decided (2026-12-26): only if there
+is something new or a failure (configurable).
+- [x] `notify telegram`, `notify email`, `notify test` and `[notify]` section.
+- [ ] Try it with a real bot and a real email account.
+
+### F-051 · Replica of the data in an S3 bucket
+- Status: in progress · Created: 2026-12-26 · Origin: conversation · Branch: `feature/F-050-notificaciones`
+
+Decided (2026-12-26): originals, database and consolidated files; `boto3` as
+an optional dependency; automatic after each sync.
+- [x] `s3` command, `[s3]` section and `trail-harvest-s3.service`.
+- [ ] Try it with the real bucket and install the unit.
+
 ### F-042 · Continuous integration (GitHub Actions)
 - Status: idea · Created: 2026-12-23 · Origin: external technical review
 

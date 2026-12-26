@@ -1,5 +1,6 @@
 # trail-harvest: sincroniza Garmin, después Strava, Lichess, Chess.com y FICS (sync --all).
 # Después consolida lo descargado (consolidate).
+# Al terminar (bien o mal) lanza la réplica en S3 (trail-harvest-s3.service).
 # Lo lanza trail-harvest.timer 5 minutos después del arranque y cada día a las 13:00.
 # Instalación y uso: README.md, sección «Ejecución automática (systemd)».
 #
@@ -9,6 +10,10 @@
 [Unit]
 Description=trail-harvest: sincroniza actividades de Garmin y Strava y partidas de Lichess, Chess.com y FICS
 Documentation=file://%h/repositorios/trail-harvest/README.md
+# La réplica va en su propia unidad: también se hace si falla una fuente, y
+# la primera subida puede durar más que el límite de un ExecStopPost (90 s).
+OnSuccess=trail-harvest-s3.service
+OnFailure=trail-harvest-s3.service
 
 [Service]
 Type=oneshot

@@ -69,6 +69,7 @@ Orden de [TODO.md](TODO.md); lo decide el usuario.
 |---|---|---|
 | `backup`: instantánea validada de la BD y espejo incremental de los originales | hecho | F-041 |
 | `verify`: integridad de la BD, ficheros, enlaces, huérfanos y ajedrez (solo lee) | hecho | F-040 |
+| `s3`: réplica incremental en un bucket S3 | en curso | F-051 |
 | `backup` más rápido en destinos lentos (USB, red) | pendiente (6) | F-044 |
 
 ## Operación
@@ -79,6 +80,7 @@ Orden de [TODO.md](TODO.md); lo decide el usuario.
 | Fichero de configuración y `sync --all`, con las novedades por fuente | hecho | F-007, F-026, F-038 |
 | Ejecución automática al arrancar (timer de systemd de usuario) | hecho | F-023 |
 | `status`: estado global, rápido y en solo lectura | hecho | F-043 |
+| Notificaciones de `sync` por Telegram y correo | en curso | F-050 |
 | Integración continua (tests y lint en cada push) | pendiente (1) | F-042 |
 | Lock portable (Windows) | descartado: Linux (y macOS) es el objetivo | F-019 |
 

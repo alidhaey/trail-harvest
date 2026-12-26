@@ -20,7 +20,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+# Solo para la réplica en un bucket S3 (`python -m trail_harvest s3`)
+s3 = ["boto3>=1.36"]
+dev = ["pytest>=8", "boto3>=1.36"]
 
 [project.scripts]
 trail-harvest = "trail_harvest.cli:main"

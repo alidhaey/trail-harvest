@@ -1,4 +1,5 @@
-"""Fichero de configuración de ``sync --all`` (F-026), ``consolidate`` (F-036) y ``backup`` (F-041).
+"""Fichero de configuración de ``sync --all`` (F-026), ``consolidate`` (F-036), ``backup`` (F-041),
+las notificaciones (F-050) y ``s3`` (F-051).
 
 ``~/.config/trail-harvest/config.toml`` (o ``--config``)::
 
@@ -11,7 +12,16 @@
     formats = ["original", "gpx"]
     max_cooldowns = 1
 
-Cada sección es opcional y lleva opciones del ``sync`` de esa fuente, con
+    [notify]                      # F-050
+    when = "changes"              # changes | always | failures
+
+    [s3]                          # F-051
+    bucket = "mi-bucket"
+    prefix = "trail-harvest"
+    profile = "default"           # de ~/.aws
+
+``[notify]`` y ``[s3]`` tienen sus propias claves. Las demás secciones son
+opcionales, una por fuente, y cada una lleva opciones del ``sync`` de esa fuente, con
 ``_`` en vez de ``-`` (``min_delay`` → ``--min-delay``). Sin cuentas (cada
 recolector usa la de su token o usuario guardado) y sin secretos (siguen en
 sus ficheros 0600). Sin fichero, valen los valores por defecto.
@@ -32,6 +42,9 @@ KNOWN_SOURCES = ("garmin", "garmin-health", "strava", "lichess", "chesscom", "fi
 # Las que se pueden elegir en verify y status: los datos de salud van con garmin.
 DATA_SOURCES = tuple(s for s in KNOWN_SOURCES if s != "garmin-health")
 
+NOTIFY_CHANNELS = ("telegram", "email")
+NOTIFY_WHEN = ("changes", "always", "failures")
+
 # Las decide sync --all o no van en el fichero (cuentas: F-026).
 RESERVED_OPTIONS = {
     "data_dir": "va arriba del todo, fuera de las secciones",
@@ -48,11 +61,28 @@ class ConfigError(Exception):
 
 
 @dataclass(frozen=True)
+class NotifyConfig:
+    when: str = "changes"
+    channels: tuple[str, ...] | None = None  # None: los que tengan credenciales
+    ignore_new: tuple[str, ...] = ()  # fuentes cuyas novedades no bastan para avisar
+
+
+@dataclass(frozen=True)
+class S3Config:
+    bucket: str
+    prefix: str = ""  # sin '/' en los extremos
+    profile: str | None = None  # None: la cadena de credenciales normal de AWS
+    region: str | None = None
+
+
+@dataclass(frozen=True)
 class Config:
     data_dir: Path | None = None
     sources: tuple[str, ...] = KNOWN_SOURCES
     consolidate_dir: Path | None = None  # tal cual; relativo a data_dir (F-036)
     backup_dir: Path | None = None  # absoluta (F-041)
+    notify: NotifyConfig = NotifyConfig()
+    s3: S3Config | None = None
     options: dict[str, dict[str, Any]] = field(default_factory=dict)
     path: Path | None = None  # fichero leído; None si no había
 
@@ -91,6 +121,47 @@ def load_config(path: Path | None = None) -> Config:
     return parse_config(data, path)
 
 
+def _section(data: dict[str, Any], name: str, keys: tuple[str, ...], where: str) -> dict[str, Any]:
+    section = data.pop(name, {})
+    if not isinstance(section, dict):
+        raise ConfigError(f"{where}[{name}] debe ser una sección")
+    for key in section:
+        if key not in keys:
+            raise ConfigError(f"{where}[{name}] clave desconocida {key!r} (válidas: {', '.join(keys)})")
+    return section
+
+
+def _parse_notify(data: dict[str, Any], where: str) -> NotifyConfig:
+    section = _section(data, "notify", ("when", "channels", "ignore_new"), where)
+    when = section.get("when", "changes")
+    if when not in NOTIFY_WHEN:
+        raise ConfigError(f"{where}[notify] when debe ser uno de: {', '.join(NOTIFY_WHEN)}")
+    lists: dict[str, tuple[str, ...]] = {}
+    for key, valid in (("channels", NOTIFY_CHANNELS), ("ignore_new", KNOWN_SOURCES)):
+        if key in section:
+            value = section[key]
+            if not isinstance(value, list) or any(v not in valid for v in value):
+                raise ConfigError(f"{where}[notify] {key} debe ser una lista con: {', '.join(valid)}")
+            lists[key] = tuple(dict.fromkeys(value))
+    return NotifyConfig(when, lists.get("channels"), lists.get("ignore_new", ()))
+
+
+def _parse_s3(data: dict[str, Any], where: str) -> S3Config | None:
+    if "s3" not in data:
+        return None
+    section = _section(data, "s3", ("bucket", "prefix", "profile", "region"), where)
+    for key, value in section.items():
+        if not isinstance(value, str) or (not value.strip() and key != "prefix"):
+            raise ConfigError(f"{where}[s3] {key} debe ser un texto")
+    if "bucket" not in section:
+        raise ConfigError(f"{where}[s3] falta bucket")
+    if "/" in section["bucket"]:
+        raise ConfigError(f"{where}[s3] bucket es solo el nombre, sin s3:// ni carpetas (van en prefix)")
+    return S3Config(
+        section["bucket"], section.get("prefix", "").strip("/"), section.get("profile"), section.get("region")
+    )
+
+
 def parse_config(data: dict[str, Any], path: Path | None = None) -> Config:
     where = f"{path}: " if path else ""
     data = dict(data)
@@ -119,6 +190,9 @@ def parse_config(data: dict[str, Any], path: Path | None = None) -> Config:
     if len(set(sources)) != len(sources):
         raise ConfigError(f"{where}sources repite alguna fuente")
 
+    notify = _parse_notify(data, where)
+    s3 = _parse_s3(data, where)
+
     options: dict[str, dict[str, Any]] = {}
     for key, value in data.items():
         if key not in KNOWN_SOURCES:
@@ -137,6 +211,8 @@ def parse_config(data: dict[str, Any], path: Path | None = None) -> Config:
         sources=tuple(sources),
         consolidate_dir=Path(consolidate_dir) if consolidate_dir else None,
         backup_dir=Path(backup_dir).expanduser() if backup_dir else None,
+        notify=notify,
+        s3=s3,
         options=options,
         path=path,
     )
