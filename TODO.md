@@ -61,7 +61,8 @@ Descripción, decisiones, tareas (- [ ]).
 Avisar del resultado al terminar `sync`. Decidido (2026-12-26): solo si hay
 novedades o fallos (configurable).
 - [x] `notify telegram`, `notify email`, `notify test` y sección `[notify]`.
-- [ ] Probar con un bot y una cuenta de correo reales.
+- [x] Probar con un bot real: Telegram, 2026-12-29 (prueba y avisos de `sync`).
+- [ ] Probar con una cuenta de correo real.
 
 ### F-051 · Réplica de los datos en un bucket S3
 - Estado: en curso · Creada: 2026-12-26 · Origen: conversación · Rama: `feature/F-050-notificaciones`
