@@ -240,6 +240,57 @@ loginctl enable-linger "$USER"
 
 The time can be changed (see [below](#4-on-a-pc-or-on-a-server)).
 
+### Get a message when there is something new or a failure
+
+When each `sync` ends, including the automatic one, trail-harvest can send
+you a summary on Telegram (its text is in Spanish). It is set up once:
+
+**1. Create a bot.** In Telegram, open **@BotFather** (the one with the
+verification mark), send `/newbot` and answer its two questions:
+
+| It asks for | Requirements | Example |
+|---|---|---|
+| Name: the one shown in the chat | Free text; it can be changed later | `Trail Harvest` |
+| Username: the bot's, not yours | Unique in Telegram, 5 to 32 unaccented letters, digits or `_`; ends in `bot`; no `@` | `my_trail_harvest_bot` |
+
+It gives you a **token**. Treat it as a password: whoever has it controls
+the bot. If it leaks, `/revoke` in @BotFather cancels it and creates another.
+
+**2. Connect it.** Paste the token (nothing is shown while pasting), send any
+message to your bot when asked, and confirm the chat:
+
+```bash
+$PY -m trail_harvest notify telegram
+```
+
+You get a test message, and only then is the configuration saved.
+
+**Would you rather use a group or channel you already have?**
+
+- **Group:** add the bot as a member. When the command asks you to write to
+  it, send `/start` in the group and confirm that chat.
+- **Channel:** add the bot as an administrator allowed to post, and name the
+  channel yourself: `notify telegram --chat-id=@your_channel`, or its
+  identifier if it is private (a number starting with `-100`).
+
+**3. How to read the messages.** They only arrive if something was
+downloaded or a source failed; if there is nothing to tell, nothing is sent.
+For example:
+
+```
+trail-harvest: 4 descargadas, fallos en garmin-health
+
+✓ garmin: ok · 1 nuevas, 1 descargadas
+✗ garmin-health: con fallos (se reintentarán) · 3 días nuevos, 8 días incompletos (falta: food)
+```
+
+That is: 4 items downloaded and a failure in `garmin-health`, with 3 new days
+and 8 incomplete ones. An **incomplete** day is saved except for what is in
+brackets (here, food), which is requested again on the next run.
+
+It can also send email (`notify email`). That, and how to choose when it
+notifies, is in the [README](../README-en.md#notifications-notify).
+
 ### Make a backup on another disk
 
 ```bash

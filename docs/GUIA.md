@@ -236,6 +236,56 @@ loginctl enable-linger "$USER"
 
 La hora se puede cambiar (ver [más abajo](#4-en-un-pc-o-en-un-servidor)).
 
+### Recibir un aviso cuando haya novedades o fallos
+
+Al terminar cada `sync`, también la automática, trail-harvest puede enviarte
+un resumen por Telegram. Se configura una vez:
+
+**1. Crea un bot.** En Telegram, abre **@BotFather** (el de la marca de
+verificación), envía `/newbot` y responde a sus dos preguntas:
+
+| Pide | Requisitos | Ejemplo |
+|---|---|---|
+| Nombre: el que se ve en el chat | Libre; se puede cambiar después | `Trail Harvest` |
+| Usuario: el del bot, no el tuyo | Único en Telegram, de 5 a 32 letras sin tilde, números o `_`; termina en `bot`; sin `@` | `mi_trail_harvest_bot` |
+
+Te dará un **token**. Es como una contraseña: quien lo tenga controla el
+bot. Si se te escapa, `/revoke` en @BotFather lo anula y crea otro.
+
+**2. Conéctalo.** Pega el token (no se ve al pegarlo), escribe cualquier
+mensaje a tu bot cuando se te pida y confirma el chat:
+
+```bash
+$PY -m trail_harvest notify telegram
+```
+
+Te llega un mensaje de prueba, y solo entonces se guarda la configuración.
+
+**¿Prefieres recibirlo en un grupo o un canal que ya tienes?**
+
+- **Grupo:** agrega el bot como miembro. Cuando el comando te pida escribirle,
+  envía `/start` en el grupo y confirma ese chat.
+- **Canal:** agrega el bot como administrador, con permiso para publicar, e
+  indica el canal tú: `notify telegram --chat-id=@tu_canal`, o su
+  identificador si es privado (un número que empieza por `-100`).
+
+**3. Cómo se leen los avisos.** Solo llegan si se descargó algo o si falló
+alguna fuente; si no hay nada que contar, no llega nada. Por ejemplo:
+
+```
+trail-harvest: 4 descargadas, fallos en garmin-health
+
+✓ garmin: ok · 1 nuevas, 1 descargadas
+✗ garmin-health: con fallos (se reintentarán) · 3 días nuevos, 8 días incompletos (falta: food)
+```
+
+Un día **incompleto** está guardado, salvo lo que se indica entre paréntesis
+(aquí, las comidas), que se vuelve a pedir en la siguiente ejecución.
+
+También puede avisar por correo (`notify email`). Eso, y cómo elegir cuándo
+avisa, está en el
+[README](../README.md#notificaciones-notify).
+
 ### Hacer una copia de seguridad en otro disco
 
 ```bash
