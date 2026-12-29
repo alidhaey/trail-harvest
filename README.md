@@ -410,8 +410,8 @@ física, zonas de pulso, Body Battery, HRV, SpO2, hidratación, comidas…
   si el reloj sincroniza tarde. Una respuesta más pobre nunca sustituye a lo
   guardado.
 - **Si un tipo falla, los demás se guardan** (B-011). El que falla queda
-  pendiente, se vuelve a pedir en la siguiente ejecución y el resumen dice
-  cuál es (código 1). Solo se para (código 75) si Garmin limita las
+  pendiente y se vuelve a pedir en la siguiente ejecución (código 1). El
+  resumen de `sync` lo dice: «8 días incompletos (falta: food)». Solo se para (código 75) si Garmin limita las
   peticiones o si caen 3 tipos seguidos.
 - **Son datos de salud:** `garmin/health/` se crea con permisos `0700` y sus
   ficheros, `0600`. En la BD solo va el índice, sin valores.

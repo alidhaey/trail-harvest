@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from trail_harvest import cli
 from trail_harvest.common import db
+from trail_harvest.common.runner import counts_text
 from trail_harvest.config import (
     DEFAULT_CONFIG_FILE,
     KNOWN_SOURCES,
@@ -314,11 +316,25 @@ def test_summary_says_what_failed(tmp_path: Path, capsys: pytest.CaptureFixture[
         for source in ("garmin-health", "strava"):
             db.set_state(conn, source, db.STATE_FAILED_TYPES, "food")
     conn.close()
-    fakes = RecordingCollectors(tmp_path, {"garmin-health": (1, 3, 3), "strava": (0, 0, 0)}, codes={"garmin-health": 1})
+    fakes = RecordingCollectors(tmp_path, {"garmin-health": (3, 3, 8), "strava": (0, 0, 0)}, codes={"garmin-health": 1})
     assert _run(["sync", "--all", "--data-dir", str(tmp_path)], Config(), fakes) == 1
     s = _summary(capsys.readouterr().out)
-    assert s["garmin-health"].endswith("3 fallidas (pendiente: food)")
+    assert s["garmin-health"].endswith("· 3 días nuevos, 8 días incompletos (falta: food)")
     assert s["strava"].endswith("0 descargadas")  # sin fallos no se menciona
+
+
+@pytest.mark.parametrize(
+    ("args", "text"),
+    [
+        (("garmin-health", 0, 0, 0), "0 días nuevos"),
+        (("garmin-health", 1, 1, 1, "food, spo2"), "1 día nuevo, 1 día incompleto (falta: food, spo2)"),
+        (("garmin-health", 1, 3, 0), "1 día nuevo, 2 actualizados"),
+        (("garmin-health", 0, 1, 2), "0 días nuevos, 1 actualizado, 2 días incompletos"),
+        (("strava", 3, 2, 1, "food"), "3 nuevas, 2 descargadas, 1 fallidas"),
+    ],
+)
+def test_counts_text(args: tuple[Any, ...], text: str) -> None:
+    assert counts_text(*args) == text
 
 
 def test_summary_without_database(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

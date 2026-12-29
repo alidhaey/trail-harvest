@@ -425,8 +425,8 @@ It uses the same Personal API key:
 - **The last days are repeated** until `--refresh-days` (5) have passed, in
   case the watch syncs late. A poorer response never replaces stored data.
 - **If one type fails, the rest is saved** (B-011). The failing one stays
-  pending, is requested again on the next run, and the summary names it
-  (code 1). It only stops (code 75) if Garmin rate-limits the requests or if
+  pending and is requested again on the next run (code 1). The `sync`
+  summary says so: «8 días incompletos (falta: food)». It only stops (code 75) if Garmin rate-limits the requests or if
   3 types in a row go down.
 - **It is health data:** `garmin/health/` is created with `0700` permissions
   and its files with `0600`. The database only holds the index, no values.

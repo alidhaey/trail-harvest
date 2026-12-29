@@ -579,3 +579,24 @@ def parse_formats(values: Iterable[str], enum: type[E]) -> tuple[E, ...]:
     if not out:
         raise ValueError("--formats vacío")
     return tuple(out)
+
+
+def counts_text(source: str, found: int, downloaded: int, failed: int, failed_types: str = "") -> str:
+    """Novedades de una ejecución, para los resúmenes de ``sync --all``, ``status`` y las notificaciones.
+
+    En ``garmin-health`` se cuentan días, y a un día «fallido» solo le falta
+    algún tipo: el resto está guardado (B-012).
+    """
+    if source != "garmin-health":
+        text = f"{found} nuevas, {downloaded} descargadas"
+        return text + (f", {failed} fallidas" if failed else "")
+
+    def days(n: int, adjective: str) -> str:
+        return f"{n} día {adjective}" if n == 1 else f"{n} días {adjective}s"
+
+    text = days(found, "nuevo")
+    if downloaded > found:
+        text += f", {downloaded - found} actualizados" if downloaded - found > 1 else ", 1 actualizado"
+    if failed:
+        text += f", {days(failed, 'incompleto')}" + (f" (falta: {failed_types})" if failed_types else "")
+    return text

@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from .common import db
-from .common.runner import EXIT_INTERRUPTED, EXIT_OK, EXIT_USAGE
+from .common.runner import EXIT_INTERRUPTED, EXIT_OK, EXIT_USAGE, counts_text
 from .verify import ACTIVITY_SOURCES, MAX_ATTEMPTS, SOURCES, held_locks, open_readonly
 
 STATUS_FORMAT = 1
@@ -445,14 +445,11 @@ def _duration(seconds: int | None) -> str:
 STATE_TEXT = {"ok": "ok", "failed": "falló", "unfinished": "sin terminar", "running": "en curso"}
 
 
-def _run_line(run: dict[str, Any], now: datetime) -> str:
+def _run_line(source: str, run: dict[str, Any], now: datetime) -> str:
     text = f"{_when(run['started_at'], now)} · {_duration(run['duration_s'])} · {STATE_TEXT[run['state']]}"
     if run["state"] == "failed":
         text += f" ({run['result']}{', ' + run['stopped_reason'] if run['stopped_reason'] else ''})"
-    text += f" · {run['found']} nuevas, {run['downloaded']} descargadas"
-    if run["failed"]:
-        text += f", {run['failed']} fallidas"
-    return text
+    return f"{text} · {counts_text(source, run['found'], run['downloaded'], run['failed'])}"
 
 
 def print_status(status: dict[str, Any], out: TextIO, *, verbose: bool) -> None:
@@ -501,7 +498,7 @@ def print_status(status: dict[str, Any], out: TextIO, *, verbose: bool) -> None:
             if runs["unfinished"]:
                 notes.append(f"{runs['unfinished']} sin terminar en total")
             extra = f"  [{'; '.join(notes)}]" if notes else ""
-            w(f"  {source:<10}{_run_line(runs['last'], now)}{extra}\n")
+            w(f"  {source:<10}{_run_line(source, runs['last'], now)}{extra}\n")
             ok = runs["last_ok"]
             if ok and ok["id"] != runs["last"]["id"]:
                 w(f"  {'':<10}última correcta: {_when(ok['finished_at'], now)}\n")
@@ -509,7 +506,7 @@ def print_status(status: dict[str, Any], out: TextIO, *, verbose: bool) -> None:
                 w(f"  {'':<10}ninguna correcta\n")
             if verbose:
                 for run in runs["recent"][1:]:
-                    w(f"  {'':<10}{_run_line(run, now)}\n")
+                    w(f"  {'':<10}{_run_line(source, run, now)}\n")
 
     cons = status["consolidation"]
     cons_text = {

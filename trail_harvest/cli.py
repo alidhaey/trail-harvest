@@ -33,6 +33,7 @@ from .common.runner import (
     EXIT_OK,
     EXIT_TEMPFAIL,
     EXIT_USAGE,
+    counts_text,
 )
 from .config import DATA_SOURCES, DEFAULT_CONFIG_FILE, KNOWN_SOURCES, Config, ConfigError, load_config
 from .notify import SourceOutcome, notify_sync
@@ -399,7 +400,7 @@ def run_all(
         notify_sync(
             config.notify,
             [
-                SourceOutcome(s, c, n.downloaded if n else 0, EXIT_TEXT.get(c, "error") + _counts_text(n))
+                SourceOutcome(s, c, n.downloaded if n else 0, EXIT_TEXT.get(c, "error") + _counts_text(s, n))
                 for s, c, n in results
             ],
         )
@@ -456,15 +457,8 @@ def _run_counts(data_dir: Path, source: str, after_id: int | None) -> RunCounts 
     return RunCounts(int(row[0]), int(row[1]), int(row[2]), types) if row else None
 
 
-def _counts_text(counts: RunCounts | None) -> str:
-    if counts is None:
-        return ""
-    text = f" · {counts.found} nuevas, {counts.downloaded} descargadas"
-    if counts.failed:
-        text += f", {counts.failed} fallidas"
-        if counts.failed_types:
-            text += f" (pendiente: {counts.failed_types})"
-    return text
+def _counts_text(source: str, counts: RunCounts | None) -> str:
+    return "" if counts is None else f" · {counts_text(source, *counts)}"
 
 
 def report(results: list[tuple[str, int, RunCounts | None]], planned: list[str]) -> int:
@@ -472,7 +466,7 @@ def report(results: list[tuple[str, int, RunCounts | None]], planned: list[str])
     log.info("")
     log.info("── Resumen (sync de %d fuentes) ─────────────", len(planned))
     for source, code, counts in results:
-        log.info("%-9s: %3d  %s%s", source, code, EXIT_TEXT.get(code, "error"), _counts_text(counts))
+        log.info("%-9s: %3d  %s%s", source, code, EXIT_TEXT.get(code, "error"), _counts_text(source, counts))
     for source in planned[len(results) :]:
         log.info("%-9s:      no se lanzó", source)
     return next((code for _, code, _ in results if code != EXIT_OK), EXIT_OK)
