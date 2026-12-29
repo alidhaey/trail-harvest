@@ -37,7 +37,7 @@ Order of [TODO-en.md](TODO-en.md); the user decides it.
 |---|---|---|
 | Garmin Connect: activities with their original (FIT, or GPX/TCX if imported that way) and summary | done | F-001, F-020 |
 | Garmin: authentication with the Personal API key; GPX/TCX check | done | F-002, F-016 |
-| Garmin: daily health data (steps, heart rate, sleep…) | done | F-048 |
+| Garmin: daily health data (steps, heart rate, sleep…) | done | F-048, B-011 |
 | Garmin: old health detail from the account export | pending (8) | F-049 |
 | Strava (API v3): only what is not already in Garmin is downloaded | done | F-013 |
 | Lichess, Chess.com | done | F-009, F-010, F-011 |

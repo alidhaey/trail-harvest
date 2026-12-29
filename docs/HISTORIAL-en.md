@@ -1099,3 +1099,20 @@ Found and fixed during development, before the commit indicated.
   database ends in code 1 without a traceback. 9 tests in
   `test_consolidate.py`; README and DESARROLLO (`18fb1f2`). Checked that
   the real `chess.pgn` carries one `PlatformGameId` per game (2,813).
+
+### B-011 · An error in a single data type stops all Garmin health data
+- Closed: 2026-12-29 · Branch: `fix/B-011-salud-error-por-tipo` · Commit: `522cd27`
+
+- Symptom: since 2026-12-27, `garmin-health` ends with code 75 and saves
+  nothing: no sleep, heart rate or steps.
+- How to reproduce: one type always answers 5xx. Real case:
+  `nutrition-service` returns HTTP 500 for any date, including those it used
+  to answer with no data; the other types tried answer fine.
+- Cause: 403 and 4xx errors were already handled per type, but once the
+  retries of a 5xx ran out `RetriesExhaustedError` escaped from `Fetcher` and
+  stopped the run before saving the day.
+- Fix: that type stays pending, is not requested again during the run, and
+  the rest continues. It stops if 3 in a row go down with no answer in
+  between, or if Garmin rate-limits. The `sync` summary, and so the
+  notification, names the pending types. No type is excluded (user's
+  decision). 5 tests.

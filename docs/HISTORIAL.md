@@ -1063,3 +1063,20 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
   ilegible acaba en código 1 sin traceback. 9 tests en
   `test_consolidate.py`; README y DESARROLLO (`18fb1f2`). Comprobado que el
   `chess.pgn` real lleva una `PlatformGameId` por partida (2.813).
+
+### B-011 · El error de un solo tipo de dato para toda la salud de Garmin
+- Cerrada: 2026-12-29 · Rama: `fix/B-011-salud-error-por-tipo` · Commit: `522cd27`
+
+- Síntoma: desde el 2026-12-27, `garmin-health` acaba con código 75 y no
+  guarda nada: ni sueño, ni pulsaciones, ni pasos.
+- Cómo reproducirlo: que un tipo responda siempre 5xx. Caso real:
+  `nutrition-service` da HTTP 500 para cualquier fecha, también las que antes
+  respondía sin datos; los demás tipos probados responden bien.
+- Causa: el 403 y los errores 4xx ya se trataban por tipo, pero al agotarse
+  los reintentos de un 5xx `RetriesExhaustedError` salía de `Fetcher` y
+  paraba la ejecución antes de guardar el día.
+- Corrección: ese tipo queda pendiente, no se vuelve a pedir en la ejecución
+  y se sigue con los demás. Se para si caen 3 seguidos sin ninguna respuesta
+  entre medias o si Garmin limita. El resumen de `sync`, y con él la
+  notificación, dice qué tipos quedan pendientes. No se excluye ningún tipo
+  (decisión del usuario). 5 tests.
