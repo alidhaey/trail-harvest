@@ -2,6 +2,7 @@
 # La lanza trail-harvest.service al terminar, después de consolidate. Sin
 # sección [s3] en ~/.config/trail-harvest/config.toml no hace nada.
 # Instalación y uso: README.md, sección «Réplica en S3 (s3)».
+# Es un ejemplo: cópialo a ~/.config/systemd/user/ y ajusta la copia.
 
 [Unit]
 Description=trail-harvest: réplica de los datos en S3

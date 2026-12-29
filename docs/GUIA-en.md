@@ -233,10 +233,17 @@ minutes after the machine starts** and, if it stays on, **every day at
 13:00**: it syncs every source and regenerates the PGN. It is installed once:
 
 ```bash
-systemctl --user link   "$PWD/deploy/systemd/trail-harvest.service"
-systemctl --user enable "$PWD/deploy/systemd/trail-harvest.timer"
+mkdir -p ~/.config/systemd/user
+cp -i deploy/systemd/trail-harvest* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable trail-harvest.timer
 loginctl enable-linger "$USER"
 ```
+
+The files in the repository are examples; the ones in use are your copies, in
+`~/.config/systemd/user/`. If the repository or your data are not in
+`~/repositorios/trail-harvest` and `~/datos/trail-harvest`, fix the paths in
+the copies. It starts working at the next boot.
 
 The time can be changed (see [below](#4-on-a-pc-or-on-a-server)).
 
@@ -335,21 +342,17 @@ trail-harvest works the same on both. What changes:
 | Connecting Garmin | `api-key` asks for it at the keyboard | The same (or via standard input, from a password manager) |
 | Backup | To a USB drive or a NAS | To another volume, or to another machine mounted as a folder |
 
-**Changing the time of the daily run**, without touching the repository
-files:
-
-```bash
-systemctl --user edit trail-harvest.timer
-```
-
-and write (the empty line clears the whole previous schedule, which is why
-the start-up one is repeated):
+**Changing the time of the daily run.** In your copy,
+`~/.config/systemd/user/trail-harvest.timer`, change the time in `OnCalendar`:
 
 ```ini
-[Timer]
-OnCalendar=
-OnStartupSec=5min
 OnCalendar=*-*-* 04:00
+```
+
+and apply the change:
+
+```bash
+systemctl --user daemon-reload
 ```
 
 **Privacy in the cloud.** On someone else's server, the provider has

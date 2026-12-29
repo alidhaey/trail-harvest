@@ -4,8 +4,9 @@
 # Lo lanza trail-harvest.timer 5 minutos después del arranque y cada día a las 13:00.
 # Instalación y uso: README.md, sección «Ejecución automática (systemd)».
 #
-# Ajusta las dos rutas si tu repositorio o tu carpeta de datos están en otro
-# sitio (%h es tu $HOME).
+# Es un ejemplo: cópialo a ~/.config/systemd/user/ y, en la copia, ajusta las
+# rutas si tu repositorio o tu carpeta de datos están en otro sitio (%h es tu
+# $HOME).
 
 [Unit]
 Description=trail-harvest: sincroniza actividades de Garmin y Strava y partidas de Lichess, Chess.com y FICS

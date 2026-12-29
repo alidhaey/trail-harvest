@@ -1557,7 +1557,9 @@ app lectora; `--source FUENTE…` limita las fuentes. **El código de salida es
 
 El PC no está encendido a horas fijas, así que en vez de cron se usa un
 **timer de systemd de usuario**: una sincronización 5 minutos después de
-arrancar y otra cada día a las 13:00, por si se queda encendido. Las unidades están en [deploy/systemd/](deploy/systemd/):
+arrancar y otra cada día a las 13:00, por si se queda encendido. En
+[deploy/systemd/](deploy/systemd/) hay unidades **de ejemplo**, para copiarlas y
+adaptarlas a tu equipo:
 
 | Unidad | Qué hace |
 |---|---|
@@ -1589,9 +1591,12 @@ arrancar y otra cada día a las 13:00, por si se queda encendido. Las unidades e
 - Las rutas usan `%h` (tu `$HOME`): repositorio en
   `~/repositorios/trail-harvest` y datos en `~/datos/trail-harvest`. Si los
   tienes en otro sitio, edita `WorkingDirectory`, `DATA_DIR`, el
-  `ExecStart` y el `ExecStopPost` del `.service`. El `--data-dir` del servicio manda sobre el
-  `data_dir` del fichero de configuración; las fuentes, su orden y sus
-  opciones salen del fichero.
+  `ExecStart` y el `ExecStopPost` en tu copia de los `.service`.
+- Las fuentes, su orden y sus opciones salen del
+  [fichero de configuración](#fichero-de-configuración-opcional). El
+  `--data-dir` del servicio manda sobre su `data_dir`; si lo has definido
+  allí, puedes quitar de tu copia `DATA_DIR` y `--data-dir`, y la carpeta
+  queda en un solo sitio. Desde entonces, sin ese fichero el servicio falla.
 
 > **`--user` no es un usuario de la sincronización.** Significa «las unidades
 > de mi usuario» (quien ejecuta el comando): la sincronización corre con tu
@@ -1600,29 +1605,47 @@ arrancar y otra cada día a las 13:00, por si se queda encendido. Las unidades e
 > usuario (`~/.config/systemd/user/`, con `--user`). Sin `--user`,
 > `systemctl` y `journalctl` buscan en el del sistema y no encuentran nada.
 
-**Instalación** (una vez):
+**Instalación** (una vez). Copia los ejemplos, adapta las copias si hace
+falta y activa el timer:
 
 ```bash
 cd ~/repositorios/trail-harvest
-systemctl --user link   "$PWD/deploy/systemd/trail-harvest.service"
-systemctl --user link   "$PWD/deploy/systemd/trail-harvest-s3.service"
-systemctl --user enable "$PWD/deploy/systemd/trail-harvest.timer"
+mkdir -p ~/.config/systemd/user
+cp -i deploy/systemd/trail-harvest* ~/.config/systemd/user/
+# Edita ahora las copias si tus rutas o tu horario son otros
+systemctl --user daemon-reload
+systemctl --user enable trail-harvest.timer
 # Que el gestor de usuario arranque con el PC (sin esto, los 5 minutos
 # cuentan desde que inicias sesión, no desde el encendido)
 loginctl enable-linger "$USER"
 ```
 
-Son enlaces simbólicos al repo: un `git pull` actualiza las unidades; después
-basta con `systemctl --user daemon-reload`. Si reinicias el timer pasados los 5
-minutos del arranque, lanza una sincronización al momento.
+El timer empieza a contar en el siguiente arranque. Para activarlo ya, añade
+`--now` a `enable`: si han pasado más de 5 minutos desde el arranque, lanza una
+sincronización al momento.
+
+Lo que se ejecuta son **tus copias**: ni un `git pull` ni un cambio de rama
+las modifican. Tras editarlas, `systemctl --user daemon-reload`. Para ver si
+los ejemplos han cambiado desde que los copiaste:
+
+```bash
+diff deploy/systemd/trail-harvest.service ~/.config/systemd/user/trail-harvest.service
+```
+
+**Si lo instalaste con enlaces al repositorio** (como se indicaba hasta
+diciembre de 2026), quítalos primero y sigue los pasos de arriba:
+
+```bash
+systemctl --user disable trail-harvest.timer trail-harvest.service trail-harvest-s3.service
+```
 
 **Comprobar que está instalado:**
 
 ```bash
-systemctl --user list-unit-files 'trail-harvest*'  # timer «enabled», servicio «linked»
+systemctl --user list-unit-files 'trail-harvest*'  # timer «enabled», servicios «static»
 systemctl --user list-timers --all                 # todos tus timers: próxima y última ejecución
 systemctl --user status trail-harvest.service      # última ejecución y su código
-ls -l ~/.config/systemd/user/                      # enlaces al repo
+ls -l ~/.config/systemd/user/                      # tus copias
 loginctl show-user "$USER" -p Linger               # Linger=yes
 ```
 
@@ -1659,14 +1682,13 @@ Desde otro usuario o como root, el equivalente es
 **Desinstalar:**
 
 ```bash
-systemctl --user disable --now trail-harvest.timer  # quita el enlace y lo para
-systemctl --user disable trail-harvest.service trail-harvest-s3.service  # quita los enlaces de los servicios
+systemctl --user disable --now trail-harvest.timer  # lo para y lo desactiva
+rm ~/.config/systemd/user/trail-harvest{.timer,.service,-s3.service}  # borra tus copias
 systemctl --user daemon-reload
 loginctl disable-linger "$USER"   # solo si nada más lo necesita
 ```
 
-`disable` borra los enlaces de `~/.config/systemd/user/`; los ficheros de
-`deploy/systemd/` y los datos no se tocan.
+Los ejemplos de `deploy/systemd/` y los datos no se tocan.
 
 ---
 

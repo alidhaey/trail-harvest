@@ -229,10 +229,17 @@ solo **5 minutos después de encender el equipo** y, si sigue encendido,
 **cada día a las 13:00**: sincroniza todas las fuentes y regenera el PGN. Se instala una vez:
 
 ```bash
-systemctl --user link   "$PWD/deploy/systemd/trail-harvest.service"
-systemctl --user enable "$PWD/deploy/systemd/trail-harvest.timer"
+mkdir -p ~/.config/systemd/user
+cp -i deploy/systemd/trail-harvest* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable trail-harvest.timer
 loginctl enable-linger "$USER"
 ```
+
+Los ficheros del repositorio son ejemplos; los que se usan son tus copias,
+en `~/.config/systemd/user/`. Si el repositorio o tus datos no están en
+`~/repositorios/trail-harvest` y `~/datos/trail-harvest`, corrige las rutas en
+las copias. Empieza a funcionar en el siguiente arranque.
 
 La hora se puede cambiar (ver [más abajo](#4-en-un-pc-o-en-un-servidor)).
 
@@ -329,21 +336,17 @@ trail-harvest funciona igual en los dos. Lo que cambia:
 | Conectar Garmin | `api-key` la pide por teclado | Igual (o por la entrada estándar, desde un gestor de contraseñas) |
 | Copia de seguridad | A un USB o un NAS | A otro volumen, o a otro equipo montado como carpeta |
 
-**Cambiar la hora de la ejecución diaria**, sin tocar los ficheros del
-repositorio:
-
-```bash
-systemctl --user edit trail-harvest.timer
-```
-
-y escribir (la línea vacía borra el horario anterior entero, por eso se
-repite el del arranque):
+**Cambiar la hora de la ejecución diaria.** En tu copia,
+`~/.config/systemd/user/trail-harvest.timer`, cambia la hora de `OnCalendar`:
 
 ```ini
-[Timer]
-OnCalendar=
-OnStartupSec=5min
 OnCalendar=*-*-* 04:00
+```
+
+y aplica el cambio:
+
+```bash
+systemctl --user daemon-reload
 ```
 
 **Privacidad en la nube.** En un servidor ajeno, el proveedor tiene acceso

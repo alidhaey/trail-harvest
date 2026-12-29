@@ -2,6 +2,7 @@
 # sigue encendido, cada día a las 13:00 (si está suspendido, al despertar).
 # Con «loginctl enable-linger» el gestor de usuario arranca con el sistema y
 # los 5 minutos cuentan desde el encendido; sin linger, desde el inicio de sesión.
+# Es un ejemplo: cópialo a ~/.config/systemd/user/ y cambia ahí el horario.
 
 [Unit]
 Description=trail-harvest: sincronización tras el arranque y cada día
