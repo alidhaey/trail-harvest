@@ -299,6 +299,70 @@ def test_auth_and_rate_limit_stop_keeping_what_was_saved(tmp_path: Path) -> None
     assert (result.exit_code, result.stopped_reason) == (75, "rate_limited")
 
 
+class ServerDown(TransientError):
+    category = "server_error"
+
+
+def test_type_with_server_errors_does_not_stop_the_rest(tmp_path: Path) -> None:
+    """B-011: el 500 de un tipo (comidas) dejaba sin guardar todos los demás."""
+    source = FakeHealth()
+    source.override["food"] = ServerDown("nutrition-service: HTTP 500")
+    result = sync(tmp_path, source)
+    assert (result.exit_code, result.stopped_reason, result.failed) == (1, None, 2)
+    assert result.failed_types == {"food"}
+    assert {"steps", "heart_rate"} <= set(metrics_of(tmp_path, "2026-12-22"))
+    assert len(source.of("food")) == 5  # un solo día, con sus reintentos: después no se vuelve a pedir
+    saved = rows(tmp_path, "SELECT day, metric FROM health_metrics")
+    assert ("2026-12-22", "sleep") in saved
+    assert not [d for d, m in saved if m == "food"]
+    assert rows(tmp_path, "SELECT value FROM sync_state WHERE key = 'failed_types'") == [("food",)]
+
+    source.override.clear()
+    source.calls.clear()
+    assert sync(tmp_path, source, hour=11).exit_code == 0
+    assert {n for n, _, _ in source.calls} == {"food"}
+    assert not rows(tmp_path, "SELECT value FROM sync_state WHERE key = 'failed_types'")
+
+
+def test_range_type_with_server_errors_does_not_stop_the_rest(tmp_path: Path) -> None:
+    source = FakeHealth()
+    source.override["steps"] = ServerDown("usersummary-service: HTTP 500")
+    result = sync(tmp_path, source, since=date(2026, 10, 1), limit=60)  # varios tramos
+    assert (result.exit_code, result.failed_types) == (1, {"steps"})
+    assert len(source.of("steps")) == 5
+    saved = rows(tmp_path, "SELECT metric FROM health_metrics WHERE day = '2026-11-01'")
+    assert ("sleep",) in saved and ("steps",) not in saved
+
+
+def test_several_types_down_in_a_row_stop_the_run(tmp_path: Path) -> None:
+    source = FakeHealth()
+    source.override = {n: ServerDown("HTTP 503") for n in NAMES}
+    result = sync(tmp_path, source)
+    assert (result.exit_code, result.stopped_reason) == (75, "server_error")
+    assert len({n for n, _, _ in source.calls}) == 3
+
+    # Los mismos tipos caídos, pero con respuestas entre medias: no es Garmin entero.
+    source = FakeHealth()
+    source.override = {n: ServerDown("HTTP 500") for n in ("steps", "body_battery", "heart_rate", "food")}
+    result = sync(tmp_path / "otro", source)
+    assert (result.exit_code, result.failed_types) == (1, set(source.override))
+
+
+def test_garmin_going_down_midway_stops_keeping_what_was_saved(tmp_path: Path) -> None:
+    source = FakeHealth()
+
+    def down_on_second_day(a: str, b: str) -> Any:
+        if a == b == "2026-12-22":
+            raise ServerDown("HTTP 503")
+        return None
+
+    source.override = {m.name: down_on_second_day for m in METRICS if m.kind == "daily"}
+    result = sync(tmp_path, source)
+    assert (result.exit_code, result.stopped_reason) == (75, "server_error")
+    assert day_file(tmp_path, "2026-12-23").exists()
+    assert not day_file(tmp_path, "2026-12-22").exists()
+
+
 def test_not_found_is_no_data(tmp_path: Path) -> None:
     source = FakeHealth()
     source.override |= {"hrv": NotAvailableError("404"), "hrv_summary": NotAvailableError("404")}

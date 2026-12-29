@@ -412,6 +412,7 @@ class RunCounts(NamedTuple):
     found: int
     downloaded: int
     failed: int
+    failed_types: str = ""  # qué ha fallado, si la fuente lo distingue
 
 
 def _last_run_id(data_dir: Path, source: str) -> int | None:
@@ -447,11 +448,12 @@ def _run_counts(data_dir: Path, source: str, after_id: int | None) -> RunCounts 
                 "SELECT found, downloaded, failed FROM sync_runs WHERE source = ? AND id > ? ORDER BY id DESC LIMIT 1",
                 (source, after_id),
             ).fetchone()
+            types = db.get_state(conn, source, db.STATE_FAILED_TYPES) or ""
         finally:
             conn.close()
     except sqlite3.Error:
         return None
-    return RunCounts(int(row[0]), int(row[1]), int(row[2])) if row else None
+    return RunCounts(int(row[0]), int(row[1]), int(row[2]), types) if row else None
 
 
 def _counts_text(counts: RunCounts | None) -> str:
@@ -460,6 +462,8 @@ def _counts_text(counts: RunCounts | None) -> str:
     text = f" · {counts.found} nuevas, {counts.downloaded} descargadas"
     if counts.failed:
         text += f", {counts.failed} fallidas"
+        if counts.failed_types:
+            text += f" (pendiente: {counts.failed_types})"
     return text
 
 

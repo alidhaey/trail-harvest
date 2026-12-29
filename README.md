@@ -409,6 +409,10 @@ física, zonas de pulso, Body Battery, HRV, SpO2, hidratación, comidas…
 - **Los últimos días se repiten** hasta que pasan `--refresh-days` (5), por
   si el reloj sincroniza tarde. Una respuesta más pobre nunca sustituye a lo
   guardado.
+- **Si un tipo falla, los demás se guardan** (B-011). El que falla queda
+  pendiente, se vuelve a pedir en la siguiente ejecución y el resumen dice
+  cuál es (código 1). Solo se para (código 75) si Garmin limita las
+  peticiones o si caen 3 tipos seguidos.
 - **Son datos de salud:** `garmin/health/` se crea con permisos `0700` y sus
   ficheros, `0600`. En la BD solo va el índice, sin valores.
 

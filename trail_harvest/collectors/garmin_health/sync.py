@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ...common import db, runner
-from ...common.pacing import Pacer, RetryingCaller, SleepFn
+from ...common.pacing import Pacer, RetriesExhaustedError, RetryingCaller, SleepFn
 from ..garmin.client import AuthRequiredError, NotAvailableError, SourceError
 from ..garmin.models import AuthMode
 from .metrics import DAILY, METRICS, RANGE, RANGE_DAYS, SNAPSHOT, Metric, UnsplittableError, has_data, loses_data, split_by_day
@@ -33,6 +33,7 @@ DEFAULT_LIMIT = 30
 DEFAULT_HISTORY_DAYS = 365  # si no hay actividades que digan desde cuándo
 RECHECK_AFTER = timedelta(hours=12)
 MAX_CONSECUTIVE_ERRORS = 3  # un tipo que falla tantas veces seguidas se deja para otra ejecución
+MAX_TYPES_DOWN = 3  # tantos tipos caídos seguidos, sin ninguna respuesta entre medias: es Garmin entero
 
 
 class HealthSource(Protocol):
@@ -85,6 +86,7 @@ class SyncOptions:
 @dataclass
 class SyncResult(runner.RunResult):
     unavailable: set[str] = field(default_factory=set)  # tipos a los que la clave no da acceso
+    failed_types: set[str] = field(default_factory=set)  # tipos que han fallado: quedan pendientes
 
 
 @dataclass(frozen=True)
@@ -109,13 +111,32 @@ class Fetcher:
         self._caller = caller
         self._errors: Counter[str] = Counter()  # seguidos, por tipo
         self.forbidden: set[str] = set()
+        self.down: set[str] = set()  # agotaron los reintentos: no se piden más en esta ejecución
+        self._down_in_a_row = 0
         self._anything_allowed = False
 
     def _get(self, metric: Metric, start: date, end: date) -> Any:
         path, params = metric.request(start, end)
-        payload = self._caller(lambda: self._source.get_json(path, params), f"{metric.name} {start}")
+        try:
+            payload = self._caller(lambda: self._source.get_json(path, params), f"{metric.name} {start}")
+        except SourceError:
+            self._down_in_a_row = 0  # ha respondido, aunque sea rechazando la petición
+            raise
+        except RetriesExhaustedError as e:
+            self._mark_down(metric, e)
+            raise
+        self._down_in_a_row = 0
         self._anything_allowed = True
         return payload
+
+    def _mark_down(self, metric: Metric, e: RetriesExhaustedError) -> None:
+        """Un error del servidor es de ese tipo, no de Garmin; salvo que caigan varios seguidos (B-011)."""
+        if e.category != "server_error":  # un límite afecta a todos: hay que parar
+            return
+        self._down_in_a_row += 1
+        if self._down_in_a_row < MAX_TYPES_DOWN:
+            self.down.add(metric.name)
+            log.warning("%s sigue fallando (%s); queda pendiente y se sigue con los demás tipos", metric.name, e.last)
 
     def _check_access(self, metric: Metric, e: AuthRequiredError) -> None:
         """Un 403 es de ese tipo, no de la sesión; salvo que lo den todos."""
@@ -130,7 +151,7 @@ class Fetcher:
         """``None`` si ha fallado: queda pendiente para otra ejecución."""
         if metric.name in self.forbidden:
             return Answer("unavailable")
-        if self._errors[metric.name] >= MAX_CONSECUTIVE_ERRORS:
+        if metric.name in self.down or self._errors[metric.name] >= MAX_CONSECUTIVE_ERRORS:
             return None
         try:
             answer = _answer(self._get(metric, day, day))
@@ -143,6 +164,10 @@ class Fetcher:
             self._errors[metric.name] += 1
             log.warning("  ✗ %s %s: %s", day, metric.name, e)
             return None
+        except RetriesExhaustedError:
+            if metric.name not in self.down:
+                raise
+            return None
         self._errors[metric.name] = 0
         return answer
 
@@ -150,6 +175,8 @@ class Fetcher:
         """Los días que se han podido resolver con una sola petición."""
         if metric.name in self.forbidden:
             return dict.fromkeys(days, Answer("unavailable"))
+        if metric.name in self.down:
+            return {}
         try:
             by_day = split_by_day(self._get(metric, min(days), max(days)))
         except NotAvailableError:
@@ -159,6 +186,10 @@ class Fetcher:
             return dict.fromkeys(days, Answer("unavailable"))
         except (SourceError, UnsplittableError) as e:
             log.info("%s no se puede pedir por rango (%s): se pide día a día", metric.name, e)
+            return {}
+        except RetriesExhaustedError:
+            if metric.name not in self.down:
+                raise
             return {}
         return {d: _answer(by_day.get(d.isoformat())) for d in days}
 
@@ -265,11 +296,15 @@ class HealthCollector(runner.Collector):
                 }
                 for day in window:
                     answers, failed = self._fetch_day(conn, fetcher, day, due[day], ranges)
+                    result.failed_types.update(failed)
                     self._save_day(conn, day, answers, failed, result, new=day.isoformat() not in known)
                     if not failed:
                         caller.pacer.record_success()
         finally:
             result.unavailable = fetcher.forbidden
+            result.failed_types |= fetcher.down
+            with conn:
+                db.set_state(conn, RUN_SOURCE, db.STATE_FAILED_TYPES, ", ".join(sorted(result.failed_types)) or None)
 
     def _fetch_day(
         self, conn: sqlite3.Connection, fetcher: Fetcher, day: date, names: set[str], ranges: dict[str, dict[date, Answer]]
@@ -351,6 +386,8 @@ class HealthCollector(runner.Collector):
         lines = [f"Días escritos      : {result.downloaded}", f"Días por pedir     : {result.remaining}"]
         if result.unavailable:
             lines.append(f"Sin acceso         : {', '.join(sorted(result.unavailable))}")
+        if result.failed_types:
+            lines.append(f"Tipos con fallos   : {', '.join(sorted(result.failed_types))} (quedan pendientes)")
         if result.remaining and result.mode == "sync":
             lines.append("Para seguir con el histórico, repite (o usa un --limit mayor).")
         return lines

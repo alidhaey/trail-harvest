@@ -743,6 +743,9 @@ def finish_run(
         )
 
 
+STATE_FAILED_TYPES = "failed_types"  # tipos que fallaron en la última ejecución (garmin-health)
+
+
 def get_state(conn: sqlite3.Connection, source: str, key: str) -> str | None:
     row = conn.execute(
         "SELECT value FROM sync_state WHERE source = ? AND key = ?", (source, key)
