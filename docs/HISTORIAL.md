@@ -1080,3 +1080,14 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
   entre medias o si Garmin limita. El resumen de `sync`, y con él la
   notificación, dice qué tipos quedan pendientes. No se excluye ningún tipo
   (decisión del usuario). 5 tests.
+
+### B-012 · El resumen llama «fallidos» a días de salud casi completos
+- Cerrada: 2026-12-29 · Rama: `fix/B-012-texto-resumen-salud` · Commit: `2c21f16`
+
+- Síntoma: el aviso de `sync` dice «3 nuevas, 3 descargadas, 8 fallidas» y
+  parece que faltan 8 días; solo les falta la nutrición (B-011).
+- Causa: el texto es el de actividades y partidas, que se descargan o fallan
+  enteras. En `garmin-health` se cuentan días, que pueden quedar a medias.
+- Corrección: solo para `garmin-health`, «3 días nuevos, 8 días incompletos
+  (falta: food)», en el resumen de `sync`, la notificación y `status`. Los
+  recuentos de la BD no cambian.

@@ -1116,3 +1116,14 @@ Found and fixed during development, before the commit indicated.
   between, or if Garmin rate-limits. The `sync` summary, and so the
   notification, names the pending types. No type is excluded (user's
   decision). 5 tests.
+
+### B-012 · The summary calls almost complete health days "failed"
+- Closed: 2026-12-29 · Branch: `fix/B-012-texto-resumen-salud` · Commit: `2c21f16`
+
+- Symptom: the `sync` notification says «3 nuevas, 3 descargadas, 8
+  fallidas», as if 8 days were missing; they only lack nutrition (B-011).
+- Cause: the text is the one for activities and games, which are downloaded
+  or fail as a whole. `garmin-health` counts days, which can be partial.
+- Fix: only for `garmin-health`, «3 días nuevos, 8 días incompletos (falta:
+  food)», in the `sync` summary, the notification and `status`. The counts
+  in the database do not change.
