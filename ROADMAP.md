@@ -70,6 +70,7 @@ Orden de [TODO.md](TODO.md); lo decide el usuario.
 | `backup`: instantánea validada de la BD y espejo incremental de los originales | hecho | F-041 |
 | `verify`: integridad de la BD, ficheros, enlaces, huérfanos y ajedrez (solo lee) | hecho | F-040 |
 | `s3`: réplica incremental en un bucket S3 | hecho | F-051 |
+| `s3` no sustituye la BD de la réplica por una con menos datos | pendiente (bug) | B-013 |
 | `backup` más rápido en destinos lentos (USB, red) | pendiente (6) | F-044 |
 
 ## Operación

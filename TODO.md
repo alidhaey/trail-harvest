@@ -204,4 +204,25 @@ cuenta de Garmin (ZIP) podría traerlas todas.
 
 ## Bugs
 
-_(Ninguno abierto.)_
+### B-013 · `s3` sustituye la BD de la réplica por una con menos datos
+- Estado: refinada · Creada: 2026-12-30 · Origen: auditoría (R-01) · Rama: `fix/B-013-replica-bd-reducida`
+
+- Síntoma: la BD de la réplica pasa a tener menos datos, el comando sale con
+  código 0 y no se envía ningún aviso.
+- Cómo reproducirlo: una réplica correcta; después, una BD local vacía o
+  recreada, con el esquema actual → `s3`.
+- Causa: `validate_db` solo comprueba que la BD es íntegra y tiene el esquema
+  esperado. `_replicate` no compara sus recuentos con los de la última subida.
+- [ ] Guardar en `index.json` los recuentos por tabla y fuente de la BD
+      subida (los da `validate_db`).
+- [ ] Si alguno baja, no subir la BD: código 1, y el aviso de F-053 dice qué
+      tabla y cuánto. Los originales nuevos sí se suben.
+- [ ] `--allow-shrink` para una reducción legítima, como en `consolidate`
+      (B-010).
+- [ ] Un índice sin recuentos (anterior a este cambio) no bloquea: se guardan
+      en esa subida.
+- [ ] `--dry-run` también lo detecta, sin escribir nada.
+- [ ] Decidir qué tablas cuentan: alguna puede bajar en un uso normal.
+- Fuera del alcance de trail-harvest (decidido 2026-12-30): la gestión del
+  bucket (versionado, política de ciclo de vida, clase de almacenamiento). Es
+  de quien lo administra.
