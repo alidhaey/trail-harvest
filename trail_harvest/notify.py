@@ -1,12 +1,12 @@
-"""Notificaciones de ``sync`` por Telegram y correo (F-050).
+"""Notificaciones por Telegram y correo: de ``sync`` (F-050) y de los fallos de ``s3`` (F-053).
 
 Al terminar ``python -m trail_harvest sync`` se envía un resumen por los
-canales configurados. Las credenciales las guarda ``notify telegram`` /
+canales configurados; ``s3`` solo avisa si falla. Las credenciales las guarda ``notify telegram`` /
 ``notify email`` en ``~/.config/trail-harvest/`` (0600), fuera de
 ``config.toml``; la sección ``[notify]`` solo dice cuándo avisar y por dónde.
 
 Un fallo al notificar se anota en el log, pero nunca cambia el resultado de
-la sincronización. La URL de Telegram lleva el token: ni ella ni el texto de
+la sincronización o de la réplica. La URL de Telegram lleva el token: ni ella ni el texto de
 las excepciones de ``requests`` (que la incluyen) se muestran nunca.
 """
 
@@ -29,6 +29,7 @@ from typing import Any
 import requests
 
 from .common.fsutil import atomic_write_bytes
+from .common.logging_setup import redact
 from .common.runner import EXIT_INTERRUPTED, EXIT_ITEMS_FAILED, EXIT_LOCKED, EXIT_OK, EXIT_USAGE
 from .config import NOTIFY_CHANNELS, NotifyConfig
 
@@ -197,6 +198,50 @@ def notify_sync(config: NotifyConfig, outcomes: Sequence[SourceOutcome]) -> None
     channels = active_channels(config)
     if channels and should_notify(config, outcomes):
         send_all(channels, *build_message(outcomes))
+
+
+# --------------------------------------------------------------------------- #
+# Fallos de la réplica en S3 (F-053)
+# --------------------------------------------------------------------------- #
+
+MAX_ERRORS = 5
+MAX_ERROR_CHARS = 300
+
+
+class ErrorCollector(logging.Handler):
+    """Guarda los errores que se anotan en el log mientras está activo: son el motivo del fallo."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.ERROR)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(redact(record.getMessage()).strip())
+
+    def __enter__(self) -> ErrorCollector:
+        logging.getLogger().addHandler(self)
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        logging.getLogger().removeHandler(self)
+
+
+def build_s3_message(errors: Sequence[str]) -> tuple[str, str]:
+    lines = [e if len(e) <= MAX_ERROR_CHARS else e[: MAX_ERROR_CHARS - 1] + "…" for e in errors]
+    if len(lines) > MAX_ERRORS:  # el último es el resumen
+        hidden = len(lines) - MAX_ERRORS
+        lines = [*lines[: MAX_ERRORS - 1], f"… y {hidden} más (ver el log)", lines[-1]]
+    lines = lines or ["Sin detalle: ver el log"]
+    return "trail-harvest: fallos en la copia en S3", "\n".join(
+        [*lines, "", "No se ha borrado nada. La próxima ejecución lo volverá a intentar."]
+    )
+
+
+def notify_s3(config: NotifyConfig, code: int, errors: Sequence[str]) -> None:
+    """Avisa solo si falla, sea cual sea ``when``: todos sus valores incluyen los fallos."""
+    channels = active_channels(config)
+    if channels and code not in NOT_FAILURES:
+        send_all(channels, *build_s3_message(errors))
 
 
 # --------------------------------------------------------------------------- #

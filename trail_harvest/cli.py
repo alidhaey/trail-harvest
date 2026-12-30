@@ -36,7 +36,7 @@ from .common.runner import (
     counts_text,
 )
 from .config import DATA_SOURCES, DEFAULT_CONFIG_FILE, KNOWN_SOURCES, Config, ConfigError, load_config
-from .notify import SourceOutcome, notify_sync
+from .notify import ErrorCollector, SourceOutcome, notify_s3, notify_sync
 from .summary import known_ids, summarize
 
 log = logging.getLogger("trail_harvest.all")
@@ -191,9 +191,6 @@ def run_notify(args: argparse.Namespace) -> int:
 
 
 def run_s3(args: argparse.Namespace, config: Config) -> int:
-    from .consolidate.run import ConsolidateDirError, resolve_dir
-    from .s3 import run_s3 as run
-
     data_dir = args.data_dir.expanduser() if args.data_dir else config.data_dir
     configured = config.s3 is not None and data_dir is not None
     setup_logging(
@@ -201,6 +198,22 @@ def run_s3(args: argparse.Namespace, config: Config) -> int:
         log_dir=data_dir / "logs" if configured and data_dir and data_dir.is_dir() and not args.dry_run else None,
         name="s3",
     )
+    if config.s3 is None or args.dry_run:
+        return _replicate(args, config, data_dir)
+    with ErrorCollector() as errors:
+        try:
+            code = _replicate(args, config, data_dir)
+        except Exception as e:  # noqa: BLE001 - también se avisa de lo inesperado (F-053)
+            log.exception("Error inesperado en la réplica: %s: %s", type(e).__name__, e)
+            code = EXIT_ITEMS_FAILED
+    notify_s3(config.notify, code, errors.messages)
+    return code
+
+
+def _replicate(args: argparse.Namespace, config: Config, data_dir: Path | None) -> int:
+    from .consolidate.run import ConsolidateDirError, resolve_dir
+    from .s3 import run_s3 as run
+
     if config.s3 is None:
         if args.if_configured:
             log.info("Sin sección [s3] en la configuración: no hay réplica que hacer")

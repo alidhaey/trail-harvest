@@ -291,3 +291,63 @@ def test_config() -> None:
 def test_bad_config(section: Any) -> None:
     with pytest.raises(ConfigError, match="notify"):
         parse_config({"notify": section})
+
+
+# ---- fallos de la réplica en S3 (F-053) ------------------------------------------ #
+
+
+def _s3(data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: Any, *argv: str) -> int:
+    """``s3`` con una réplica falsa: devuelve ``result`` o lo lanza, tras anotar un error si falla."""
+
+    def fake(*args: Any, **kw: Any) -> int:
+        if isinstance(result, BaseException):
+            raise result
+        if result:
+            logging.getLogger("trail_harvest.s3").error("La réplica no se ha completado: token=abc %s", "sin red")
+        return int(result)
+
+    monkeypatch.setattr("trail_harvest.s3.run_s3", fake)
+    config = tmp_path / "config.toml"
+    config.write_text(f'data_dir = "{data_dir}"\n[notify]\nwhen = "always"\n[s3]\nbucket = "cubo"\n')
+    return cli.main(["s3", "--config", str(config), *argv])
+
+
+def test_s3_failure_is_notified_with_its_reason(
+    data_dir: Path, tmp_path: Path, telegram: FakeTelegram, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notify.save_credentials("telegram", TELEGRAM)
+    assert _s3(data_dir, tmp_path, monkeypatch, 1) == 1
+    [text] = telegram.sent
+    assert text.startswith("trail-harvest: fallos en la copia en S3\n\nLa réplica no se ha completado")
+    assert "sin red" in text and "abc" not in text
+    assert not any(isinstance(h, notify.ErrorCollector) for h in logging.getLogger().handlers)
+
+
+def test_s3_unexpected_error_is_notified(
+    data_dir: Path, tmp_path: Path, telegram: FakeTelegram, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notify.save_credentials("telegram", TELEGRAM)
+    assert _s3(data_dir, tmp_path, monkeypatch, RuntimeError("vaya")) == 1
+    assert "RuntimeError: vaya" in telegram.sent[0]
+
+
+@pytest.mark.parametrize(("code", "argv"), [(0, []), (4, []), (130, []), (1, ["--dry-run"])])
+def test_s3_not_notified(
+    data_dir: Path, tmp_path: Path, telegram: FakeTelegram, monkeypatch: pytest.MonkeyPatch, code: int, argv: list[str]
+) -> None:
+    notify.save_credentials("telegram", TELEGRAM)
+    assert _s3(data_dir, tmp_path, monkeypatch, code, *argv) == code
+    assert telegram.calls == []
+
+
+def test_s3_failed_notification_keeps_exit_code(
+    data_dir: Path, tmp_path: Path, telegram: FakeTelegram, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notify.save_credentials("telegram", TELEGRAM)
+    telegram.error = requests.ConnectionError(TOKEN)
+    assert _s3(data_dir, tmp_path, monkeypatch, 1) == 1
+
+
+def test_s3_message_is_short() -> None:
+    _, body = notify.build_s3_message([*(f"✗ {i} " + "x" * 5000 for i in range(20)), "20 problemas"])
+    assert "… y 16 más" in body and "20 problemas" in body and len(body) < 4000

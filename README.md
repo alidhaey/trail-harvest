@@ -1251,6 +1251,7 @@ por los dos. Se configura una vez, en una terminal:
   no la de la cuenta.
 - Un fallo al notificar se anota en el log y no cambia el código de `sync`.
   Con `--dry-run` o Ctrl+C no se notifica.
+- La [réplica en S3](#réplica-en-s3-s3) avisa por los mismos canales, solo si falla.
 
 La sección `[notify]` del [fichero de configuración](#fichero-de-configuración-opcional)
 es opcional:
@@ -1475,8 +1476,8 @@ es opcional: solo sirve para avisar si falta el versionado.
 - Si se corta, la siguiente vez sigue con lo que falte.
 - **Automática:** `trail-harvest.service` la lanza al terminar; ver
   [systemd](#ejecución-automática-systemd). Su log: `<data-dir>/logs/s3-YYYY-MM-DD.log`.
-- **Si falla, no se notifica** (`[notify]` solo avisa de `sync`):
-  `systemctl --user status trail-harvest-s3.service`.
+- Al fallar, **avisa por los canales de `[notify]`** con el motivo (F-053), sea cual
+  sea `when`; si va bien, no envía nada. Con `--dry-run` o Ctrl+C, tampoco.
 
 **Restaurar**, en una carpeta nueva:
 

@@ -1287,6 +1287,7 @@ both. It is set up once, in a terminal:
   the account's.
 - A failed notification is logged and does not change `sync`'s exit code.
   Nothing is sent with `--dry-run` or after Ctrl+C.
+- The [S3 replica](#s3-replica-s3) uses the same channels, only when it fails.
 
 The `[notify]` section of the [configuration file](#configuration-file-optional)
 is optional:
@@ -1524,8 +1525,9 @@ optional: it is only used to warn when versioning is off.
 - If it is cut short, the next run goes on with what is missing.
 - **Automatic:** `trail-harvest.service` launches it when it finishes; see
   [systemd](#automatic-runs-systemd). Its log: `<data-dir>/logs/s3-YYYY-MM-DD.log`.
-- **A failure is not notified** (`[notify]` only covers `sync`):
-  `systemctl --user status trail-harvest-s3.service`.
+- If it fails, **it notifies through the `[notify]` channels** with the reason
+  (F-053), whatever `when` says; if all goes well, nothing is sent. Nor with
+  `--dry-run` or Ctrl+C.
 
 **Restore**, into a new folder:
 
