@@ -169,6 +169,11 @@ def build_parser() -> argparse.ArgumentParser:
     s3.add_argument("--config", type=Path, help=f"fichero de configuración (por defecto: {DEFAULT_CONFIG_FILE}, si existe)")
     s3.add_argument("--data-dir", type=Path, help="carpeta raíz de datos (manda sobre data_dir del fichero)")
     s3.add_argument("--if-configured", action="store_true", help="sin sección [s3], no hace nada y sale con 0 (para systemd)")
+    s3.add_argument(
+        "--allow-shrink",
+        action="store_true",
+        help="permite sustituir la BD del bucket por otra con menos datos",
+    )
     s3.add_argument("--dry-run", action="store_true", help="solo informa; no sube ni escribe nada")
     s3.add_argument("-v", "--verbose", action="store_true", help="log detallado")
     return parser
@@ -229,7 +234,13 @@ def _replicate(args: argparse.Namespace, config: Config, data_dir: Path | None) 
         log.error("%s", e)
         return EXIT_USAGE
     signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
-    return run(data_dir, config.s3, consolidate_dir=consolidate_dir, dry_run=args.dry_run)
+    return run(
+        data_dir,
+        config.s3,
+        consolidate_dir=consolidate_dir,
+        dry_run=args.dry_run,
+        allow_shrink=args.allow_shrink,
+    )
 
 
 def run_consolidate(args: argparse.Namespace, config: Config) -> int:

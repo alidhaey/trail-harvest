@@ -1488,7 +1488,7 @@ changed is uploaded.
 s3://<bucket>/<prefix>/
 ├── files/              # garmin/, strava/, chess/, logs/ and consolidate/
 ├── trail-harvest.db
-└── index.json          # size and sha256 of what was uploaded
+└── index.json          # size and sha256 of what was uploaded, and DB counts
 ```
 
 `[s3]` section of the [configuration file](#configuration-file-optional):
@@ -1518,6 +1518,11 @@ optional: it is only used to warn when versioning is off.
 - **It never deletes anything from the bucket**, and does not upload a damaged
   original (sha256 different from the recorded one) over the good copy: it
   reports it and exits with code 1.
+- **It does not replace the database with one holding less data** (empty,
+  wrong or from an old copy). If any source has fewer activities, links, games
+  or health data than in the bucket, it only uploads new files, without
+  replacing any, says what is missing and exits with code 1. If the reduction
+  is legitimate, `--allow-shrink` allows it.
 - **Enable versioning on the bucket**: what changes (the database, the current
   chess month) is replaced. Without versioning, it warns on every run
   (if it is allowed to know).

@@ -159,6 +159,134 @@ def test_unreadable_index_uploads_again(data: Path, index: bytes) -> None:
     assert len(store.puts) == 6
 
 
+# ---- una BD con menos datos (B-013) --------------------------------------------- #
+
+
+def fill(data: Path, **rows: int) -> None:
+    """Deja en la BD ``rows`` partidas por fuente (y una fila de estado de sync)."""
+    conn = sqlite3.connect(db.db_path(data))
+    with conn:
+        for table in ("chess_games", "sync_state"):
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
+            conn.execute(f"CREATE TABLE {table} (source TEXT)")
+        for source, n in rows.items():
+            conn.executemany("INSERT INTO chess_games VALUES (?)", [(source,)] * n)
+    conn.close()
+
+
+def forget_counts(store: FakeStore) -> None:
+    """El índice, como lo dejaban las versiones anteriores a B-013."""
+    index = json.loads(store.objects["index.json"])
+    del index["db_counts"]
+    store.objects["index.json"] = json.dumps(index).encode()
+
+
+@pytest.mark.parametrize("old_index", [False, True])
+def test_smaller_database_replaces_nothing(data: Path, caplog: pytest.LogCaptureFixture, old_index: bool) -> None:
+    store = FakeStore()
+    fill(data, lichess=5, fics=3)
+    assert run(data, store) == 0
+    if old_index:
+        forget_counts(store)
+    good = dict(store.objects)
+
+    fill(data, lichess=9, fics=1)  # el total sube, pero una fuente baja
+    (data / "chess/lichess/2026-12.pgn").write_bytes(b"corto")
+    (data / "chess/lichess/2027-01.pgn").write_bytes(b"nuevo")
+    assert run(data, store) == 1
+    assert "chess_games (fics): 3 → 1" in caplog.text and "lichess)" not in caplog.text
+    assert store.puts == ["files/chess/lichess/2027-01.pgn", "index.json"]
+    assert all(store.objects[k] == v for k, v in good.items() if k != "index.json")
+
+    assert run(data, store) == 1  # sigue protegida, no solo la primera vez
+    assert store.puts == []
+
+    fill(data, lichess=9, fics=3)  # la BD buena vuelve
+    assert run(data, store) == 0
+    assert store.puts[-2:] == ["trail-harvest.db", "index.json"]
+
+
+def test_allow_shrink_accepts_the_new_counts(data: Path) -> None:
+    store = FakeStore()
+    fill(data, lichess=5)
+    run(data, store)
+    fill(data, lichess=2)
+    assert run(data, store, allow_shrink=True) == 0
+    assert "trail-harvest.db" in store.puts
+    fill(data, lichess=3)
+    assert run(data, store) == 0  # se compara con la última aceptada
+
+
+def test_dry_run_detects_a_smaller_database(data: Path) -> None:
+    store = FakeStore()
+    fill(data, lichess=5)
+    run(data, store)
+    fill(data)
+    before = dict(store.objects)
+    assert run(data, store, dry_run=True) == 1
+    assert run(data, store, dry_run=True, allow_shrink=True) == 0
+    assert store.objects == before
+
+
+def test_tables_that_may_shrink_do_not_block(data: Path) -> None:
+    store = FakeStore()
+    run(data, store)
+    conn = sqlite3.connect(db.db_path(data))
+    with conn:
+        conn.execute("DELETE FROM files")
+    conn.close()
+    assert run(data, store) == 0
+    assert "trail-harvest.db" in store.puts
+
+
+def test_index_without_counts_gets_them_once(data: Path) -> None:
+    store = FakeStore()
+    fill(data, lichess=5)
+    run(data, store)
+    forget_counts(store)
+    assert run(data, store) == 0
+    assert store.puts == ["index.json"]
+    assert json.loads(store.objects["index.json"])["db_counts"]["chess_games"] == {"lichess": 5}
+    assert run(data, store) == 0
+    assert store.puts == []
+
+
+def test_unreadable_remote_database_is_replaced(data: Path, caplog: pytest.LogCaptureFixture) -> None:
+    store = FakeStore()
+    fill(data, lichess=5)
+    run(data, store)
+    forget_counts(store)
+    store.objects["trail-harvest.db"] = b"no es una BD" * 1000
+    assert run(data, store) == 0
+    assert "no es legible" in caplog.text and "trail-harvest.db" in store.puts
+
+
+def test_cut_before_the_database_keeps_the_old_counts(data: Path) -> None:
+    store = FakeStore()
+    fill(data, lichess=5)
+    run(data, store)
+    fill(data, lichess=8)
+    (data / "chess/lichess/2027-01.pgn").write_bytes(b"nuevo")
+    store.fail_on = {"trail-harvest.db": s3.S3Error("caído")}
+    assert run(data, store) == 1
+    assert json.loads(store.objects["index.json"])["db_counts"]["chess_games"] == {"lichess": 5}
+
+
+def test_cli_smaller_database_is_notified(data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = FakeStore()
+    errors: list[str] = []
+    monkeypatch.setattr(s3, "BotoStore", lambda config: store)
+    monkeypatch.setattr(cli, "notify_s3", lambda config, code, messages: errors.extend(messages))
+    config = tmp_path / "config.toml"
+    config.write_text(f'data_dir = "{data}"\n[s3]\nbucket = "cubo"\n')
+    fill(data, lichess=5)
+    assert cli.main(["s3", "--config", str(config)]) == 0
+    fill(data)
+    assert cli.main(["s3", "--config", str(config)]) == 1
+    assert errors[0] == "La BD tiene menos datos que la del bucket: chess_games (lichess): 5 → 0"
+    assert cli.main(["s3", "--config", str(config), "--allow-shrink"]) == 0
+
+
 def test_dry_run_writes_nothing(data: Path) -> None:
     store = FakeStore()
     assert run(data, store, dry_run=True) == 0

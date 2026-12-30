@@ -5,7 +5,7 @@ Contenido del bucket (``bucket`` y ``prefix`` de la sección ``[s3]``)::
     <prefix>/
     ├── files/…            ← garmin/, strava/, chess/, logs/ y consolidate/
     ├── trail-harvest.db   ← instantánea validada de la BD
-    └── index.json         ← tamaño y sha256 de lo subido
+    └── index.json         ← tamaño y sha256 de lo subido, y recuentos de la BD
 
 Garantías:
 
@@ -14,6 +14,9 @@ Garantías:
   sube sobre la copia buena: se informa y el código es 1.
 - S3 comprueba el sha256 de cada subida, y la BD va la última: la que hay en
   el bucket solo cita ficheros ya subidos.
+- Una BD con menos datos que la del bucket (vacía, equivocada o de una copia
+  antigua) no la sustituye, ni se sustituye ningún fichero ya subido: solo se
+  suben los nuevos y el código es 1, salvo con ``--allow-shrink`` (B-013).
 - Si se corta, la siguiente ejecución sigue con lo que falte.
 
 Las credenciales son las normales de AWS (``~/.aws``, entorno o role): aquí
@@ -41,6 +44,7 @@ from .backup import (
     _walk,
     registered_hashes,
     snapshot_db,
+    table_counts,
     validate_db,
 )
 from .common import db
@@ -55,6 +59,12 @@ INDEX_KEY = "index.json"
 FILES = "files"
 CONSOLIDATE = "consolidate"
 WORKERS = 8
+# Tablas que pueden bajar en un uso normal: ``files`` al volver a descargar una
+# actividad, y el estado de ``sync``. En el resto nunca se borra sin reponer.
+MAY_SHRINK = {"files", "sync_runs", "sync_state"}
+MAX_LOSSES = 4  # las que se nombran en el error (y en el aviso)
+
+Counts = dict[str, dict[str, int]]  # tabla → fuente (o ``*``) → filas
 # Fuera de la carpeta de datos: allí, verify y status lo tomarían por una sync en marcha.
 LOCK_FILE = Path("~/.cache/trail-harvest/s3.lock")
 
@@ -140,16 +150,62 @@ class Plan:
     corrupt: list[str] = field(default_factory=list)
 
 
-def read_index(store: Store, remote: dict[str, int]) -> dict[str, str]:
-    """``clave → sha256`` de lo subido, solo lo que sigue en el bucket con su tamaño."""
+def read_index(store: Store, remote: dict[str, int]) -> tuple[dict[str, str], Counts | None]:
+    """``clave → sha256`` de lo subido, solo lo que sigue en el bucket con su
+    tamaño, y los recuentos de la BD subida (``None`` si no están)."""
     if INDEX_KEY not in remote:
-        return {}
+        return {}, None
     try:
-        entries = json.loads(store.get(INDEX_KEY))["files"]
-        return {k: e["sha256"] for k, e in entries.items() if remote.get(k) == e["size"]}
+        index = json.loads(store.get(INDEX_KEY))
+        known = {k: e["sha256"] for k, e in index["files"].items() if remote.get(k) == e["size"]}
     except (ValueError, KeyError, TypeError, AttributeError):
         log.warning("El índice del bucket (%s) es ilegible: se vuelve a subir todo", INDEX_KEY)
-        return {}
+        return {}, None
+    try:
+        counts = {t: {s: int(n) for s, n in by.items()} for t, by in index["db_counts"].items()}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        counts = None
+    return known, counts
+
+
+def remote_counts(store: Store) -> Counts | None:
+    """Recuentos de la BD del bucket, descargándola en memoria. ``None`` si no es legible."""
+    log.info("El índice no tiene los recuentos de la BD: se leen de la que hay en el bucket")
+    data = store.get(db.DB_FILENAME)
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.deserialize(data)
+        return table_counts(conn)
+    except sqlite3.Error as e:
+        log.warning("La BD del bucket no es legible (%s): no se puede comparar con ella", e)
+        return None
+    finally:
+        conn.close()
+
+
+def find_losses(old: Counts, new: Counts) -> list[str]:
+    """Lo que tiene menos filas que antes: ``tabla (fuente): antes → ahora``."""
+    losses = []
+    for table, by_source in sorted(old.items()):
+        if table in MAY_SHRINK:
+            continue
+        for source, before in sorted(by_source.items()):
+            now = new.get(table, {}).get(source, 0)
+            if now < before:
+                losses.append(f"{table}{'' if source == '*' else f' ({source})'}: {before} → {now}")
+    return losses
+
+
+def _report_losses(losses: list[str], *, allowed: bool) -> None:
+    text = "; ".join(losses[:MAX_LOSSES]) + (f"; y {len(losses) - MAX_LOSSES} más" if len(losses) > MAX_LOSSES else "")
+    if allowed:
+        log.warning("La BD tiene menos datos que la del bucket y se acepta (--allow-shrink): %s", text)
+        return
+    log.error("La BD tiene menos datos que la del bucket: %s", text)
+    log.error(
+        "No se sustituye la BD ni ningún fichero ya subido. ¿BD vacía, equivocada o de una copia antigua? "
+        "Si la reducción es legítima, lanza s3 con --allow-shrink"
+    )
 
 
 def make_plan(data_dir: Path, consolidate_dir: Path | None, registered: dict[str, str], known: dict[str, str]) -> Plan:
@@ -217,6 +273,7 @@ def run_s3(
     *,
     consolidate_dir: Path | None = None,
     dry_run: bool = False,
+    allow_shrink: bool = False,
     store: Store | None = None,
 ) -> int:
     if not db.db_path(data_dir).is_file():
@@ -226,9 +283,9 @@ def run_s3(
     try:
         store = store or BotoStore(config)
         if dry_run:
-            return _replicate(data_dir, consolidate_dir, store, dry_run=True)
+            return _replicate(data_dir, consolidate_dir, store, dry_run=True, allow_shrink=allow_shrink)
         with RunLock(LOCK_FILE.expanduser()):
-            return _replicate(data_dir, consolidate_dir, store, dry_run=False)
+            return _replicate(data_dir, consolidate_dir, store, dry_run=False, allow_shrink=allow_shrink)
     except AlreadyRunningError as e:
         log.error("%s", e)
         return EXIT_LOCKED
@@ -240,7 +297,7 @@ def run_s3(
         return EXIT_ITEMS_FAILED
 
 
-def _replicate(data_dir: Path, consolidate_dir: Path | None, store: Store, *, dry_run: bool) -> int:
+def _replicate(data_dir: Path, consolidate_dir: Path | None, store: Store, *, dry_run: bool, allow_shrink: bool) -> int:
     path = db.db_path(data_dir)
     remote = store.list()
     if store.versioned() is False:
@@ -248,10 +305,16 @@ def _replicate(data_dir: Path, consolidate_dir: Path | None, store: Store, *, dr
             "Aviso: el bucket no tiene activado el versionado: lo que cambia (la BD, el mes en curso de ajedrez) "
             "se sustituye sin conservar la versión anterior."
         )
-    known = read_index(store, remote)
+    known, indexed = read_index(store, remote)
+    old_counts = indexed
+    if db.DB_FILENAME not in remote:
+        old_counts = None  # no hay ninguna BD que proteger
+    elif old_counts is None:
+        old_counts = remote_counts(store)
     conn = db.connect(path, readonly=True)
     try:
         registered = registered_hashes(conn)
+        counts = table_counts(conn) if dry_run else {}
     finally:
         conn.close()
     plan = make_plan(data_dir, consolidate_dir, registered, known)
@@ -264,38 +327,52 @@ def _replicate(data_dir: Path, consolidate_dir: Path | None, store: Store, *, dr
     for rel in plan.corrupt:
         log.error("  ✗ %s: su sha256 ya no coincide con el registrado en la BD (posible corrupción); no se sube", rel)
     if dry_run:
+        losses = find_losses(old_counts or {}, counts)
+        if losses:
+            _report_losses(losses, allowed=allow_shrink)
         for item in plan.upload:
             log.debug("  + %s", item.key)
         log.info("[dry-run] No se ha escrito nada.")
-        return EXIT_ITEMS_FAILED if plan.corrupt else EXIT_OK
+        return EXIT_ITEMS_FAILED if plan.corrupt or (losses and not allow_shrink) else EXIT_OK
 
     # La instantánea, antes de subir nada: si la BD no es válida, no se toca el bucket.
     with tempfile.TemporaryDirectory(prefix="trail-harvest-s3-") as tmp:
         snapshot = Path(tmp) / db.DB_FILENAME
         snapshot_db(path, snapshot)
-        validate_db(snapshot)
+        _, counts = validate_db(snapshot)
         db_bytes = snapshot.read_bytes()
     db_sha = sha256_bytes(db_bytes)
 
+    losses = find_losses(old_counts or {}, counts)
+    refused = bool(losses) and not allow_shrink
+    if losses:
+        _report_losses(losses, allowed=allow_shrink)
+    if refused:
+        plan.upload = [i for i in plan.upload if i.key not in remote]
+
     done: dict[str, dict[str, Any]] = {k: {"size": remote[k], "sha256": sha} for k, sha in known.items()}
     before = dict(done)
+    saved_counts = old_counts
     try:
         errors = _upload_all(store, plan.upload, done)
-        db_changed = known.get(db.DB_FILENAME) != db_sha
+        db_changed = known.get(db.DB_FILENAME) != db_sha and not refused
         if db_changed:
             store.put(db.DB_FILENAME, db_bytes, db_sha)
+            saved_counts = counts
             done[db.DB_FILENAME] = {"size": len(db_bytes), "sha256": db_sha}
     finally:
         # También tras un corte: así la siguiente no repite lo ya subido.
-        if done != before:
-            index = {
+        if done != before or saved_counts != indexed:
+            index: dict[str, Any] = {
                 "format": INDEX_FORMAT,
                 "updated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "files": done,
             }
+            if saved_counts is not None:
+                index["db_counts"] = saved_counts
             data = (json.dumps(index, indent=1, ensure_ascii=False, sort_keys=True) + "\n").encode()
             store.put(INDEX_KEY, data, sha256_bytes(data))
-    problems = len(plan.corrupt) + len(errors)
+    problems = len(plan.corrupt) + len(errors) + refused
     if problems:
         log.error("Réplica hecha con %d problema(s): ver arriba", problems)
         return EXIT_ITEMS_FAILED

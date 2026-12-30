@@ -1440,7 +1440,7 @@ validada de la BD (F-051). Es incremental: solo sube lo nuevo o cambiado.
 s3://<bucket>/<prefix>/
 ├── files/              # garmin/, strava/, chess/, logs/ y consolidate/
 ├── trail-harvest.db
-└── index.json          # tamaño y sha256 de lo subido
+└── index.json          # tamaño y sha256 de lo subido, y recuentos de la BD
 ```
 
 Sección `[s3]` del [fichero de configuración](#fichero-de-configuración-opcional):
@@ -1469,6 +1469,11 @@ es opcional: solo sirve para avisar si falta el versionado.
 
 - **Nunca borra nada del bucket**, y no sube un original dañado (sha256
   distinto del registrado) sobre la copia buena: avisa y sale con código 1.
+- **No sustituye la BD por una con menos datos** (vacía, equivocada o de una
+  copia antigua). Si alguna fuente tiene menos actividades, enlaces, partidas o
+  datos de salud que en el bucket, solo sube los ficheros nuevos, sin sustituir
+  ninguno, dice qué falta y sale con código 1. Si la reducción es legítima,
+  `--allow-shrink` la permite.
 - **Activa el versionado del bucket**: lo que cambia (la BD, el mes en curso de
   ajedrez) se sustituye. Sin versionado, avisa en cada ejecución
   (si tiene permiso para saberlo).
