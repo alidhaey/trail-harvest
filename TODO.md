@@ -75,14 +75,6 @@ novedades o fallos (configurable).
 - [x] Probar con un bot real: Telegram, 2026-12-29 (prueba y avisos de `sync`).
 - [ ] Probar con una cuenta de correo real.
 
-### F-051 · Réplica de los datos en un bucket S3
-- Estado: en curso · Creada: 2026-12-26 · Origen: conversación · Rama: `feature/F-050-notificaciones`
-
-Decidido (2026-12-26): originales, BD y consolidados; `boto3` como
-dependencia opcional; automática tras cada sync.
-- [x] Comando `s3`, sección `[s3]` y `trail-harvest-s3.service`.
-- [ ] Probar con el bucket real e instalar la unidad.
-
 ### F-042 · Integración continua (GitHub Actions)
 - Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
 

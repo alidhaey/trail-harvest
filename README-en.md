@@ -1477,6 +1477,8 @@ the files:
 .venv/bin/python -m trail_harvest s3
 ```
 
+> If the venv has no pip: `pip --python .venv/bin/python install -e '.[s3]'`
+
 Uploads the originals, the logs, the consolidated files and a validated
 database snapshot to a bucket (F-051). It is incremental: only what is new or
 changed is uploaded.
@@ -1508,26 +1510,34 @@ source_profile = default
 region = eu-west-1
 ```
 
-Permissions needed: `s3:ListBucket` and `s3:GetBucketVersioning` on the
-bucket, and `s3:GetObject` and `s3:PutObject` on `<prefix>/*`.
+Permissions needed: `s3:ListBucket` on the bucket, and `s3:GetObject` and
+`s3:PutObject` on `<prefix>/*`. `s3:GetBucketVersioning`, on the bucket, is
+optional: it is only used to warn when versioning is off.
 
 - **It never deletes anything from the bucket**, and does not upload a damaged
   original (sha256 different from the recorded one) over the good copy: it
   reports it and exits with code 1.
 - **Enable versioning on the bucket**: what changes (the database, the current
-  chess month) is replaced. Without versioning, it warns on every run.
+  chess month) is replaced. Without versioning, it warns on every run
+  (if it is allowed to know).
 - Keep the bucket **private**: it includes your tracks and health data.
 - If it is cut short, the next run goes on with what is missing.
 - **Automatic:** `trail-harvest.service` launches it when it finishes; see
   [systemd](#automatic-runs-systemd). Its log: `<data-dir>/logs/s3-YYYY-MM-DD.log`.
+- **A failure is not notified** (`[notify]` only covers `sync`):
+  `systemctl --user status trail-harvest-s3.service`.
 
 **Restore**, into a new folder:
 
 ```bash
+R=~/restored
+umask 077      # S3 does not keep permissions: this way only you can read them
 aws s3 cp --recursive s3://my-bucket/trail-harvest/files/ "$R/"
 aws s3 cp s3://my-bucket/trail-harvest/trail-harvest.db "$R/"
 .venv/bin/python -m trail_harvest verify --data-dir "$R"
 ```
+
+If your credentials are in a profile, add `--profile <profile>` to both `aws` commands.
 
 ---
 

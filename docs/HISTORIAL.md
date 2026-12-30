@@ -952,6 +952,17 @@ Tareas:
       comidas de un día) se resolvió al repetir. `verify`: 0 errores y 0 avisos.
 - [x] README y DESARROLLO: documentar el recolector y el esquema v4; corregir que la Personal API solo documenta actividades.
 
+### F-051 · Réplica de los datos en un bucket S3
+- Estado: implementada · Creada: 2026-12-26 · Origen: conversación
+- Cerrada: 2026-12-30 · Rama: `feature/F-050-notificaciones` · Commit: `e098694`
+
+Decidido (2026-12-26): originales, BD y consolidados; `boto3` como
+dependencia opcional; automática tras cada sync.
+- [x] Comando `s3`, sección `[s3]` y `trail-harvest-s3.service`.
+- [x] Probar con el bucket real e instalar la unidad (2026-12-30): primera
+      subida, 8.522 ficheros y la BD en unos 2 min; la segunda, solo su log.
+      Restaurada en otra carpeta: `verify` sin errores y originales idénticos.
+
 ## Bugs
 
 Detectados y corregidos durante el desarrollo, antes del commit indicado.

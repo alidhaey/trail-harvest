@@ -1430,6 +1430,8 @@ cp "$B/snapshots/<la más reciente>/trail-harvest.db" "$R/"
 .venv/bin/python -m trail_harvest s3
 ```
 
+> Si el venv no tiene pip: `pip --python .venv/bin/python install -e '.[s3]'`
+
 Sube a un bucket los originales, los logs, lo consolidado y una instantánea
 validada de la BD (F-051). Es incremental: solo sube lo nuevo o cambiado.
 
@@ -1460,25 +1462,33 @@ source_profile = default
 region = eu-west-1
 ```
 
-Permisos necesarios: `s3:ListBucket` y `s3:GetBucketVersioning` sobre el
-bucket, y `s3:GetObject` y `s3:PutObject` sobre `<prefix>/*`.
+Permisos necesarios: `s3:ListBucket` sobre el bucket, y `s3:GetObject` y
+`s3:PutObject` sobre `<prefix>/*`. `s3:GetBucketVersioning`, sobre el bucket,
+es opcional: solo sirve para avisar si falta el versionado.
 
 - **Nunca borra nada del bucket**, y no sube un original dañado (sha256
   distinto del registrado) sobre la copia buena: avisa y sale con código 1.
 - **Activa el versionado del bucket**: lo que cambia (la BD, el mes en curso de
-  ajedrez) se sustituye. Sin versionado, avisa en cada ejecución.
+  ajedrez) se sustituye. Sin versionado, avisa en cada ejecución
+  (si tiene permiso para saberlo).
 - Que el bucket sea **privado**: incluye tus recorridos y datos de salud.
 - Si se corta, la siguiente vez sigue con lo que falte.
 - **Automática:** `trail-harvest.service` la lanza al terminar; ver
   [systemd](#ejecución-automática-systemd). Su log: `<data-dir>/logs/s3-YYYY-MM-DD.log`.
+- **Si falla, no se notifica** (`[notify]` solo avisa de `sync`):
+  `systemctl --user status trail-harvest-s3.service`.
 
 **Restaurar**, en una carpeta nueva:
 
 ```bash
+R=~/restaurado
+umask 077      # S3 no guarda los permisos: así solo los lees tú
 aws s3 cp --recursive s3://mi-bucket/trail-harvest/files/ "$R/"
 aws s3 cp s3://mi-bucket/trail-harvest/trail-harvest.db "$R/"
 .venv/bin/python -m trail_harvest verify --data-dir "$R"
 ```
+
+Si tus credenciales están en un perfil, añade `--profile <perfil>` a los dos `aws`.
 
 ---
 

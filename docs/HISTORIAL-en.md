@@ -987,6 +987,17 @@ Tasks:
       one day's food) was solved by repeating it. `verify`: 0 errors, 0 warnings.
 - [x] README and DESARROLLO: document the collector and schema v4; correct that the Personal API only documents activities.
 
+### F-051 · Replica of the data in an S3 bucket
+- Status: implemented · Created: 2026-12-26 · Origin: conversation
+- Closed: 2026-12-30 · Branch: `feature/F-050-notificaciones` · Commit: `e098694`
+
+Decided (2026-12-26): originals, database and consolidated files; `boto3` as
+an optional dependency; automatic after each sync.
+- [x] `s3` command, `[s3]` section and `trail-harvest-s3.service`.
+- [x] Try it with the real bucket and install the unit (2026-12-30): first
+      upload, 8,522 files and the database in about 2 min; the second, only its
+      log. Restored into another folder: `verify` without errors and identical originals.
+
 ## Bugs
 
 Found and fixed during development, before the commit indicated.
