@@ -14,6 +14,7 @@ las notificaciones (F-050) y ``s3`` (F-051).
 
     [notify]                      # F-050
     when = "changes"              # changes | always | failures
+    summary = true                # F-052: lo nuevo y los totales
 
     [s3]                          # F-051
     bucket = "mi-bucket"
@@ -65,6 +66,7 @@ class NotifyConfig:
     when: str = "changes"
     channels: tuple[str, ...] | None = None  # None: los que tengan credenciales
     ignore_new: tuple[str, ...] = ()  # fuentes cuyas novedades no bastan para avisar
+    summary: bool = False  # lo nuevo y los totales de cada fuente (F-052)
 
 
 @dataclass(frozen=True)
@@ -132,7 +134,7 @@ def _section(data: dict[str, Any], name: str, keys: tuple[str, ...], where: str)
 
 
 def _parse_notify(data: dict[str, Any], where: str) -> NotifyConfig:
-    section = _section(data, "notify", ("when", "channels", "ignore_new"), where)
+    section = _section(data, "notify", ("when", "channels", "ignore_new", "summary"), where)
     when = section.get("when", "changes")
     if when not in NOTIFY_WHEN:
         raise ConfigError(f"{where}[notify] when debe ser uno de: {', '.join(NOTIFY_WHEN)}")
@@ -143,7 +145,10 @@ def _parse_notify(data: dict[str, Any], where: str) -> NotifyConfig:
             if not isinstance(value, list) or any(v not in valid for v in value):
                 raise ConfigError(f"{where}[notify] {key} debe ser una lista con: {', '.join(valid)}")
             lists[key] = tuple(dict.fromkeys(value))
-    return NotifyConfig(when, lists.get("channels"), lists.get("ignore_new", ()))
+    summary = section.get("summary", False)
+    if not isinstance(summary, bool):
+        raise ConfigError(f"{where}[notify] summary debe ser true o false")
+    return NotifyConfig(when, lists.get("channels"), lists.get("ignore_new", ()), summary)
 
 
 def _parse_s3(data: dict[str, Any], where: str) -> S3Config | None:

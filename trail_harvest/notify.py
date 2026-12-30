@@ -58,6 +58,7 @@ class SourceOutcome:
     code: int
     downloaded: int
     text: str
+    detail: tuple[str, ...] = ()  # líneas del resumen (F-052)
 
 
 # --------------------------------------------------------------------------- #
@@ -177,7 +178,10 @@ def build_message(outcomes: Sequence[SourceOutcome]) -> tuple[str, str]:
     subject = f"trail-harvest: {new} descargadas" if new else "trail-harvest: sin novedades"
     if failed:
         subject += f", fallos en {', '.join(failed)}"
-    lines = [f"{'✗' if o.code not in NOT_FAILURES else '✓'} {o.source}: {o.text}" for o in outcomes]
+    lines = []
+    for o in outcomes:
+        lines.append(f"{'✗' if o.code not in NOT_FAILURES else '✓'} {o.source}: {o.text}")
+        lines += [f"   {line}" for line in o.detail]
     return subject, "\n".join(lines)
 
 

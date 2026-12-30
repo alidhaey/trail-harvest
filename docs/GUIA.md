@@ -289,6 +289,15 @@ trail-harvest: 4 descargadas, fallos en garmin-health
 Un día **incompleto** está guardado, salvo lo que se indica entre paréntesis
 (aquí, las comidas), que se vuelve a pedir en la siguiente ejecución.
 
+Si quieres saber también cuánto suman las novedades (kilómetros, victorias y
+derrotas…) y cómo quedan tus totales, pon esto en
+`~/.config/trail-harvest/config.toml`:
+
+```toml
+[notify]
+summary = true
+```
+
 También puede avisar por correo (`notify email`). Eso, y cómo elegir cuándo
 avisa, está en el
 [README](../README.md#notificaciones-notify).

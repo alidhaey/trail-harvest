@@ -295,6 +295,14 @@ That is: 4 items downloaded and a failure in `garmin-health`, with 3 new days
 and 8 incomplete ones. An **incomplete** day is saved except for what is in
 brackets (here, food), which is requested again on the next run.
 
+To also see what the new items add up to (kilometres, wins and losses…) and
+your resulting totals, put this in `~/.config/trail-harvest/config.toml`:
+
+```toml
+[notify]
+summary = true
+```
+
 It can also send email (`notify email`). That, and how to choose when it
 notifies, is in the [README](../README-en.md#notifications-notify).
 

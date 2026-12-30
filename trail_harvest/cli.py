@@ -37,6 +37,7 @@ from .common.runner import (
 )
 from .config import DATA_SOURCES, DEFAULT_CONFIG_FILE, KNOWN_SOURCES, Config, ConfigError, load_config
 from .notify import SourceOutcome, notify_sync
+from .summary import known_ids, summarize
 
 log = logging.getLogger("trail_harvest.all")
 
@@ -375,11 +376,14 @@ def run_all(
             return EXIT_USAGE
 
     results: list[tuple[str, int, RunCounts | None]] = []
+    details: dict[str, tuple[str, ...]] = {}
+    with_summary = config.notify.summary and not args.dry_run
     for source, argv in runs:
         _own_logging(args, data_dir)  # el recolector anterior dejó el logging en su fichero
         log.info("")
         log.info("══ %s ══", source)
         last_id = _last_run_id(data_dir, source)
+        before = _known_ids(data_dir, source) if with_summary else None
         try:
             code = collectors[source][0](argv)
         except SystemExit as e:
@@ -391,6 +395,7 @@ def run_all(
             log.exception("Error inesperado en %s", source)
             code = EXIT_ITEMS_FAILED
         results.append((source, code, _run_counts(data_dir, source, last_id)))
+        details[source] = _summary(data_dir, source, before)
         if code == EXIT_INTERRUPTED:
             break
 
@@ -399,10 +404,7 @@ def run_all(
     if not args.dry_run:
         notify_sync(
             config.notify,
-            [
-                SourceOutcome(s, c, n.downloaded if n else 0, EXIT_TEXT.get(c, "error") + _counts_text(s, n))
-                for s, c, n in results
-            ],
+            [_outcome(s, c, n, details[s]) for s, c, n in results],
         )
     return code
 
@@ -455,6 +457,32 @@ def _run_counts(data_dir: Path, source: str, after_id: int | None) -> RunCounts 
     except sqlite3.Error:
         return None
     return RunCounts(int(row[0]), int(row[1]), int(row[2]), types) if row else None
+
+
+def _known_ids(data_dir: Path, source: str) -> frozenset[str] | None:
+    try:
+        return known_ids(data_dir, source)
+    except Exception as e:  # noqa: BLE001 - el resumen es un extra: nunca debe impedir la sync
+        log.warning("Sin resumen de %s para la notificación (%s)", source, type(e).__name__)
+        return None
+
+
+def _summary(data_dir: Path, source: str, before: frozenset[str] | None) -> tuple[str, ...]:
+    if before is None:
+        return ()
+    try:
+        return summarize(data_dir, source, before)
+    except Exception as e:  # noqa: BLE001 - ídem: la notificación sale sin él
+        log.warning("Sin resumen de %s para la notificación (%s)", source, type(e).__name__)
+        return ()
+
+
+def _outcome(source: str, code: int, counts: RunCounts | None, detail: tuple[str, ...]) -> SourceOutcome:
+    text = EXIT_TEXT.get(code, "error")
+    # Con resumen, «3 nuevas, 3 descargadas» sobra, salvo que algo se haya quedado sin descargar.
+    if not detail or counts is None or counts.failed or counts.found != counts.downloaded:
+        text += _counts_text(source, counts)
+    return SourceOutcome(source, code, counts.downloaded if counts else 0, text, detail)
 
 
 def _counts_text(source: str, counts: RunCounts | None) -> str:

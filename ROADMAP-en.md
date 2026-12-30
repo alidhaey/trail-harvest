@@ -85,6 +85,7 @@ Order of [TODO-en.md](TODO-en.md); the user decides it.
 | Automatic run at boot (systemd user timer) | done | F-023 |
 | `status`: global status, fast and read-only | done | F-043 |
 | `sync` notifications by Telegram and email | in progress | F-050 |
+| Summary of what is new and of the totals in the notifications | in progress | F-052 |
 | Continuous integration (tests and lint on every push) | pending (1) | F-042 |
 | Portable lock (Windows) | discarded: Linux (and macOS) is the target | F-019 |
 

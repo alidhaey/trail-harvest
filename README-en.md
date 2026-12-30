@@ -1246,6 +1246,7 @@ batch_size = 500                # --batch-size 500
 # Notifications when it finishes (see "Notifications")
 [notify]
 when = "changes"                # changes | always | failures
+summary = true                  # what is new and the totals per source
 
 # Replica in a bucket (see "S3 replica")
 [s3]
@@ -1295,6 +1296,31 @@ is optional:
 | `when` | `changes` (default): if something was downloaded or a source failed. `always`: always. `failures`: only failures. |
 | `channels` | `["telegram", "email"]`; by default, the ones that are set up. |
 | `ignore_new` | Sources whose new items are not enough to notify (their failures are). `garmin-health` brings new data almost every day: with `["garmin-health"]` only activities and games notify. |
+| `summary` | `true`: adds to each source with something new what is new and its totals. By default, `false`. |
+
+**Summary (`summary = true`)**, with the text in Spanish, like the rest of the message:
+
+```
+✓ garmin: ok
+   +2 actividades · 31,3 km · 1 h 40 min
+   Total: 870 actividades · 13.333 km · 898 h
+✓ chesscom: ok
+   +3 partidas · 1 victoria, 2 derrotas, 0 tablas · blitz 1499 → 1491 (−8)
+   Total: 776 partidas · 430 victorias (+1), 321 derrotas (+2), 25 tablas
+✓ fics: ok · 0 nuevas, 0 descargadas
+```
+
+That is: new activities (distance and time) and games (wins, losses, draws and
+rating change), each followed by the source's totals.
+
+- **Only activities and games.** No health data is sent: it keeps its usual
+  line.
+- **Strava** counts the activities that are not already in Garmin.
+- **Rating**, per speed and variant: from the one you had before the new games
+  to the one after them. It is left out for FICS (it does not say what you end
+  up with), correspondence games and unrated ones.
+- If something failed or was not downloaded, the count is kept too
+  ("2 nuevas, 1 descargadas, 1 fallidas").
 
 ---
 
@@ -2001,6 +2027,7 @@ trail_harvest/
 ├── cli.py            # sync --all / sync SOURCE… / consolidate
 ├── config.py         # config.toml: data_dir, sources, consolidate_dir, backup_dir, notify, s3 and per-source options
 ├── notify.py         # notify: Telegram and email, credentials (0600), when to notify after sync
+├── summary.py        # what is new and the totals per source, for the notifications
 ├── s3.py             # s3: incremental replica in a bucket (optional boto3)
 ├── backup.py         # backup: validated database snapshot and incremental mirror of the originals
 ├── verify.py         # verify: integrity of the database, files, links, orphans and chess (read-only)

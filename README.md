@@ -1209,6 +1209,7 @@ batch_size = 500                # --batch-size 500
 # Notificaciones al terminar (ver «Notificaciones»)
 [notify]
 when = "changes"                # changes | always | failures
+summary = true                  # lo nuevo y los totales de cada fuente
 
 # Réplica en un bucket (ver «Réplica en S3»)
 [s3]
@@ -1259,6 +1260,28 @@ es opcional:
 | `when` | `changes` (por defecto): si se descargó algo o falló alguna fuente. `always`: siempre. `failures`: solo fallos. |
 | `channels` | `["telegram", "email"]`; por defecto, los que estén configurados. |
 | `ignore_new` | Fuentes cuyas novedades no bastan para avisar (sus fallos sí). `garmin-health` trae datos nuevos casi a diario: con `["garmin-health"]` solo avisan las actividades y partidas. |
+| `summary` | `true`: añade a cada fuente con novedades lo nuevo y sus totales. Por defecto, `false`. |
+
+**Resumen (`summary = true`):**
+
+```
+✓ garmin: ok
+   +2 actividades · 31,3 km · 1 h 40 min
+   Total: 870 actividades · 13.333 km · 898 h
+✓ chesscom: ok
+   +3 partidas · 1 victoria, 2 derrotas, 0 tablas · blitz 1499 → 1491 (−8)
+   Total: 776 partidas · 430 victorias (+1), 321 derrotas (+2), 25 tablas
+✓ fics: ok · 0 nuevas, 0 descargadas
+```
+
+- **Solo actividades y partidas.** De la salud no se envía ningún dato: sigue
+  con su línea de siempre.
+- **Strava** cuenta las actividades que no están ya en Garmin.
+- **Puntuación**, por ritmo y variante: de la que tenías antes de las partidas
+  nuevas a la de después. No aparece en FICS (no dice con cuánto te quedas), en
+  las partidas por correspondencia ni en las que no puntúan.
+- Si algo falló o quedó sin descargar, se mantiene también el recuento
+  («2 nuevas, 1 descargadas, 1 fallidas»).
 
 ---
 
@@ -1953,6 +1976,7 @@ trail_harvest/
 ├── cli.py            # sync --all / sync FUENTE…: lanza los recolectores seguidos; consolidate
 ├── config.py         # config.toml: data_dir, sources, consolidate_dir, backup_dir, notify, s3 y opciones por fuente
 ├── notify.py         # notify: Telegram y correo, credenciales (0600), cuándo avisar tras sync
+├── summary.py        # lo nuevo y los totales de cada fuente, para las notificaciones
 ├── s3.py             # s3: réplica incremental en un bucket (boto3 opcional)
 ├── backup.py         # backup: instantánea de la BD validada y espejo incremental de los originales
 ├── verify.py         # verify: integridad de la BD, ficheros, enlaces, huérfanos y ajedrez (solo lee)
