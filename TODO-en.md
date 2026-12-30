@@ -60,17 +60,6 @@ Description, decisions, tasks (- [ ]).
 
 ## Features and ideas
 
-### F-052 · Summary of what is new and of the totals in the notifications
-- Status: in progress · Created: 2026-12-30 · Origin: conversation · Branch: `feature/F-052-resumen-en-avisos`
-
-Besides how many new items there are, the message should say what they add up
-to and the resulting totals. Decided (2026-12-30): totals and variation
-instead of one line per game or activity; no health data, for privacy;
-optional (`summary = true` in `[notify]`) and off by default.
-- [x] Activities: number, distance and time, for the new ones and the total.
-- [x] Chess: wins, losses and draws, and rating change per speed.
-- [ ] Merge into `main`, enable it and check a real notification.
-
 ### F-050 · Sync notifications (Telegram and email)
 - Status: in progress · Created: 2026-12-26 · Origin: conversation · Branch: `feature/F-050-notificaciones`
 

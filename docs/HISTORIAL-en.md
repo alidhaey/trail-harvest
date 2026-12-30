@@ -1009,6 +1009,19 @@ on failure and with the reason.
 - [x] Try it with a real failure: non-existent bucket, 2026-12-30.
 - [x] Merge into `main`.
 
+### F-052 · Summary of what is new and of the totals in the notifications
+- Status: implemented · Created: 2026-12-30 · Origin: conversation
+- Closed: 2026-12-31 · Branch: `feature/F-052-resumen-en-avisos` · Commit: `f6d0f6b`
+
+Besides how many new items there are, the message should say what they add up
+to and the resulting totals. Decided (2026-12-30): totals and variation
+instead of one line per game or activity; no health data, for privacy;
+optional (`summary = true` in `[notify]`) and off by default.
+- [x] Activities: number, distance and time, for the new ones and the total.
+- [x] Chess: wins, losses and draws, and rating change per speed.
+- [x] Merge into `main`, enable it and check a real notification: 2026-12-31,
+      with one new game (no new activities yet).
+
 ## Bugs
 
 Found and fixed during development, before the commit indicated.

@@ -974,6 +974,19 @@ solo si falla y con el motivo.
 - [x] Probar con un fallo real: bucket inexistente, 2026-12-30.
 - [x] Integrar en `main`.
 
+### F-052 · Resumen de lo nuevo y de los totales en las notificaciones
+- Estado: implementada · Creada: 2026-12-30 · Origen: conversación
+- Cerrada: 2026-12-31 · Rama: `feature/F-052-resumen-en-avisos` · Commit: `f6d0f6b`
+
+Que el aviso diga, además de cuántas novedades hay, qué suman y cómo quedan
+los totales. Decidido (2026-12-30): totales y variación en vez de una línea
+por partida o actividad; sin datos de salud, por privacidad; opcional
+(`summary = true` en `[notify]`) y desactivado por defecto.
+- [x] Actividades: número, distancia y tiempo, de lo nuevo y del total.
+- [x] Ajedrez: victorias, derrotas y tablas, y cambio de puntuación por ritmo.
+- [x] Integrar en `main`, activarlo y comprobar un aviso real: 2026-12-31, con
+      una partida nueva (aún sin actividades nuevas).
+
 ## Bugs
 
 Detectados y corregidos durante el desarrollo, antes del commit indicado.
