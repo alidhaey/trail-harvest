@@ -74,7 +74,7 @@ Order of [TODO-en.md](TODO-en.md); the user decides it.
 | `backup`: validated database snapshot and incremental mirror of the originals | done | F-041 |
 | `verify`: integrity of the database, files, links, orphans and chess (read-only) | done | F-040 |
 | `s3`: incremental replica in an S3 bucket | done | F-051 |
-| `s3` does not replace the replica's DB with one holding less data | pending (bug) | B-013 |
+| `s3` does not replace the replica's DB with one holding less data | done | B-013 |
 | Faster `backup` on slow destinations (USB, network) | pending (6) | F-044 |
 
 ## Operation

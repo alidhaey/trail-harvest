@@ -1149,3 +1149,26 @@ Found and fixed during development, before the commit indicated.
 - Fix: only for `garmin-health`, «3 días nuevos, 8 días incompletos (falta:
   food)», in the `sync` summary, the notification and `status`. The counts
   in the database do not change.
+
+### B-013 · `s3` replaces the replica's DB with one holding less data
+- Closed: 2026-12-30 · Branch: `fix/B-013-replica-bd-reducida` · Commit: `0f99aba`
+
+- Symptom: the replica's DB ends up with less data, the command exits with
+  code 0 and no notification is sent.
+- How to reproduce it: a good replica; then an empty or recreated local DB,
+  with the current schema → `s3`.
+- Cause: `validate_db` only checks that the DB is sound and has the expected
+  schema. `_replicate` does not compare its counts with those of the last
+  upload.
+- Fix: `index.json` stores the counts of the uploaded DB per table and source;
+  if any drops, neither the DB nor files already uploaded are replaced, only
+  new ones are uploaded, the code is 1 and the notification (F-053) says what
+  is missing. `files` (it drops when downloading again), `sync_runs` and
+  `sync_state` do not count. With an index without counts, the bucket's DB is
+  compared instead. `--allow-shrink` allows a legitimate reduction, as in
+  `consolidate` (B-010). 9 tests. Checked by reading the real bucket, without
+  writing to it: the real DB passes and a copy with 7 games fewer is refused,
+  with its notification sent through Telegram.
+- Out of scope for trail-harvest (decided 2026-12-30): managing the bucket
+  (versioning, lifecycle policy, storage class). That belongs to whoever
+  administers it.

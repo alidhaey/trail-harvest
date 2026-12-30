@@ -1113,3 +1113,25 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
 - Corrección: solo para `garmin-health`, «3 días nuevos, 8 días incompletos
   (falta: food)», en el resumen de `sync`, la notificación y `status`. Los
   recuentos de la BD no cambian.
+
+### B-013 · `s3` sustituye la BD de la réplica por una con menos datos
+- Cerrada: 2026-12-30 · Rama: `fix/B-013-replica-bd-reducida` · Commit: `0f99aba`
+
+- Síntoma: la BD de la réplica pasa a tener menos datos, el comando sale con
+  código 0 y no se envía ningún aviso.
+- Cómo reproducirlo: una réplica correcta; después, una BD local vacía o
+  recreada, con el esquema actual → `s3`.
+- Causa: `validate_db` solo comprueba que la BD es íntegra y tiene el esquema
+  esperado. `_replicate` no compara sus recuentos con los de la última subida.
+- Corrección: `index.json` guarda los recuentos de la BD subida por tabla y
+  fuente; si alguno baja, no se sustituyen ni la BD ni los ficheros ya subidos,
+  solo se suben los nuevos, el código es 1 y el aviso (F-053) dice qué falta.
+  No cuentan `files` (baja al volver a descargar), `sync_runs` ni
+  `sync_state`. Con un índice sin recuentos se compara con la BD del bucket.
+  `--allow-shrink` permite una reducción legítima, como en `consolidate`
+  (B-010). 9 tests. Comprobado leyendo el bucket real, sin escribir en él: la
+  BD real pasa y una copia con 7 partidas menos se rechaza, con su aviso
+  enviado por Telegram.
+- Fuera del alcance de trail-harvest (decidido 2026-12-30): la gestión del
+  bucket (versionado, política de ciclo de vida, clase de almacenamiento). Es
+  de quien lo administra.

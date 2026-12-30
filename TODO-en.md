@@ -207,32 +207,4 @@ Garmin account export (ZIP) could bring them all.
 
 ## Bugs
 
-### B-013 · `s3` replaces the replica's DB with one holding less data
-- Status: in progress · Created: 2026-12-30 · Origin: audit (R-01) · Branch: `fix/B-013-replica-bd-reducida`
-
-- Symptom: the replica's DB ends up with less data, the command exits with
-  code 0 and no notification is sent.
-- How to reproduce it: a good replica; then an empty or recreated local DB,
-  with the current schema → `s3`.
-- Cause: `validate_db` only checks that the DB is sound and has the expected
-  schema. `_replicate` does not compare its counts with those of the last
-  upload.
-- [x] Store in `index.json` the counts per table and source of the uploaded
-      DB (`validate_db` returns them).
-- [x] If any of them drops, do not upload the DB: code 1, and the F-053
-      notification says which table and by how much. New originals are still
-      uploaded.
-- [x] `--allow-shrink` for a legitimate reduction, as in `consolidate`
-      (B-010).
-- [x] An index without counts (from before this change) does not block: the
-      bucket's DB is compared instead, and they are stored then.
-- [x] `--dry-run` detects it too, without writing anything.
-- [x] Which tables count: all but `files` (it drops when downloading again),
-      `sync_runs` and `sync_state`.
-- [x] If data is missing, files already uploaded are not replaced either.
-- [x] Checked with `--dry-run` and the real bucket: the real DB passes and a
-      copy with 7 games fewer is refused (2026-12-30).
-- [ ] Merge into `main`.
-- Out of scope for trail-harvest (decided 2026-12-30): managing the bucket
-  (versioning, lifecycle policy, storage class). That belongs to whoever
-  administers it.
+_(None open.)_
