@@ -82,7 +82,7 @@ Orden de [TODO.md](TODO.md); lo decide el usuario.
 | `status`: estado global, rápido y en solo lectura | hecho | F-043 |
 | Notificaciones de `sync` por Telegram y correo | en curso | F-050 |
 | Resumen de lo nuevo y de los totales en las notificaciones | en curso | F-052 |
-| Aviso si falla la réplica en S3 | en curso | F-053 |
+| Aviso si falla la réplica en S3 | hecho | F-053 |
 | Integración continua (tests y lint en cada push) | pendiente (1) | F-042 |
 | Lock portable (Windows) | descartado: Linux (y macOS) es el objetivo | F-019 |
 

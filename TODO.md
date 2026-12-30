@@ -55,16 +55,6 @@ Descripción, decisiones, tareas (- [ ]).
 
 ## Funcionalidades e ideas
 
-### F-053 · Avisar si falla la réplica en S3
-- Estado: en curso · Creada: 2026-12-30 · Origen: F-051 · Rama: `feature/F-053-aviso-fallo-s3`
-
-Si la subida falla una y otra vez, la copia se queda anticuada sin que nadie
-lo sepa. Decidido (2026-12-30): aviso propio, por los canales de `[notify]`,
-solo si falla y con el motivo.
-- [x] `s3` avisa al fallar; no con `--dry-run`, Ctrl+C u otra réplica en marcha.
-- [x] Probar con un fallo real: bucket inexistente, 2026-12-30.
-- [ ] Integrar en `main`.
-
 ### F-052 · Resumen de lo nuevo y de los totales en las notificaciones
 - Estado: en curso · Creada: 2026-12-30 · Origen: conversación · Rama: `feature/F-052-resumen-en-avisos`
 

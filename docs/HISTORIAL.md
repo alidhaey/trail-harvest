@@ -963,6 +963,17 @@ dependencia opcional; automática tras cada sync.
       subida, 8.522 ficheros y la BD en unos 2 min; la segunda, solo su log.
       Restaurada en otra carpeta: `verify` sin errores y originales idénticos.
 
+### F-053 · Avisar si falla la réplica en S3
+- Estado: implementada · Creada: 2026-12-30 · Origen: F-051
+- Cerrada: 2026-12-30 · Rama: `feature/F-053-aviso-fallo-s3` · Commit: `549ba6c`
+
+Si la subida falla una y otra vez, la copia se queda anticuada sin que nadie
+lo sepa. Decidido (2026-12-30): aviso propio, por los canales de `[notify]`,
+solo si falla y con el motivo.
+- [x] `s3` avisa al fallar; no con `--dry-run`, Ctrl+C u otra réplica en marcha.
+- [x] Probar con un fallo real: bucket inexistente, 2026-12-30.
+- [x] Integrar en `main`.
+
 ## Bugs
 
 Detectados y corregidos durante el desarrollo, antes del commit indicado.

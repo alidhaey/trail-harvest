@@ -998,6 +998,17 @@ an optional dependency; automatic after each sync.
       upload, 8,522 files and the database in about 2 min; the second, only its
       log. Restored into another folder: `verify` without errors and identical originals.
 
+### F-053 · Notify when the S3 replica fails
+- Status: implemented · Created: 2026-12-30 · Origin: F-051
+- Closed: 2026-12-30 · Branch: `feature/F-053-aviso-fallo-s3` · Commit: `549ba6c`
+
+If the upload keeps failing, the copy goes stale without anyone knowing.
+Decided (2026-12-30): its own message, through the `[notify]` channels, only
+on failure and with the reason.
+- [x] `s3` notifies on failure; not with `--dry-run`, Ctrl+C or another replica running.
+- [x] Try it with a real failure: non-existent bucket, 2026-12-30.
+- [x] Merge into `main`.
+
 ## Bugs
 
 Found and fixed during development, before the commit indicated.
