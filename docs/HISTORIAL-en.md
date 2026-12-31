@@ -1226,3 +1226,16 @@ Found and fixed during development, before the commit indicated.
 - Fix: `backup` and `s3` compare the disk with everything the DB refers to
   (also the monthly chess files), name what is missing, say whether the copy
   has it and exit with code 1. Everything else is still copied. 4 new tests.
+
+### B-017 · A bad Chess.com response replaces the good monthly file
+- Closed: 2026-12-31 · Branch: `fix/B-017-respuesta-mala-chesscom` · Commit: `d4fd7b5`
+
+- Symptom: the raw file of the month ends up unreadable or empty. The games
+  are still in the DB. If the month comes back empty, the code is 0.
+- How to reproduce it: an already downloaded month that answers HTTP 200 with
+  HTML, or with `{"games":[]}`.
+- Cause: `_store` writes the response without checking that it can be read and
+  loses no games.
+- Fix: a response that is unreadable, or lacks a game the file already had,
+  does not replace it: it counts as a failure (code 1) and the month is
+  retried. Any new games it brings do go into the DB. 6 new tests.

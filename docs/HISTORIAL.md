@@ -1190,3 +1190,17 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
   (también los ficheros mensuales de ajedrez), nombran lo que falta, dicen si
   la copia lo tiene y salen con código 1. Lo demás se copia igual. 4 tests
   nuevos.
+
+### B-017 · Una respuesta mala de Chess.com sustituye el fichero mensual bueno
+- Cerrada: 2026-12-31 · Rama: `fix/B-017-respuesta-mala-chesscom` · Commit: `d4fd7b5`
+
+- Síntoma: el fichero en bruto del mes queda ilegible o vacío. Las partidas
+  siguen en la BD. Si el mes llega vacío, el código es 0.
+- Cómo reproducirlo: un mes ya descargado que responda HTTP 200 con HTML, o
+  con `{"games":[]}`.
+- Causa: `_store` escribe la respuesta sin comprobar que se lee y que no
+  pierde partidas.
+- Corrección: una respuesta ilegible, o a la que le falta alguna partida que
+  el fichero ya tenía, no lo sustituye: cuenta como fallo (código 1) y el mes
+  se reintenta. Las partidas nuevas que traiga sí entran en la BD. 6 tests
+  nuevos.

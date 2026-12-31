@@ -231,19 +231,6 @@ publicadas. La parte de CI está en F-042.
 
 ## Bugs
 
-### B-017 · Una respuesta mala de Chess.com sustituye el fichero mensual bueno
-- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-06) · Rama: `fix/B-017-respuesta-mala-chesscom`
-
-- Síntoma: el fichero en bruto del mes queda ilegible o vacío. Las partidas
-  siguen en la BD. Si el mes llega vacío, el código es 0.
-- Cómo reproducirlo: un mes ya descargado que responda HTTP 200 con HTML, o
-  con `{"games":[]}`.
-- Causa: `_store` escribe la respuesta sin comprobar que se lee y que no
-  pierde partidas.
-- [x] No sustituir el fichero si la respuesta es ilegible o le faltan partidas
-      que ya tenía; código 1.
-- [ ] Integrar en `main`.
-
 ### B-018 · Strava se da por duplicada de Garmin sin comparar el deporte
 - Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-05)
 

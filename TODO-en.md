@@ -233,19 +233,6 @@ The CI part is in F-042.
 
 ## Bugs
 
-### B-017 · A bad Chess.com response replaces the good monthly file
-- Status: in progress · Created: 2026-12-31 · Origin: audit (R-06) · Branch: `fix/B-017-respuesta-mala-chesscom`
-
-- Symptom: the raw file of the month ends up unreadable or empty. The games
-  are still in the DB. If the month comes back empty, the code is 0.
-- How to reproduce it: an already downloaded month that answers HTTP 200 with
-  HTML, or with `{"games":[]}`.
-- Cause: `_store` writes the response without checking that it can be read and
-  loses no games.
-- [x] Do not replace the file if the response is unreadable or lacks games it
-      already had; code 1.
-- [ ] Merge into `main`.
-
 ### B-018 · Strava is taken as a Garmin duplicate without comparing the sport
 - Status: refined · Created: 2026-12-31 · Origin: audit (R-05)
 

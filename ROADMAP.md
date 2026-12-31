@@ -16,7 +16,7 @@ Estados: **hecho** · **pendiente** (con su orden en el TODO) · **descartado**.
 
 Orden de [TODO.md](TODO.md); lo decide el usuario.
 
-Primero, los bugs abiertos, en el orden del TODO: de B-017 a B-023. Después:
+Primero, los bugs abiertos, en el orden del TODO: de B-018 a B-023. Después:
 
 1. F-054 · Avisar también de los fallos que hoy pasan en silencio.
 2. F-042 · Integración continua (GitHub Actions).
@@ -51,7 +51,7 @@ Primero, los bugs abiertos, en el orden del TODO: de B-017 a B-023. Después:
 | Ajustar el ritmo con datos reales | descartado: no hubo bloqueos | F-017 |
 | Varias cuentas por plataforma | descartado: sistema personal (el layout ya lo admitiría) | F-027 |
 | El listado incremental no ve actividades antiguas subidas tarde | hecho | B-014 |
-| Una respuesta mala de Chess.com sustituye el fichero mensual bueno | pendiente (bug) | B-017 |
+| Una respuesta mala de Chess.com sustituye el fichero mensual bueno | hecho | B-017 |
 | Un día de salud antiguo sin respuesta no se vuelve a pedir | pendiente (bug) | B-021 |
 | FICS: el fichero y la BD pueden tener jugadas distintas | pendiente (bug) | B-022 |
 
