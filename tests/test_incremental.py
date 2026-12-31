@@ -25,37 +25,52 @@ def _ids(data_dir: Path, status: str | None = None) -> set[str]:
     return out
 
 
-def test_incremental_stops_at_first_known_activity(sync, data_dir: Path) -> None:
-    source = FakeSource(ten_activities()[6:])  # 104..101
+def test_incremental_stops_after_the_overlap_window(sync, data_dir: Path) -> None:
+    old = [make_activity(n, f"2026-0{n}-01") for n in (4, 3, 2, 1)]
+    source = FakeSource([make_activity(5, "2026-05-01"), *old])
     sync(source)
-    assert _ids(data_dir, "done") == {"104", "103", "102", "101"}
+    assert _ids(data_dir, "done") == {"5", "4", "3", "2", "1"}
 
-    source.activities = ten_activities()  # 6 nuevas: 110..105
+    source.activities = [make_activity(6, "2026-05-02"), *source.activities]
     source.calls.clear()
     result = sync(source)
 
-    # Páginas de 3: [110,109,108] [107,106,105] [104 ← conocida, para]
-    assert source.list_calls() == [("list", 0, 3), ("list", 3, 3), ("list", 6, 3)]
-    assert result.found == 6
-    assert result.downloaded == 6
-    assert len(_ids(data_dir, "done")) == 10
+    # Páginas de 3: [6, 5 ← conocida, 4] [3 ← a más de 30 días de la 5, para]
+    assert source.list_calls() == [("list", 0, 3), ("list", 3, 3)]
+    assert (result.found, result.downloaded) == (1, 1)
 
 
-def test_incremental_does_not_see_gaps_but_full_does(sync, data_dir: Path) -> None:
-    acts = ten_activities()
-    source = FakeSource([acts[0]])  # solo conocemos la más reciente (110)
+def test_incremental_finds_an_activity_uploaded_late(sync, data_dir: Path) -> None:
+    first, late, last = make_activity(1, "2026-05-01"), make_activity(2, "2026-05-02"), make_activity(3, "2026-05-20")
+    source = FakeSource([last, first])
     sync(source)
 
-    source.activities = acts
-    source.calls.clear()
+    source.activities = [last, late, first]
     result = sync(source)
-    assert result.found == 0  # la primera es conocida → para enseguida
+
+    assert (result.found, result.downloaded) == (1, 1)
+    assert "2" in _ids(data_dir, "done")
+
+
+def test_beyond_the_overlap_only_full_finds_it(sync, data_dir: Path) -> None:
+    source = FakeSource([make_activity(3, "2026-05-20")])
+    sync(source)
+
+    source.activities.append(make_activity(1, "2026-04-01"))
+    assert sync(source).found == 0
+    assert sync(source, full=True).found == 1
+
+
+def test_unfinished_backfill_is_not_walked_by_the_incremental(sync, data_dir: Path) -> None:
+    """Con solo lo más reciente conocido, para al salir de la ventana aunque no conozca nada más."""
+    history = [make_activity(100 - n, f"2025-{12 - n:02d}-01") for n in range(12)]
+    source = FakeSource(history[:1])
+    sync(source)
+
+    source.activities = history
+    source.calls.clear()
+    assert sync(source).found == 1  # la del 1 de noviembre, a 30 días
     assert len(source.list_calls()) == 1
-
-    source.calls.clear()
-    result = sync(source, full=True)
-    assert result.found == 9
-    assert len(_ids(data_dir)) == 10
 
 
 def test_full_resumes_backfill_from_saved_offset(sync, data_dir: Path) -> None:
@@ -83,9 +98,9 @@ def test_full_resumes_backfill_from_saved_offset(sync, data_dir: Path) -> None:
     source.calls.clear()
     result = sync(source, full=True, limit=0)
 
-    # Cabeza (111 nueva, 110 conocida → para) y luego desde el offset 3.
+    # Primero lo reciente, desde el principio, y luego desde el offset 3.
     assert source.list_calls()[0] == ("list", 0, 3)
-    assert source.list_calls()[1] == ("list", 3, 3)
+    assert ("list", 3, 3) in source.list_calls()
     assert result.found == 8  # 111 + 107..101
     assert len(_ids(data_dir)) == 11
 

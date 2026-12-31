@@ -46,8 +46,8 @@ def test_dry_run_with_existing_db_does_not_modify_anything(sync, data_dir: Path)
 
     assert _tree(data_dir) == before
     assert source.download_calls() == []
-    # Incremental: para en la primera conocida (105), en la 2.ª página
-    assert len(source.list_calls()) == 2
+    # Las 10 están en la ventana de solape: 4 páginas, como sin BD
+    assert len(source.list_calls()) == 4
     assert result.found == 5
     assert result.pending == 5 + 3  # nuevas + cola de ejecuciones anteriores
 

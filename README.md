@@ -250,9 +250,11 @@ cola entera:
 $TH sync --data-dir $DATA
 ```
 
-En modo incremental (sin `--full`), el listado se para en la primera actividad
-ya conocida, así que es rápido. Si hay un backfill a medias, te avisa para que
-lo continúes con `--full`.
+En modo incremental (sin `--full`), el listado llega hasta 30 días antes de la
+última actividad conocida, así que es rápido y encuentra también las que se
+subieron tarde. Una subida con más retraso, como una importación antigua,
+necesita `--full`. Si hay un backfill a medias, te avisa para que lo continúes
+con `--full`.
 
 **Dejarlo automático**: lo lanza un timer de systemd 5 minutos después de
 encender el PC: primero Garmin, luego Strava y luego Lichess. Ver
@@ -315,7 +317,7 @@ $TH extract-originals --data-dir $DATA
 | `--limit N` | sin límite | Máximo de actividades a descargar. `0` = solo listar. |
 | `--since YYYY-MM-DD` | | Desde esta fecha local, incluida. |
 | `--until YYYY-MM-DD` | | Hasta esta fecha local, incluida. |
-| `--full` | | Recorre todo el histórico, no solo hasta la última conocida. |
+| `--full` | | Recorre todo el histórico, no solo hasta 30 días antes de la última conocida. |
 | `--min-delay` / `--max-delay` | 2 / 6 s | Pausa aleatoria entre actividades (ritmo base). |
 | `--batch-size N` | 50 | Actividades por lote. |
 | `--batch-pause-min` / `--batch-pause-max` | 60 / 180 s | Pausa larga aleatoria tras cada lote (ritmo base). |
@@ -545,8 +547,9 @@ tail -f $DATA/logs/strava-$(date +%F).log      # seguir el progreso
   comando al día siguiente, a partir de la 01:00 en hora peninsular (el
   contador se reinicia a medianoche UTC), o deja que lo haga el
   [timer de systemd](#ejecución-automática-systemd) en el siguiente arranque.
-- `--full` solo hace falta si el listado inicial se cortó a medias: retoma
-  desde el cursor guardado (`Continuando el histórico desde antes de …`).
+- `--full` hace falta si el listado inicial se cortó a medias: retoma desde
+  el cursor guardado (`Continuando el histórico desde antes de …`). También
+  para encontrar actividades subidas con más de 30 días de retraso.
 
 #### Escenario 3: usos siguientes (ver qué queda y bajarlo)
 
@@ -578,8 +581,8 @@ sqlite3 $DATA/trail-harvest.db "SELECT started_at, found, downloaded, failed,
   ORDER BY id DESC LIMIT 5;"
 ```
 
-**Bajar lo pendiente:** `$TS sync --data-dir $DATA`. Trae lo nuevo (para en
-la primera actividad conocida) y descarga las exclusivas hasta agotar la
+**Bajar lo pendiente:** `$TS sync --data-dir $DATA`. Trae lo nuevo (mira
+hasta 30 días antes de la última conocida) y descarga las exclusivas hasta agotar la
 cola o el presupuesto diario.
 
 **Automático**: el mismo [timer de systemd](#ejecución-automática-systemd)
@@ -635,7 +638,7 @@ $TS relink --data-dir $DATA
 | `--dry-run` | | Solo informa: no descarga ni escribe nada. |
 | `--limit N` | sin límite | Máximo de actividades exclusivas a descargar. `0` = solo listar. |
 | `--since` / `--until YYYY-MM-DD` | | Rango de fechas locales, incluidas. |
-| `--full` | | Recorre todo el histórico (solo hace falta para retomar un listado cortado). |
+| `--full` | | Recorre todo el histórico (para retomar un listado cortado o encontrar subidas con más de 30 días de retraso). |
 | `--min-delay` / `--max-delay` | 1 / 3 s | Pausa aleatoria entre actividades. |
 | `--batch-size N` | 50 | Actividades por lote. |
 | `--batch-pause-min` / `--batch-pause-max` | 30 / 90 s | Pausa tras cada lote. |

@@ -16,6 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, TypeVar
 
 from ...common import db
+from ...common.overlap import OverlapWindow
 from .client import StravaSource
 from .models import RemoteActivity, garmin_ids_from_external, guess_origin
 
@@ -65,7 +66,8 @@ def list_new_activities(
 ) -> ListingResult:
     """Recorre el listado de la más reciente a la más antigua.
 
-    - Incremental (``full=False``): para en la primera actividad ya conocida.
+    - Incremental (``full=False``): para al pasar de los
+      ``OVERLAP_DAYS`` días anteriores a la primera ya conocida (B-014).
     - ``full``: recorre todo, saltándose las conocidas. ``on_page(nuevas,
       cursor_siguiente)`` permite guardar el progreso página a página.
     - ``since``: para al pasar de esa fecha (el listado va hacia atrás).
@@ -73,6 +75,7 @@ def list_new_activities(
     result = ListingResult()
     cursor = before if before is not None else _until_cursor(until)
     seen: set[str] = set()
+    window = OverlapWindow()
     while True:
         batch = call(
             lambda c=cursor: source.list_activities(c, per_page),
@@ -93,10 +96,10 @@ def list_new_activities(
             if since is not None and a.local_date is not None and a.local_date < since.isoformat():
                 stop = True
                 break
+            if not full and window.passed(a.start_time_utc, a.activity_id in known):
+                stop = True
+                break
             if a.activity_id in known:
-                if not full:
-                    stop = True
-                    break
                 continue
             if a.in_range(since, until):
                 page_new.append(a)

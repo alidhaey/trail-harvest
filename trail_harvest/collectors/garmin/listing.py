@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, TypeVar
 
+from ...common.overlap import OverlapWindow
 from .client import GarminSource
 from .models import RemoteActivity
 
@@ -44,7 +45,8 @@ def list_new_activities(
 ) -> ListingResult:
     """Recorre el listado desde ``start`` (0 = la más reciente).
 
-    - Incremental (``full=False``): para en la primera actividad conocida.
+    - Incremental (``full=False``): para al pasar de los
+      ``OVERLAP_DAYS`` días anteriores a la primera conocida (B-014).
     - ``full``: recorre hasta el final, saltando las conocidas.
 
     ``on_page(nuevas_de_la_pagina, siguiente_offset)`` se llama tras cada
@@ -53,6 +55,7 @@ def list_new_activities(
     if stop_at_known is None:
         stop_at_known = not full
     result = ListingResult(next_start=start)
+    window = OverlapWindow()
     offset = start
     for _ in range(MAX_PAGES):
         page = call(
@@ -74,10 +77,11 @@ def list_new_activities(
 
         page_new: list[RemoteActivity] = []
         for activity in parsed:
-            if activity.activity_id in known:
-                if stop_at_known:
-                    result.reached_known = True
-                    break
+            is_old = activity.activity_id in known
+            if stop_at_known and window.passed(activity.start_time_utc, is_old):
+                result.reached_known = True
+                break
+            if is_old:
                 continue
             if activity.in_range(since, until):
                 page_new.append(activity)

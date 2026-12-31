@@ -8,7 +8,8 @@ de Strava:
    Garmin ya en la BD: si es la misma, se registra como ``done`` con un
    enlace en ``activity_links`` y no se descarga; si es exclusiva, queda
    ``pending``.
-   - Incremental: para en la primera conocida; commit único al final.
+   - Incremental: hasta 30 días antes de la primera conocida (B-014);
+     commit único al final.
    - ``--full``: recorre todo; commit por página y guarda el cursor en
      ``sync_state`` para continuar en la siguiente ejecución.
 2. **Descarga**: solo de las exclusivas, hasta ``--limit``. Antes de cada una

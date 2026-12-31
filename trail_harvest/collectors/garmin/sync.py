@@ -5,8 +5,8 @@ resumen) está en :mod:`trail_harvest.common.runner`. Aquí solo va lo propio
 de Garmin:
 
 1. **Listado**: descubre actividades nuevas y las registra como ``pending``.
-   - Incremental: para en la primera conocida; commit único al final (si se
-     corta a medias no queda un hueco que la parada incremental saltaría).
+   - Incremental: hasta 30 días antes de la primera conocida (B-014); commit
+     único al final (si se corta a medias no queda un hueco).
    - ``--full``: recorre todo; commit por página y guarda el offset en
      ``sync_state`` para continuar en la siguiente ejecución.
 2. **Descarga** de cada actividad de la cola: formatos pedidos y ``summary.json``.

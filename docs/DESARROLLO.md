@@ -198,6 +198,7 @@ FICS (`collectors/fics/`) es igual, por años, con dos clientes debajo:
 | `collectors/fics/models.py` | `FicsGame` (partida PGN → `ChessGameRecord`, `via`), `server_time_to_utc`/`utc_to_server_time` (Este/Pacífico), `gamebot_start_to_utc`, `gamebot_pgn`, `speed_from_time_control`, `move_times` (`%emt`), `SyncOptions`, `SyncResult`. |
 | `collectors/fics/sync.py` | `FicsCollector`: años del actual hacia atrás, `year_settled`, años hechos, límite de 12 h para el abierto, parada por `finger`, `oldest`, ficheros por mes con `merge_pgn`, recuento, respaldo por GameBot y sustitución por la web. |
 | `common/pacing.py` | `Pacer` (pausas), `RetryingCaller` (reintentos), `TransientError`, políticas. |
+| `common/overlap.py` | `OverlapWindow`: hasta dónde llega el listado incremental de Garmin y Strava (B-014). |
 | `common/fsutil.py` | `atomic_write_bytes/json`, limpieza de temporales, `RunLock` (`flock`). |
 | `common/logging_setup.py` | Consola + fichero diario, filtro que elimina tokens, claves y contraseñas. |
 
@@ -216,8 +217,8 @@ entre sí; `consolidate/` solo usa `common/` y no importa ningún recolector: St
 4. **Autenticación.** Llama a `source_factory()`. Así la sesión se abre ya con
    el lock cogido, y dos procesos no refrescan tokens a la vez.
 5. **Fase de listado.**
-   - *Incremental:* pagina desde la más reciente y para en la primera
-     actividad ya conocida. Inserta todas las nuevas como `pending` en **una
+   - *Incremental:* pagina desde la más reciente y para al pasar de los 30
+     días anteriores a la primera ya conocida (`OverlapWindow`). Inserta todas las nuevas como `pending` en **una
      sola transacción** al final.
    - *`--full`:* si hay un offset guardado, primero lista la cabecera
      (incremental) y después continúa desde el offset. Hace commit por
@@ -506,7 +507,8 @@ ritmo ni autenticación.
 | No hay ficheros a medias | `atomic_write_bytes`: temporal con `O_EXCL`, `fsync`, `os.replace`, `fsync` del directorio. Los temporales huérfanos se borran al volver a la carpeta. |
 | `done` = todo en disco | `mark_done` solo se llama cuando `download_activity` ha terminado; `summary.json` se escribe el último. |
 | Reanudar no repite peticiones | Si un fichero ya existe, se reutiliza (se lee de disco para calcular su hash) en vez de volver a pedirlo. |
-| El modo incremental no deja huecos | Commit único al final del listado: si se corta a medias no se inserta nada, y la parada en la "primera conocida" no puede saltarse un tramo. |
+| El modo incremental no deja huecos | Commit único al final del listado: si se corta a medias no se inserta nada, y la siguiente vuelve a empezar por lo más reciente. |
+| El modo incremental ve lo subido tarde (B-014) | Vuelve a mirar 30 días desde la última conocida, no desde hoy: así vale también tras un tiempo sin actividades. Para al salir de la ventana aunque no conozca la actividad; si no, con un backfill a medias lo recorrería entero. Suele ser una sola petición. |
 | `--full` reanudable | Offset por página. Las actividades nuevas solo desplazan los offsets hacia delante: al reanudar se releen algunas (sin efecto) y nunca se salta ninguna. |
 | Una sola ejecución a la vez | `flock` no bloqueante; el kernel lo libera si el proceso muere. |
 | SIGTERM = Ctrl+C | La CLI convierte SIGTERM en `KeyboardInterrupt`, con el mismo cierre ordenado. |
@@ -781,7 +783,7 @@ Piezas de `tests/conftest.py`:
 | Fichero | Cubre |
 |---|---|
 | `test_dry_run.py` | Dry-run: no crea ni modifica ningún fichero y solo hace llamadas de listado. |
-| `test_incremental.py` | Parada en la primera conocida, `--full`, reanudación por offset, `--since/--until`, `--limit 0`. |
+| `test_incremental.py` | Ventana de solape y subidas tardías (B-014), `--full`, reanudación por offset, `--since/--until`, `--limit 0`. |
 | `test_resume.py` | Fallo de una actividad y reintento, Ctrl+C a mitad de actividad, reutilización de ficheros, máximo de intentos. |
 | `test_backoff.py` | Backoff ante 429, `Retry-After`, parada con código 75, jitter en cada petición, pausas de lote. |
 | `test_adaptive_pace.py` | Frenar al primer 429, ritmo recordado entre ejecuciones, recuperación tras una racha (también repartida entre ejecuciones), enfriamientos, tope del factor, dry-run sin escrituras. |
@@ -789,6 +791,7 @@ Piezas de `tests/conftest.py`:
 | `test_extract_originals.py` | `extract-originals` (F-020) sobre actividades descargadas como antes de F-020: candidatas, extracción y registro sin tocar el resto de `files` ni la actividad, segunda ejecución sin cambios, dry-run sin escrituras, corte entre escribir y registrar, fichero a medias, zip que falta o con otro hash, FIT sin registrar, solo `done`, lock compartido con `sync`, CLI (log y códigos 0/2/4). |
 | `test_client.py` | Traducción de excepciones de `garminconnect` y adaptador. |
 | `test_personal_api.py` | Clave, caché del token, renovación, 401/403/429/5xx, sync completo sobre la Personal API, subcomando `api-key`. |
+| `test_overlap.py` | Ventana de solape (B-014): desde la primera conocida, sin fecha y con fecha futura. |
 | `test_common.py` | Migraciones, BD de solo lectura, escritura atómica, lock, redacción. |
 | `test_garmin_health.py` | Qué cuenta como dato, reparto por días, rangos, repetición de los recientes, `--recheck`, respuestas más pobres, errores por tipo, cortes, permisos, `verify`/`backup`/`status`. |
 | `test_chess_schema.py` | Migración v2→v3 conservando datos, inserción idempotente por `(source, game_id)`, mismo id en dos plataformas, campos nulos, `CHECK` que sí fallan, utilidades de `common/chess.py`, `merge_ndjson` sin duplicados ni temporales. |

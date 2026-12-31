@@ -262,9 +262,11 @@ and empties the whole queue:
 $TH sync --data-dir $DATA
 ```
 
-In incremental mode (without `--full`), the listing stops at the first
-already-known activity, so it is fast. If there is a half-finished backfill,
-it tells you so that you continue it with `--full`.
+In incremental mode (without `--full`), the listing goes back to 30 days
+before the last known activity, so it is fast and also finds the ones that
+were uploaded late. An upload with a longer delay, such as an old import,
+needs `--full`. If there is a half-finished backfill, it tells you so that you
+continue it with `--full`.
 
 **Make it automatic**: a systemd timer launches it 5 minutes after the PC
 boots: first Garmin, then Strava and then Lichess. See
@@ -329,7 +331,7 @@ $TH extract-originals --data-dir $DATA
 | `--limit N` | no limit | Maximum number of activities to download. `0` = list only. |
 | `--since YYYY-MM-DD` | | From this local date, inclusive. |
 | `--until YYYY-MM-DD` | | Up to this local date, inclusive. |
-| `--full` | | Go through the whole history, not just up to the last known activity. |
+| `--full` | | Go through the whole history, not just up to 30 days before the last known activity. |
 | `--min-delay` / `--max-delay` | 2 / 6 s | Random pause between activities (base pace). |
 | `--batch-size N` | 50 | Activities per batch. |
 | `--batch-pause-min` / `--batch-pause-max` | 60 / 180 s | Long random pause after each batch (base pace). |
@@ -563,9 +565,9 @@ tail -f $DATA/logs/strava-$(date +%F).log      # follow progress
   again the next day, from 01:00 Spanish mainland time (the counter resets at
   midnight UTC), or let the [systemd timer](#automatic-runs-systemd) do it on
   the next boot.
-- `--full` is only needed if the initial listing was cut off halfway: it
-  resumes from the saved cursor (`Continuando el histórico desde antes de
-  …`).
+- `--full` is needed if the initial listing was cut off halfway: it resumes
+  from the saved cursor (`Continuando el histórico desde antes de …`). Also
+  to find activities uploaded more than 30 days late.
 
 #### Scenario 3: later runs (see what is left and fetch it)
 
@@ -598,7 +600,7 @@ sqlite3 $DATA/trail-harvest.db "SELECT started_at, found, downloaded, failed,
 ```
 
 **Fetch what is pending:** `$TS sync --data-dir $DATA`. It fetches what is
-new (stops at the first known activity) and downloads the exclusive ones
+new (looks back to 30 days before the last known one) and downloads the exclusive ones
 until the queue or the daily budget runs out.
 
 **Automatic**: the same [systemd timer](#automatic-runs-systemd) as Garmin
@@ -657,7 +659,7 @@ $TS relink --data-dir $DATA
 | `--dry-run` | | Report only: downloads and writes nothing. |
 | `--limit N` | no limit | Maximum number of exclusive activities to download. `0` = list only. |
 | `--since` / `--until YYYY-MM-DD` | | Range of local dates, inclusive. |
-| `--full` | | Go through the whole history (only needed to resume an interrupted listing). |
+| `--full` | | Go through the whole history (to resume an interrupted listing or find uploads more than 30 days late). |
 | `--min-delay` / `--max-delay` | 1 / 3 s | Random pause between activities. |
 | `--batch-size N` | 50 | Activities per batch. |
 | `--batch-pause-min` / `--batch-pause-max` | 30 / 90 s | Pause after each batch. |

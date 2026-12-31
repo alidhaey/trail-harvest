@@ -93,7 +93,7 @@ def test_rerun_after_complete_sync_downloads_nothing(sync, data_dir: Path) -> No
 
     assert result.downloaded == 0
     assert source.download_calls() == []
-    assert len(source.list_calls()) == 1
+    assert len(source.list_calls()) == 2  # las 4 están en la ventana de solape
 
 
 def test_errors_stop_being_retried_after_max_attempts(sync, data_dir: Path) -> None:

@@ -86,16 +86,37 @@ def test_garmin_duplicates_are_linked_not_downloaded(data_dir: Path) -> None:
     assert linked_row["origin"] == "garmin" and linked_row["local_path"] is None
 
 
-def test_incremental_stops_at_first_known(data_dir: Path) -> None:
-    source = FakeStrava(six_activities())
+def test_incremental_stops_after_the_overlap_window(data_dir: Path) -> None:
+    source = FakeStrava([strava_activity(200 + n, f"2016-{n:02d}-01T08:00:00Z") for n in range(6, 0, -1)])
     run_strava(data_dir, source)
-    source.activities.insert(0, strava_activity(207, "2016-03-07T08:00:00Z"))
+    source.activities.insert(0, strava_activity(207, "2016-06-02T08:00:00Z"))
     source.calls.clear()
 
-    result = run_strava(data_dir, source)
+    result = run_strava(data_dir, source, per_page=3)
 
+    # [207, 206 ← conocida, 205 ← a más de 30 días de la 206, para]
     assert (result.found, result.downloaded) == (1, 1)
     assert len(source.list_calls()) == 1
+
+
+@pytest.mark.parametrize(("day", "found"), [("2016-03-02", 1), ("2016-02-01", 0)])
+def test_incremental_finds_late_uploads_within_the_overlap(data_dir: Path, day: str, found: int) -> None:
+    source = FakeStrava([strava_activity(3, "2016-03-20T08:00:00Z")])
+    run_strava(data_dir, source)
+
+    source.activities.append(strava_activity(2, f"{day}T08:00:00Z"))
+    assert run_strava(data_dir, source).found == found
+    assert run_strava(data_dir, source, full=True).found == 1 - found
+
+
+def test_late_upload_already_in_garmin_is_linked(data_dir: Path) -> None:
+    source = FakeStrava([strava_activity(3, "2016-03-20T08:00:00Z")])
+    run_strava(data_dir, source)
+
+    add_garmin(data_dir, "9002", "2016-03-10T08:00:00Z")
+    source.activities.append(strava_activity(2, "2016-03-10T08:00:00Z"))
+    result = run_strava(data_dir, source)
+    assert (result.found, result.linked, result.downloaded) == (1, 1, 0)
 
 
 def test_dry_run_writes_nothing_and_reports_duplicates(data_dir: Path) -> None:
