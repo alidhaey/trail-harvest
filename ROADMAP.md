@@ -28,8 +28,7 @@ No hay bugs abiertos. Lo siguiente:
 7. F-047 · Nueva URL base de la API de Strava (en espera: no se puede hacer
    hasta que Strava avise de que está disponible).
 8. F-049 · Detalle de salud antiguo desde la exportación de Garmin.
-9. F-056 · Comprobar el contenido de la réplica en S3.
-10. F-057 · Instalación reproducible y versiones publicadas.
+9. F-057 · Instalación reproducible y versiones publicadas.
 
 ## Recolección (fase 1)
 
@@ -86,7 +85,7 @@ No hay bugs abiertos. Lo siguiente:
 | `s3` sube la BD aunque un fichero local no se haya podido leer | hecho | B-019 |
 | Un disco lleno puede dejar el espejo de `backup` sin un fichero | hecho | B-020 |
 | Carpeta de datos legible solo por su usuario | hecho | F-055 |
-| Comprobar el contenido de la réplica en S3 | pendiente (9) | F-056 |
+| Comprobar el contenido de la réplica en S3 | hecho | F-056 |
 
 ## Operación
 
@@ -114,7 +113,7 @@ No hay bugs abiertos. Lo siguiente:
 | Roadmap, TODO e historial por separado | hecho | F-045 |
 | Guía de iniciación para quien no conoce la aplicación | hecho | F-046 |
 | Renombrar el proyecto | descartado: el nombre forma parte del contrato de datos | F-008 |
-| Instalación reproducible y versiones publicadas | pendiente (10) | F-057 |
+| Instalación reproducible y versiones publicadas | pendiente (9) | F-057 |
 
 Las entradas `dividida` (F-005, F-007, F-012, F-014, F-018, F-024, F-029,
 F-030) se refinaron en otras: sus herederas aparecen arriba y el reparto

@@ -1048,6 +1048,19 @@ with the usual one (022), other users of the computer can read them.
       `verify` warns and gives the command.
 - [x] Merge into `main`.
 
+### F-056 · Check the content of the S3 replica
+- Status: implemented · Created: 2026-12-31 · Origin: audit (R-14)
+- Closed: 2026-12-31 · Branch: `feature/F-056-verificar-s3` · Commit: `6b4abc0`
+
+The replica trusts `index.json` and the size: it does not see an object
+changed from outside with the same size.
+- [x] On every replica, compare the ETag of the listing: one notice per change,
+      and the good one is uploaded again. Logs cause no notices.
+- [x] `s3 --verify`: download everything and check that it can be recovered.
+- [x] Remind it in the notice after 180 days (`s3_verify_days`). It is not run
+      by itself.
+- [x] Merge into `main`.
+
 ## Bugs
 
 Found and fixed during development, before the commit indicated.

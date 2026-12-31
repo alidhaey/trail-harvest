@@ -202,17 +202,6 @@ cuenta de Garmin (ZIP) podría traerlas todas.
 - [ ] Decidir cómo guardarlo junto a `garmin/health/` sin mezclarlo con las
       respuestas de la API.
 
-### F-056 · Comprobar el contenido de la réplica en S3
-- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-14) · Rama: `feature/F-056-verificar-s3`
-
-La réplica se fía de `index.json` y del tamaño: no ve un objeto cambiado desde
-fuera con el mismo tamaño.
-- [x] En cada réplica, comparar el ETag del listado: un aviso por cambio, y se
-      vuelve a subir el bueno. Los logs no avisan.
-- [x] `s3 --verify`: descargar todo y comprobar que se puede recuperar.
-- [x] Recordarlo en el aviso a los 180 días (`s3_verify_days`). No se lanza solo.
-- [ ] Integrar en `main`.
-
 ### F-057 · Instalación reproducible y versiones publicadas
 - Estado: idea · Creada: 2026-12-31 · Origen: auditoría (R-15)
 

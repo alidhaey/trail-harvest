@@ -206,18 +206,6 @@ Garmin account export (ZIP) could bring them all.
 - [ ] Decide how to store it next to `garmin/health/` without mixing it with
       the API responses.
 
-### F-056 · Check the content of the S3 replica
-- Status: in progress · Created: 2026-12-31 · Origin: audit (R-14) · Branch: `feature/F-056-verificar-s3`
-
-The replica trusts `index.json` and the size: it does not see an object
-changed from outside with the same size.
-- [x] On every replica, compare the ETag of the listing: one notice per change,
-      and the good one is uploaded again. Logs cause no notices.
-- [x] `s3 --verify`: download everything and check that it can be recovered.
-- [x] Remind it in the notice after 180 days (`s3_verify_days`). It is not run
-      by itself.
-- [ ] Merge into `main`.
-
 ### F-057 · Reproducible installation and published versions
 - Status: idea · Created: 2026-12-31 · Origin: audit (R-15)
 
