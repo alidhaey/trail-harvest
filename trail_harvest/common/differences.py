@@ -1,6 +1,8 @@
-"""Partidas guardadas que ya no coinciden con lo que dice la web (F-058).
+"""Partidas y actividades guardadas que ya no coinciden con lo que dice su web (F-058).
 
-Una partida terminada no debería cambiar. Si la web da otra versión, se
+Cada fuente se compara **solo consigo misma**: lo guardado de Garmin con Garmin,
+y lo de Strava con Strava, estén o no enlazadas. Decidir qué fuente es más
+fiable es cosa de la consolidación (F-034). Si la web da otra versión, se
 conserva la guardada y se avisa **una vez por diferencia**: aquí se compara, y
 en ``sync_state`` (clave ``differences``) se recuerda lo ya avisado. El
 recolector anota y ``sync --all`` avisa al terminar.
@@ -19,7 +21,7 @@ import re
 import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from . import db
 
@@ -38,6 +40,17 @@ FIELDS = {
     "my_rating": "tu puntuación",
     "opp_rating": "la puntuación del rival",
 }
+
+# Columna de activities → cómo se nombra en el aviso
+ACTIVITY_FIELDS = {
+    "start_time_utc": "la fecha",
+    "start_time_local": "la hora local",
+    "distance_m": "la distancia",
+    "duration_s": "la duración",
+    "activity_type": "el deporte",
+    "name": "el nombre",
+}
+TOLERANCE = 1.0  # metros o segundos: menos es redondeo
 
 _NOT_MOVES = re.compile(r"^\[.*\]\s*$|\{[^}]*\}|\$\d+|\d+\.+|(?:1-0|0-1|1/2-1/2|\*)\s*$", re.MULTILINE)
 
@@ -87,6 +100,46 @@ def check(conn: sqlite3.Connection, source: str, service: str, games: Iterable[A
     found = compare_games(conn, source, records)
     log_found(found, service)
     return found
+
+
+class _Activity(Protocol):
+    def to_record(self) -> db.ActivityRecord: ...
+
+
+def compare_activities(
+    conn: sqlite3.Connection, source: str, records: Iterable[db.ActivityRecord]
+) -> dict[str, Difference]:
+    """``activity_id → diferencia`` de las ya guardadas. Un dato que la web deja de dar no cuenta."""
+    by_id = {r.activity_id: r for r in records}
+    found: dict[str, Difference] = {}
+    columns = ", ".join(["activity_id", *ACTIVITY_FIELDS])
+    for row in db.select_by_ids(conn, f"SELECT {columns} FROM activities WHERE source = ?", source, list(by_id), "activity_id"):
+        new = by_id[row["activity_id"]]
+        changed = {}
+        for column, label in ACTIVITY_FIELDS.items():
+            value, old = getattr(new, column), row[column]
+            if value is None or value == old:
+                continue
+            if isinstance(value, float) and isinstance(old, int | float) and abs(value - old) <= TOLERANCE:
+                continue
+            changed[label] = value
+        if changed:
+            day = (row["start_time_local"] or row["start_time_utc"] or "sin fecha")[:10]
+            text = f"actividad {new.activity_id} ({day}) · cambios: {', '.join(changed)}"
+            found[new.activity_id] = Difference(fingerprint(changed), text)
+    return found
+
+
+def check_activities(
+    conn: sqlite3.Connection, source: str, service: str, activities: Sequence[_Activity], *, save: bool = True
+) -> None:
+    """Compara las que se han vuelto a ver en el listado con las guardadas, y lo anota para el aviso."""
+    records = [a.to_record() for a in activities]
+    found = compare_activities(conn, source, records)
+    log_found(found, service)
+    if save:
+        with conn:
+            record(conn, source, [r.activity_id for r in records], found)
 
 
 def game_text(game_id: str, played_at_utc: str | None, labels: Sequence[str]) -> str:

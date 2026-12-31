@@ -1312,6 +1312,12 @@ both. It is set up once, in a terminal:
     partida live/123 (2026-12-20) · cambios: el resultado
   ```
 
+  The same goes for Garmin and Strava activities: date, distance, duration, sport
+  and name. **Each source is only compared with itself**: it is normal for the
+  Strava copy not to be the same as the Garmin original, and that is not
+  reported; linking them changes neither. Those of the last 30 days are compared;
+  with `--full`, all of them.
+
   It is reported once per difference, and again if the website changes it
   again. Only the games requested again are compared: in Chess.com, the open
   month; in FICS, the open year; in Lichess, hardly any. To review them all, the

@@ -65,15 +65,17 @@ novedades o fallos (configurable).
 - [ ] Probar con una cuenta de correo real.
 
 ### F-058 · Avisar si un dato guardado no coincide con lo que dice la web
-- Estado: en curso · Creada: 2026-12-31 · Origen: conversación (B-022) · Rama: `feature/F-058-datos-distintos`
+- Estado: en curso · Creada: 2026-12-31 · Origen: conversación (B-022) · Rama: `feature/F-058-datos-distintos`, `feature/F-058-garmin-strava`
 
 Un apartado propio en el aviso de `sync` (Telegram y correo), separado de los
 fallos. Decidido (2026-12-31): se envía aunque no haya novedades, una sola vez
 por diferencia, y no cuenta como fallo. Se conserva siempre lo guardado.
 - [x] Partidas de Chess.com, Lichess y FICS, solo las que se vuelven a pedir.
 - [x] Chess.com: que el fichero del mes tampoco cambie una partida guardada.
-- [ ] Más adelante, Garmin y Strava: elegir qué campos merecen aviso (cambiar
-      el nombre o el deporte es normal). Los datos de salud quedan fuera.
+- [x] Garmin y Strava: fecha, distancia, duración, deporte y nombre. Cada fuente
+      se compara solo consigo misma, esté o no enlazada. Los datos de salud
+      quedan fuera.
+- [ ] Integrar en `main`.
 
 ### F-039 · Evidencias y confianza de los enlaces entre fuentes
 - Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa (B-008, B-009)

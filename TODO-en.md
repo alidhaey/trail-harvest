@@ -70,7 +70,7 @@ is something new or a failure (configurable).
 - [ ] Try it with a real email account.
 
 ### F-058 · Notify when stored data does not match what the website says
-- Status: in progress · Created: 2026-12-31 · Origin: conversation (B-022) · Branch: `feature/F-058-datos-distintos`
+- Status: in progress · Created: 2026-12-31 · Origin: conversation (B-022) · Branch: `feature/F-058-datos-distintos`, `feature/F-058-garmin-strava`
 
 A section of its own in the `sync` notification (Telegram and email), separate
 from the failures. Decided (2026-12-31): it is sent even if there is nothing
@@ -78,8 +78,9 @@ new, only once per difference, and does not count as a failure. What is stored
 is always kept.
 - [x] Chess.com, Lichess and FICS games, only those requested again.
 - [x] Chess.com: the monthly file must not change a stored game either.
-- [ ] Later, Garmin and Strava: choose which fields deserve a notice (changing
-      the name or the sport is normal). Health data is left out.
+- [x] Garmin and Strava: date, distance, duration, sport and name. Each source is
+      only compared with itself, linked or not. Health data is left out.
+- [ ] Merge into `main`.
 
 ### F-039 · Evidence and confidence of cross-source links
 - Status: idea · Created: 2026-12-23 · Origin: external technical review (B-008, B-009)

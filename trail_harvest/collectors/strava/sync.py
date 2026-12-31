@@ -28,7 +28,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from ...common import db, runner
+from ...common import db, differences, runner
 from ...common.pacing import Pacer, RetryingCaller, RetryPolicy, SleepFn
 from ...common.runner import (  # noqa: F401 - API pública del módulo
     EXIT_AUTH,
@@ -132,6 +132,8 @@ class StravaCollector(runner.Collector):
             return db.known_ids(conn, SOURCE, ids) if conn is not None else set()
 
         listing = list_new_activities(source, caller, full=self.options.full, **self._listing_args(is_known))
+        if conn is not None:
+            differences.check_activities(conn, SOURCE, "Strava", listing.known, save=False)
         result.found = len(listing.new)
         result.would_sync, result.would_link = _split(conn, listing.new)
         result.linked = len(result.would_link)
@@ -163,6 +165,7 @@ class StravaCollector(runner.Collector):
                 result.linked,
                 result.found - result.linked,
             )
+            differences.check_activities(conn, SOURCE, "Strava", listing.known)
             if (
                 not filtered
                 and db.get_state(conn, SOURCE, STATE_BACKFILL_BEFORE) is not None
@@ -174,8 +177,10 @@ class StravaCollector(runner.Collector):
         result.found = result.linked = 0
         saved = None if filtered else db.get_state(conn, SOURCE, STATE_BACKFILL_BEFORE)
         before: int | None = None
+        seen: list[RemoteActivity] = []
         if saved is not None:
             head = list_new_activities(source, caller, full=False, **common)
+            seen = head.known
             with conn:
                 found, linked = _store(conn, head.new)
             result.found += found
@@ -200,6 +205,7 @@ class StravaCollector(runner.Collector):
             )
 
         listing = list_new_activities(source, caller, full=True, before=before, on_page=commit_page, **common)
+        differences.check_activities(conn, SOURCE, "Strava", [*seen, *listing.known])
         if listing.exhausted and not filtered:
             with conn:
                 db.set_state(conn, SOURCE, STATE_BACKFILL_BEFORE, None)

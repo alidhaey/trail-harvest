@@ -198,7 +198,7 @@ FICS (`collectors/fics/`) es igual, por años, con dos clientes debajo:
 | `collectors/fics/models.py` | `FicsGame` (partida PGN → `ChessGameRecord`, `via`), `server_time_to_utc`/`utc_to_server_time` (Este/Pacífico), `gamebot_start_to_utc`, `gamebot_pgn`, `speed_from_time_control`, `move_times` (`%emt`), `SyncOptions`, `SyncResult`. |
 | `collectors/fics/sync.py` | `FicsCollector`: años del actual hacia atrás, `year_settled`, años hechos, límite de 12 h para el abierto, parada por `finger`, `oldest`, ficheros por mes con `merge_pgn`, recuento, respaldo por GameBot y sustitución por la web. |
 | `common/pacing.py` | `Pacer` (pausas), `RetryingCaller` (reintentos), `TransientError`, políticas. |
-| `common/differences.py` | Partidas guardadas que no coinciden con la web (F-058): `check` compara, `record` lo anota en `sync_state` (`differences`), y `cli.run_all` avisa con `pending` y `mark_notified`. |
+| `common/differences.py` | Partidas y actividades guardadas que no coinciden con su web (F-058): `check` y `check_activities` comparan, `record` lo anota en `sync_state` (`differences`), y `cli.run_all` avisa con `pending` y `mark_notified`. |
 | `common/overlap.py` | `OverlapWindow`: hasta dónde llega el listado incremental de Garmin y Strava (B-014). |
 | `common/fsutil.py` | `atomic_write_bytes/json`, limpieza de temporales, `RunLock` (`flock`). |
 | `common/logging_setup.py` | Consola + fichero diario, filtro que elimina tokens, claves y contraseñas. |
@@ -802,7 +802,7 @@ Piezas de `tests/conftest.py`:
 | `test_extract_originals.py` | `extract-originals` (F-020) sobre actividades descargadas como antes de F-020: candidatas, extracción y registro sin tocar el resto de `files` ni la actividad, segunda ejecución sin cambios, dry-run sin escrituras, corte entre escribir y registrar, fichero a medias, zip que falta o con otro hash, FIT sin registrar, solo `done`, lock compartido con `sync`, CLI (log y códigos 0/2/4). |
 | `test_client.py` | Traducción de excepciones de `garminconnect` y adaptador. |
 | `test_personal_api.py` | Clave, caché del token, renovación, 401/403/429/5xx, sync completo sobre la Personal API, subcomando `api-key`. |
-| `test_differences.py` | F-058: qué se compara, Chess.com, FICS y Lichess, un solo aviso por diferencia, reintento si no llega. |
+| `test_differences.py` | F-058: qué se compara, Chess.com, FICS, Lichess, Garmin y Strava, un solo aviso por diferencia, reintento si no llega. |
 | `test_overlap.py` | Ventana de solape (B-014): desde la primera conocida, sin fecha y con fecha futura. |
 | `test_common.py` | Migraciones, BD de solo lectura, escritura atómica, lock, redacción; cuatro procesos que crean o migran la BD a la vez y migración fallida (B-023). |
 | `test_garmin_health.py` | Qué cuenta como dato, reparto por días, rangos, repetición de los recientes, `--recheck`, respuestas más pobres, errores por tipo, cortes, permisos, `verify`/`backup`/`status`; tipo denegado que se recupera al volver el acceso (B-021). |
@@ -931,6 +931,7 @@ editor marca `garminconnect` como no instalado.
 | Comprobación local con `scripts/check.sh` (F-057) | GitHub es una copia (F-042): se comprueba aquí antes de fusionar. Reglas en `pyproject.toml`: Ruff sin formato ni longitud de línea, y mypy estricto en `trail_harvest/`. |
 | Resumen: comparar los identificadores de antes y después (F-052) | Las fechas de descarga cambian con `--full`; los identificadores, no. |
 | Datos distintos: aviso aparte, una vez por diferencia (F-058) | Decisión del usuario. Se anota en `sync_state`, sin migración, y se marca solo si el aviso ha salido por algún canal. Sin nombres ni apertura, que cambian de forma normal. Comprobado con el histórico real de Chess.com y Lichess (2026-12-31): 1.664 partidas, ninguna diferencia. |
+| Garmin y Strava: cada fuente se compara solo consigo misma (F-058) | Decisión del usuario: `sync` guarda lo de cada fuente tal cual y el enlace no cambia ninguna; decidir qué dato es más fiable es cosa de la consolidación (F-034). Se comparan las conocidas que devuelve el listado (`ListingResult.known`), sin peticiones de más. Comprobado con el histórico real (2026-12-31): 870 de Garmin y 1.202 de Strava, ninguna diferencia. |
 | Chess.com: el fichero del mes lleva la versión guardada de una partida que cambia (F-058) | Si no, el fichero y la BD dirían cosas distintas, como en FICS (B-022). Solo entonces deja de ser la respuesta tal cual. |
 | Resumen: puntuación final según la plataforma (F-052) | `my_rating` es la de después de la partida en Chess.com y la de antes en Lichess (se suma `ratingDiff`) y FICS (no da la final: se omite). |
 | `s3`: lee la carpeta de datos, no el destino de `backup` (F-051) | Decisión del usuario: el USB no siempre está conectado. Incluye también lo consolidado. |

@@ -3,19 +3,25 @@
 from __future__ import annotations
 
 import json
+import random
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from trail_harvest import cli, notify
+from trail_harvest.collectors.garmin.models import SyncOptions as GarminOptions
+from trail_harvest.collectors.garmin.sync import run_sync as garmin_sync
 from trail_harvest.common import db, differences
 from trail_harvest.common.differences import Difference, moves
 from trail_harvest.config import Config, NotifyConfig
 
 from .chesscom_fakes import ME, FakeChesscom, cc_game, run_chesscom
+from .conftest import FakeClock, FakeSleep, FakeSource, make_activity
 from .fics_fakes import FakeFics, fics_game, run_fics
 from .lichess_fakes import FakeLichess, run_lichess
 from .lichess_fakes import game as li_game
+from .strava_fakes import FakeStrava, run_strava, strava_activity
 from .test_notify import TELEGRAM, FakeTelegram
 
 
@@ -151,3 +157,96 @@ def test_long_list_is_cut() -> None:
     outcome = notify.SourceOutcome("fics", 0, 0, "ok", differences=tuple(f"partida {n}" for n in range(9)))
     body = notify.build_message([outcome])[1]
     assert "partida 4" in body and "partida 5" not in body and "… y 4 más" in body
+
+
+# ---- actividades de Garmin y Strava ------------------------------------------------ #
+
+GARMIN_ID, STRAVA_ID = "111", "222"
+
+
+def garmin_item(**changes: Any) -> dict[str, Any]:
+    return make_activity(int(GARMIN_ID), "2026-03-02", hour=9) | changes
+
+
+def strava_item(**changes: Any) -> dict[str, Any]:
+    return strava_activity(int(STRAVA_ID), "2026-03-02T08:00:00Z", external_id=f"garmin_push_{GARMIN_ID}") | changes
+
+
+def run_garmin(data_dir: Path, *items: dict[str, Any], **options: Any) -> Any:
+    opts = GarminOptions(data_dir=data_dir, **options)
+    return garmin_sync(opts, lambda: FakeSource(list(items)), sleep=FakeSleep(), clock=FakeClock(), rng=random.Random(1))
+
+
+def rows(data_dir: Path) -> list[tuple[Any, ...]]:
+    conn = db.connect(db.db_path(data_dir), readonly=True)
+    try:
+        return [
+            *map(tuple, conn.execute("SELECT * FROM activities ORDER BY source, activity_id")),
+            *map(tuple, conn.execute("SELECT * FROM activity_links")),
+        ]
+    finally:
+        conn.close()
+
+
+@pytest.fixture
+def linked(data_dir: Path) -> Path:
+    """La misma actividad en Garmin y, copiada, en Strava."""
+    run_garmin(data_dir, garmin_item())
+    assert run_strava(data_dir, FakeStrava([strava_item()])).linked == 1
+    return data_dir
+
+
+def test_linked_activities_are_only_compared_with_their_own_source(linked: Path) -> None:
+    """Strava redondea, recorta o renombra su copia: mientras cada una siga igual en su web, no hay nada que avisar."""
+    run_strava(linked, FakeStrava([strava_item()]))
+    run_garmin(linked, garmin_item())
+    assert pending(linked, "garmin") == pending(linked, "strava") == {}
+
+    before = rows(linked)
+    run_strava(linked, FakeStrava([strava_item(distance=9000.0)]))
+    assert pending(linked, "strava") == {"222": "actividad 222 (2026-03-02) · cambios: la distancia"}
+    assert pending(linked, "garmin") == {}
+    run_garmin(linked, garmin_item(duration=1800.0, activityName="Otra"))
+    assert pending(linked, "garmin") == {"111": "actividad 111 (2026-03-02) · cambios: la duración, el nombre"}
+    assert rows(linked) == before  # ni las actividades ni el enlace cambian
+
+
+@pytest.mark.parametrize(
+    ("change", "label"),
+    [
+        ({"startTimeGMT": "2026-03-02 08:30:00"}, "la fecha"),
+        ({"startTimeLocal": "2026-03-02 09:30:00"}, "la hora local"),
+        ({"distance": 10002.0}, "la distancia"),
+        ({"activityType": {"typeKey": "cycling"}}, "el deporte"),
+        ({"distance": 10000.4, "duration": 3599.5}, None),  # redondeo
+        ({"distance": None, "calories": 500}, None),  # deja de darlo, u otro dato
+    ],
+)
+def test_what_counts_as_a_difference(data_dir: Path, change: dict[str, Any], label: str | None) -> None:
+    run_garmin(data_dir, garmin_item())
+    run_garmin(data_dir, garmin_item(**change))
+    expected = {"111": f"actividad 111 (2026-03-02) · cambios: {label}"} if label else {}
+    assert pending(data_dir, "garmin") == expected
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_activity_difference_is_reported_once_and_forgotten_if_it_is_undone(data_dir: Path, full: bool) -> None:
+    run_garmin(data_dir, garmin_item())
+    run_garmin(data_dir, garmin_item(distance=1.0), full=full)
+    conn = db.connect(db.db_path(data_dir))
+    with conn:
+        differences.mark_notified(conn, "garmin", ["111"])
+    conn.close()
+    run_garmin(data_dir, garmin_item(distance=1.0), full=full)
+    assert pending(data_dir, "garmin") == {}
+    run_garmin(data_dir, garmin_item(distance=2.0), full=full)  # cambia otra vez
+    assert list(pending(data_dir, "garmin")) == ["111"]
+    run_garmin(data_dir, garmin_item(), full=full)
+    assert pending(data_dir, "garmin") == {}
+
+
+def test_dry_run_only_shows_the_difference(data_dir: Path, caplog: pytest.LogCaptureFixture) -> None:
+    run_garmin(data_dir, garmin_item())
+    run_garmin(data_dir, garmin_item(distance=1.0), dry_run=True)
+    assert "la distancia (según Garmin); se conserva lo guardado" in caplog.text
+    assert pending(data_dir, "garmin") == {}

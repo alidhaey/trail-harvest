@@ -17,7 +17,7 @@ de git (`v0.7.0`).
 
 Esquema de la BD: 4.
 
-- Avisa si falla `consolidate`, si `config.toml` no es válido, si una partida guardada no coincide con la web, o si alguien cambia un fichero en el bucket.
+- Avisa si falla `consolidate`, si `config.toml` no es válido, si una partida o actividad guardada no coincide con su web, o si alguien cambia un fichero en el bucket.
 - `s3 --verify` descarga la copia y comprueba que se puede recuperar.
 - Los avisos recuerdan `verify` (30 días) y `s3 --verify` (180 días).
 - La carpeta de datos se crea solo para su usuario.

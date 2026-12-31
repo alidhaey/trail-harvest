@@ -25,6 +25,7 @@ MAX_PAGES = 2000
 @dataclass
 class ListingResult:
     new: list[RemoteActivity] = field(default_factory=list)
+    known: list[RemoteActivity] = field(default_factory=list)  # las ya guardadas que se han vuelto a ver (F-058)
     pages: int = 0
     next_start: int = 0
     reached_known: bool = False  # parada incremental
@@ -83,6 +84,7 @@ def list_new_activities(
                 result.reached_known = True
                 break
             if is_old:
+                result.known.append(activity)
                 continue
             if activity.in_range(since, until):
                 page_new.append(activity)

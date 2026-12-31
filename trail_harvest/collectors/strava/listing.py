@@ -42,6 +42,7 @@ GARMIN_ORIGINAL_FORMATS = ("original_zip", "original_fit", "original_gpx", "orig
 @dataclass
 class ListingResult:
     new: list[RemoteActivity] = field(default_factory=list)
+    known: list[RemoteActivity] = field(default_factory=list)  # las ya guardadas que se han vuelto a ver (F-058)
     pages: int = 0
     exhausted: bool = False  # se llegó al final del histórico
 
@@ -101,6 +102,7 @@ def list_new_activities(
                 stop = True
                 break
             if a.activity_id in known:
+                result.known.append(a)
                 continue
             if a.in_range(since, until):
                 page_new.append(a)

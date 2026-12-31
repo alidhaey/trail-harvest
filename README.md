@@ -1277,6 +1277,12 @@ por los dos. Se configura una vez, en una terminal:
     partida live/123 (2026-12-20) · cambios: el resultado
   ```
 
+  Con las actividades de Garmin y Strava, igual: fecha, distancia, duración,
+  deporte y nombre. **Cada fuente se compara solo consigo misma**: que la copia
+  de Strava no sea igual que la original de Garmin es normal y no se avisa, y
+  enlazarlas no cambia ninguna de las dos. Se comparan las de los últimos 30
+  días; con `--full`, todas.
+
   Se avisa una vez por diferencia, y otra si la web la vuelve a cambiar. Solo
   se comparan las partidas que se vuelven a pedir: en Chess.com, el mes
   abierto; en FICS, el año abierto; en Lichess, casi ninguna. Para repasarlas
