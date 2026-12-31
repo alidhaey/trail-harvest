@@ -1564,6 +1564,7 @@ datos tarda unos segundos (hay que leer ~330 MB para el sha256).
 | Qué | Comprobación |
 |---|---|
 | BD | Versión del esquema, `quick_check` (`integrity_check` con `--full`) y `foreign_key_check`. |
+| Permisos | Que solo tu usuario puede entrar en la carpeta de datos. |
 | Ficheros (`files`) | Que existen y que coinciden el tamaño y el sha256 registrados (sin sha256 con `--quick`). |
 | Actividades | Carpeta de las descargadas; original de Garmin; detalle (`activity.json`) de las exclusivas de Strava; errores que `sync` ya no reintenta (5 intentos); pendientes. |
 | Enlaces Strava → Garmin | Que la de Garmin tiene el original, que cada actividad de Strava tiene un solo enlace y que las reglas actuales lo seguirían creando (los `manual` no se recalculan). |
@@ -1784,6 +1785,12 @@ Los ejemplos de `deploy/systemd/` y los datos no se tocan.
 ---
 
 ## Contrato de datos (para la app lectora)
+
+- **Permisos:** la carpeta de datos se crea con `0700`, así que solo la puede
+  leer tu usuario. Si ya existía no se cambia: `verify` avisa si otros pueden
+  entrar, y se cierra con `chmod 700 <carpeta>`. Si la app lectora se ejecuta
+  con otro usuario, dale acceso tú (por ejemplo, con un grupo y `0750`);
+  `verify` seguirá avisando, sin que cuente como error.
 
 ### Layout de ficheros
 

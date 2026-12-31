@@ -18,6 +18,7 @@ Comprueba:
 - **Enlaces** Strava → Garmin: que el destino tiene original, que cada
   actividad de Strava tiene uno solo y que las reglas actuales
   (``find_garmin_duplicate``) lo seguirían creando.
+- **Permisos**: que la carpeta de datos solo la puede abrir su dueño (F-055).
 - **Datos de salud**: que el fichero de cada día está, no ha cambiado y solo
   lo puede leer su dueño.
 - **Huérfanos** en ``garmin/`` y ``strava/``: ficheros que no están en
@@ -39,6 +40,7 @@ import fcntl
 import hashlib
 import json
 import os
+import shlex
 import sqlite3
 import sys
 from collections import Counter, defaultdict
@@ -613,6 +615,9 @@ def verify(
     if not path.is_file():
         raise VerifyError(f"no hay BD en {data_dir} ({db.DB_FILENAME})")
 
+    if data_dir.stat().st_mode & 0o077:
+        report.add(WARNING, "data_dir.permissions", "otros usuarios del equipo pueden entrar en la carpeta de datos "
+                   f"(debería ser 700): chmod 700 {shlex.quote(str(data_dir))}")  # fmt: skip
     held = held_locks(data_dir)
     for lock in held:
         report.add(WARNING, "lock.held", "hay una ejecución en curso: lo que esté escribiendo puede salir como "

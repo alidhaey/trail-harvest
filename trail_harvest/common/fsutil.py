@@ -15,6 +15,16 @@ from typing import Any
 TMP_SUFFIX = ".tmp"
 
 
+def make_private_dir(path: Path) -> None:
+    """Crea la carpeta de datos, solo para su dueño (``0700``), si no existe (F-055).
+
+    Basta con cerrar la carpeta raíz: nadie más llega a lo que hay dentro. Si
+    ya existe no se le cambian los permisos: puede estar compartida a
+    propósito. ``verify`` avisa.
+    """
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+
 def _fsync_dir(directory: Path) -> None:
     """Persiste en disco la entrada de directorio tras un rename."""
     with contextlib.suppress(OSError):
@@ -94,7 +104,7 @@ class RunLock:
         self._fd: int | None = None
 
     def acquire(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        make_private_dir(self.path.parent)
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

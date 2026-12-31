@@ -203,13 +203,14 @@ cuenta de Garmin (ZIP) podría traerlas todas.
       respuestas de la API.
 
 ### F-055 · Carpeta de datos legible solo por su usuario
-- Estado: idea · Creada: 2026-12-31 · Origen: auditoría (R-11)
+- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-11) · Rama: `feature/F-055-carpeta-privada`
 
 Salud ya usa `0600`, pero los recorridos, la BD y los logs dependen de la
 `umask`: con la habitual (022), otros usuarios del equipo pueden leerlos.
-- [ ] Crear la carpeta de datos con `0700`.
-- [ ] Que `verify` lo compruebe, y decidir qué hacer con las carpetas que ya
-      existen.
+- [x] Crear la carpeta de datos con `0700`.
+- [x] Que `verify` lo compruebe. Las carpetas que ya existen no se cambian
+      solas: `verify` avisa y da el comando.
+- [ ] Integrar en `main`.
 
 ### F-056 · Comprobar el contenido de la réplica en S3
 - Estado: idea · Creada: 2026-12-31 · Origen: auditoría (R-14)

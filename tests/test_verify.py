@@ -64,6 +64,7 @@ def make_data_dir(tmp_path: Path) -> Path:
     Strava enlazada a la de Garmin, una partida de cada fuente de ajedrez con
     su fichero mensual y el ``chess.pgn`` consolidado al día."""
     data = tmp_path / "data"
+    data.mkdir(mode=0o700)
     files = {
         f"{GARMIN_DIR}/original.fit": b"FIT" + bytes(range(256)) * 4,
         f"{GARMIN_DIR}/summary.json": b'{"activityId": 111}\n',
@@ -350,7 +351,7 @@ def test_schema_newer_stops(data: Path) -> None:
 
 def test_older_schema_warns_and_checks_what_exists(tmp_path: Path) -> None:
     data = tmp_path / "data"
-    data.mkdir()
+    data.mkdir(mode=0o700)
     conn = sqlite3.connect(db.db_path(data))
     conn.executescript(db.MIGRATIONS[0] + "PRAGMA user_version = 1;")
     conn.close()
@@ -451,3 +452,12 @@ def test_held_lock_without_proc_locks(data: Path, monkeypatch: pytest.MonkeyPatc
 def test_only_a_complete_check_is_recorded(data: Path, extra: list[str], recorded: bool) -> None:
     run(data, *extra)
     assert (verify.last_verified(data) is not None) == recorded
+
+
+@pytest.mark.parametrize(("mode", "warned"), [(0o700, False), (0o750, True), (0o755, True), (0o701, True)])
+def test_data_folder_open_to_others_is_a_warning(data: Path, mode: int, warned: bool) -> None:
+    data.chmod(mode)
+    found = [f for f in verify.verify(data).findings if f.check == "data_dir.permissions"]
+    assert bool(found) == warned and all(f"chmod 700 {data}" in f.message for f in found)
+    assert run(data) == 0 and run(data, "--strict") == int(warned)
+    assert data.stat().st_mode & 0o777 == mode  # solo avisa

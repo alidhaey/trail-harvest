@@ -8,6 +8,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
+from .fsutil import make_private_dir
+
 _REDACTIONS: list[tuple[re.Pattern[str], str]] = [
     # JWT (tokens DI / JWT_WEB / bearer de la Personal API)
     (re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]*"), "[REDACTED-JWT]"),
@@ -85,7 +87,8 @@ def setup_logging(
 
     log_path: Path | None = None
     if log_dir is not None:
-        log_dir.mkdir(parents=True, exist_ok=True)
+        make_private_dir(log_dir.parent)  # la carpeta de datos: a veces lo primero que se crea es el log
+        log_dir.mkdir(exist_ok=True)
         log_path = log_dir / f"{name}-{date.today().isoformat()}.log"
         file_handler = logging.FileHandler(log_path, encoding="utf-8")
         file_handler.setLevel(logging.DEBUG)

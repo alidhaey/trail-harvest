@@ -21,6 +21,8 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+from .fsutil import make_private_dir
+
 DB_FILENAME = "trail-harvest.db"
 BUSY_TIMEOUT_S = 30.0  # lo que se espera a que otro recolector termine de escribir
 
@@ -199,7 +201,7 @@ def connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
         flags = "mode=ro" if wal.exists() else "mode=ro&immutable=1"
         conn = sqlite3.connect(f"file:{path}?{flags}", uri=True)
     else:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        make_private_dir(path.parent)
         conn = sqlite3.connect(path, timeout=BUSY_TIMEOUT_S)
         # WAL: la app puede leer mientras el recolector escribe.
         _use_wal(conn)

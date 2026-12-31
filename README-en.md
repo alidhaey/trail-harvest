@@ -1611,6 +1611,7 @@ to read ~330 MB for the sha256).
 | What | Check |
 |---|---|
 | Database | Schema version, `quick_check` (`integrity_check` with `--full`) and `foreign_key_check`. |
+| Permissions | Only your user can enter the data folder. |
 | Files (`files`) | They exist and their size and sha256 match what was recorded (no sha256 with `--quick`). |
 | Activities | Folder of the downloaded ones; Garmin original; detail (`activity.json`) of Strava exclusives; errors `sync` no longer retries (5 attempts); pending ones. |
 | Strava → Garmin links | The Garmin activity has its original, each Strava activity has a single link and the current rules would still create it (`manual` links are not recomputed). |
@@ -1832,6 +1833,12 @@ The examples in `deploy/systemd/` and the data are not touched.
 ---
 
 ## Data contract (for the reader app)
+
+- **Permissions:** the data folder is created with `0700`, so only your user
+  can read it. If it already existed it is not changed: `verify` warns if others
+  can enter, and `chmod 700 <folder>` closes it. If the reader app runs as
+  another user, give it access yourself (for example, with a group and `0750`);
+  `verify` will keep warning, without counting it as an error.
 
 ### File layout
 

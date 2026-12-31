@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import multiprocessing
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ from trail_harvest.common.fsutil import (
     atomic_write_bytes,
     remove_stale_tmp,
 )
-from trail_harvest.common.logging_setup import RedactingFilter, redact
+from trail_harvest.common.logging_setup import RedactingFilter, redact, setup_logging
 
 
 def test_migrate_sets_user_version_and_is_idempotent(tmp_path: Path) -> None:
@@ -125,3 +126,33 @@ def test_failed_migration_leaves_the_previous_version(tmp_path: Path, monkeypatc
     assert db.get_schema_version(conn) == 1
     assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'half'").fetchone()
     conn.close()
+
+
+# ---- carpeta de datos privada (F-055) -------------------------------------------- #
+
+
+@pytest.mark.parametrize("first", ["log", "db", "lock"])
+def test_new_data_folder_is_private_whatever_creates_it(tmp_path: Path, first: str) -> None:
+    data = tmp_path / "parent" / "data"
+    old = os.umask(0o022)
+    try:
+        if first == "log":
+            setup_logging(verbose=False, log_dir=data / "logs")
+            setup_logging(verbose=False, log_dir=None)  # cierra el fichero
+        elif first == "db":
+            db.connect(db.db_path(data)).close()
+        else:
+            with RunLock(data / ".lock"):
+                pass
+    finally:
+        os.umask(old)
+    assert data.stat().st_mode & 0o777 == 0o700
+    assert data.parent.stat().st_mode & 0o777 == 0o755
+
+
+def test_existing_data_folder_keeps_its_permissions(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    data.chmod(0o750)
+    db.connect(db.db_path(data)).close()
+    assert data.stat().st_mode & 0o777 == 0o750

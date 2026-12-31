@@ -207,12 +207,14 @@ Garmin account export (ZIP) could bring them all.
       the API responses.
 
 ### F-055 · Data folder readable only by its user
-- Status: idea · Created: 2026-12-31 · Origin: audit (R-11)
+- Status: in progress · Created: 2026-12-31 · Origin: audit (R-11) · Branch: `feature/F-055-carpeta-privada`
 
 Health already uses `0600`, but tracks, the DB and logs depend on the `umask`:
 with the usual one (022), other users of the computer can read them.
-- [ ] Create the data folder with `0700`.
-- [ ] Have `verify` check it, and decide what to do with existing folders.
+- [x] Create the data folder with `0700`.
+- [x] Make `verify` check it. Existing folders are not changed automatically:
+      `verify` warns and gives the command.
+- [ ] Merge into `main`.
 
 ### F-056 · Check the content of the S3 replica
 - Status: idea · Created: 2026-12-31 · Origin: audit (R-14)

@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Protocol, TypeVar
 
 from . import db
-from .fsutil import RunLock
+from .fsutil import RunLock, make_private_dir
 from .pacing import (
     DEFAULT_RATE_LIMIT_POLICY,
     DEFAULT_SERVER_POLICY,
@@ -488,7 +488,7 @@ def _run_real(
 ) -> RunResult:
     options = collector.options
     started = clock()
-    options.data_dir.mkdir(parents=True, exist_ok=True)
+    make_private_dir(options.data_dir)
     result = collector.new_result("sync")
 
     with RunLock(options.data_dir / collector.lock_filename):
