@@ -20,7 +20,7 @@ Statuses: **done** · **pending** (with its position in the TODO) ·
 
 Order of [TODO-en.md](TODO-en.md); the user decides it.
 
-First, the open bugs, in the order of the TODO: B-019 to B-023. Then:
+First, the open bugs, in the order of the TODO: B-021 to B-023. Then:
 
 1. F-054 · Also notify the failures that go unnoticed today.
 2. F-042 · Continuous integration (GitHub Actions).
@@ -89,8 +89,8 @@ First, the open bugs, in the order of the TODO: B-019 to B-023. Then:
 | Faster `backup` on slow destinations (USB, network) | pending (7) | F-044 |
 | The copied DB may refer to files that are not in the copy | done | B-015 |
 | `backup` and `s3` do not report a missing recorded original | done | B-016 |
-| `s3` uploads the DB even if a local file could not be read | pending (bug) | B-019 |
-| A full disk can leave the `backup` mirror without a file | pending (bug) | B-020 |
+| `s3` uploads the DB even if a local file could not be read | done | B-019 |
+| A full disk can leave the `backup` mirror without a file | done | B-020 |
 | Data folder readable only by its user | pending (10) | F-055 |
 | Check the content of the S3 replica | pending (11) | F-056 |
 

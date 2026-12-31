@@ -1219,3 +1219,30 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
 - Corrección: por hora no se enlazan dos deportes conocidos de familias
   distintas, ni con el mismo segundo; la de Strava se descarga. Por
   `external_id` no cambia nada. 7 tests nuevos.
+
+### B-019 · `s3` sube la BD aunque un fichero local no se haya podido leer
+- Cerrada: 2026-12-31 · Rama: `fix/B-019-B-020-copias-fallos` · Commit: `e6fe389`
+
+- Síntoma: la BD del bucket cita un fichero que no está. El código es 1 y se
+  avisa.
+- Cómo reproducirlo: un error de lectura en un original que aún no está en el
+  bucket.
+- Causa: un `OSError` local no para la réplica, a diferencia de un error de
+  S3; contradice la garantía escrita en `s3.py`.
+- Además: si el fichero ya no se podía leer al hacer el plan, `backup` y `s3`
+  se paraban enteros y no copiaban nada.
+- Corrección: un fichero ilegible se nombra, se dice si la copia lo tiene, se
+  copia lo demás (también la BD, como en B-016) y el código es 1. Corregida la
+  garantía escrita en `s3.py`. 3 tests nuevos.
+
+### B-020 · Un disco lleno puede dejar el espejo de `backup` sin un fichero
+- Cerrada: 2026-12-31 · Rama: `fix/B-019-B-020-copias-fallos` · Commit: `e6fe389`
+
+- Síntoma: falta un fichero en `files/` y `sha256sum -c` falla. La versión
+  anterior está en `versions/` y la siguiente copia lo corrige.
+- Cómo reproducirlo: que el disco se llene al sustituir un fichero que ha
+  cambiado.
+- Causa: la versión anterior se mueve antes de escribir la nueva; el README
+  dice que un disco lleno no deja nada a medias.
+- Corrección: la versión anterior se copia a `versions/` en vez de moverse, y
+  el fichero nuevo la sustituye de una vez. 1 test nuevo.

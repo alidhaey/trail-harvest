@@ -1253,3 +1253,30 @@ Found and fixed during development, before the commit indicated.
 - Fix: two known sports of different families are never linked by time, not
   even with the same second; the Strava one is downloaded. Nothing changes for
   `external_id`. 7 new tests.
+
+### B-019 · `s3` uploads the DB even if a local file could not be read
+- Closed: 2026-12-31 · Branch: `fix/B-019-B-020-copias-fallos` · Commit: `e6fe389`
+
+- Symptom: the DB in the bucket refers to a file that is not there. The code
+  is 1 and it is notified.
+- How to reproduce it: a read error on an original that is not yet in the
+  bucket.
+- Cause: a local `OSError` does not stop the replica, unlike an S3 error; it
+  contradicts the guarantee written in `s3.py`.
+- Also: if the file could not be read when making the plan, `backup` and `s3`
+  stopped completely and copied nothing.
+- Fix: an unreadable file is named, the copy says whether it has it, everything
+  else is copied (the DB included, as in B-016) and the code is 1. The guarantee
+  written in `s3.py` is corrected. 3 new tests.
+
+### B-020 · A full disk can leave the `backup` mirror without a file
+- Closed: 2026-12-31 · Branch: `fix/B-019-B-020-copias-fallos` · Commit: `e6fe389`
+
+- Symptom: a file is missing from `files/` and `sha256sum -c` fails. The
+  previous version is in `versions/` and the next copy fixes it.
+- How to reproduce it: have the disk fill up while replacing a file that has
+  changed.
+- Cause: the previous version is moved before the new one is written; the
+  README says a full disk leaves nothing half done.
+- Fix: the previous version is copied to `versions/` instead of moved, and the
+  new file replaces it in one step. 1 new test.
