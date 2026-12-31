@@ -69,6 +69,18 @@ is something new or a failure (configurable).
 - [x] Try it with a real bot: Telegram, 2026-12-29 (test message and `sync` notifications).
 - [ ] Try it with a real email account.
 
+### F-054 · Also notify the failures that go unnoticed today
+- Status: idea · Created: 2026-12-31 · Origin: audit (R-08)
+
+Today only `sync` and `s3` notify. If `consolidate` fails or refuses, or if
+`config.toml` is not valid, it only stays in the log. Nor is it noticed if
+trail-harvest stops running.
+- [ ] Notify if `consolidate` fails.
+- [ ] Notify if the configuration is not valid: it cannot depend on
+      `config.toml`.
+- [ ] Decide how to report that it has not run for days, and whether `verify`
+      should run by itself now and then.
+
 ### F-042 · Continuous integration (GitHub Actions)
 - Status: idea · Created: 2026-12-23 · Origin: external technical review
 
@@ -194,6 +206,146 @@ Garmin account export (ZIP) could bring them all.
 - [ ] Decide how to store it next to `garmin/health/` without mixing it with
       the API responses.
 
+### F-055 · Data folder readable only by its user
+- Status: idea · Created: 2026-12-31 · Origin: audit (R-11)
+
+Health already uses `0600`, but tracks, the DB and logs depend on the `umask`:
+with the usual one (022), other users of the computer can read them.
+- [ ] Create the data folder with `0700`.
+- [ ] Have `verify` check it, and decide what to do with existing folders.
+
+### F-056 · Check the content of the S3 replica
+- Status: idea · Created: 2026-12-31 · Origin: audit (R-14)
+
+The replica trusts `index.json` and the size: it does not see an object
+changed from outside with the same size.
+- [ ] An optional `s3 --verify` that compares the sha256 stored by S3.
+
+### F-057 · Reproducible installation and published versions
+- Status: idea · Created: 2026-12-31 · Origin: audit (R-15)
+
+Dependencies only have a minimum version and there are no tags or releases.
+The CI part is in F-042.
+- [ ] A file with the tested versions of the dependencies.
+- [ ] One tag per version.
+- [ ] A local script with tests, linter and types, whether or not F-042 uses
+      it later.
+
 ## Bugs
 
-_(None open.)_
+### B-014 · The incremental listing misses old activities uploaded late
+- Status: refined · Created: 2026-12-31 · Origin: audit (R-04)
+
+- Symptom: an activity older than the last known one is not downloaded, and
+  nothing says so.
+- How to reproduce it: sync; then upload an older activity to Garmin or Strava
+  (a watch that syncs late, an import) → `sync` finds 0 new ones. `sync
+  --full` does bring it.
+- Cause: without `--full`, both the Garmin and the Strava listing stop at the
+  first known activity.
+- [ ] Always list an overlap window again; decide how long (30 days?).
+- [ ] Decide whether a periodic `--full` is also worthwhile, for older ones.
+- [ ] Explain it in the README.
+
+### B-015 · The copied DB may refer to files that are not in the copy
+- Status: refined · Created: 2026-12-31 · Origin: audit (R-02)
+
+- Symptom: `backup` and `s3` exit with code 0, but their DB records a file
+  that was not copied. The next copy fixes it.
+- How to reproduce it: have `sync` record a file between the plan and the DB
+  snapshot.
+- Cause: the file plan is made before the snapshot, and `sync` shares no lock
+  with the copies.
+- [ ] Take the snapshot first, read the sha256 from it and then make the plan.
+
+### B-016 · `backup` and `s3` do not report a missing recorded original
+- Status: refined · Created: 2026-12-31 · Origin: audit (R-03)
+
+- Symptom: a file the DB considers downloaded is missing on disk and the copy
+  exits with code 0. `verify` does detect it, but does not run by itself.
+- How to reproduce it: delete a recorded original → `backup` or `s3`.
+- Cause: the plan walks the disk and does not compare it with the list of
+  recorded files.
+- [ ] Name the missing ones and exit with code 1, saying whether the copy
+      already has them.
+
+### B-017 · A bad Chess.com response replaces the good monthly file
+- Status: refined · Created: 2026-12-31 · Origin: audit (R-06)
+
+- Symptom: the raw file of the month ends up unreadable or empty. The games
+  are still in the DB. If the month comes back empty, the code is 0.
+- How to reproduce it: an already downloaded month that answers HTTP 200 with
+  HTML, or with `{"games":[]}`.
+- Cause: `_store` writes the response without checking that it can be read and
+  loses no games.
+- [ ] Do not replace the file if the response is unreadable or lacks games it
+      already had; code 1.
+
+### B-018 · Strava is taken as a Garmin duplicate without comparing the sport
+- Status: refined · Created: 2026-12-31 · Origin: audit (R-05)
+
+- Symptom: two different activities that start at the same time are linked,
+  and the Strava one is not downloaded. No real case is known.
+- How to reproduce it: a run in Garmin and a ride in Strava, with starts less
+  than 2 s apart, or 60 s if the duration is similar or unknown.
+- Cause: only the ±15 min window requires the same sport (B-008).
+- [ ] Do not link by time if both sports are known and belong to different
+      families.
+- [ ] First review the 322 existing links by time. Related to F-039.
+
+### B-019 · `s3` uploads the DB even if a local file could not be read
+- Status: refined · Created: 2026-12-31 · Origin: audit (R-09)
+
+- Symptom: the DB in the bucket refers to a file that is not there. The code
+  is 1 and it is notified.
+- How to reproduce it: a read error on an original that is not yet in the
+  bucket.
+- Cause: a local `OSError` does not stop the replica, unlike an S3 error; it
+  contradicts the guarantee written in `s3.py`.
+- [ ] Do not upload the DB if it refers to something missing from the bucket.
+
+### B-020 · A full disk can leave the `backup` mirror without a file
+- Status: refined · Created: 2026-12-31 · Origin: audit (R-07)
+
+- Symptom: a file is missing from `files/` and `sha256sum -c` fails. The
+  previous version is in `versions/` and the next copy fixes it.
+- How to reproduce it: have the disk fill up while replacing a file that has
+  changed.
+- Cause: the previous version is moved before the new one is written; the
+  README says a full disk leaves nothing half done.
+- [ ] Write the new file first, or put the previous one back if it fails.
+
+### B-021 · An old health day with no answer is never requested again
+- Status: refined · Created: 2026-12-31 · Origin: audit (R-10)
+
+- Symptom: a value stays as `no_data` or `unavailable` even if Garmin has it.
+  `--recheck` solves it; what is already stored is protected.
+- How to reproduce it: have Garmin answer empty or 403 for an old day, and
+  answer correctly later.
+- Cause: settled days are not reviewed, whatever the reason the value is
+  missing.
+- [ ] Request the `unavailable` ones again; decide how often to review the
+      `no_data` ones.
+
+### B-022 · FICS: the file and the DB may have different moves
+- Status: refined · Created: 2026-12-31 · Origin: audit (R-12)
+
+- Symptom: the monthly PGN has the new version of a game and the DB, the
+  previous one. `verify` does not see it.
+- How to reproduce it: have ficsgames.org return the same game with other
+  moves.
+- Cause: `merge_pgn` replaces by identifier and the DB ignores known games;
+  `verify` only compares identifiers.
+- [ ] Decide which version prevails.
+- [ ] Have `verify` compare the content too.
+
+### B-023 · Two collectors at once cannot create or migrate the DB
+- Status: refined · Created: 2026-12-31 · Origin: audit (R-13)
+
+- Symptom: one fails with "table activities already exists". No data is
+  damaged, and `sync --all` is not affected because it runs in order.
+- How to reproduce it: launch two collectors by hand on a new DB or one with
+  an earlier schema.
+- Cause: each collector has its own lock, and `migrate` reads the version
+  before opening the transaction.
+- [ ] Open with `BEGIN IMMEDIATE` and read the version again inside.

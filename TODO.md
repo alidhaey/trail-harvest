@@ -64,6 +64,18 @@ novedades o fallos (configurable).
 - [x] Probar con un bot real: Telegram, 2026-12-29 (prueba y avisos de `sync`).
 - [ ] Probar con una cuenta de correo real.
 
+### F-054 · Avisar también de los fallos que hoy pasan en silencio
+- Estado: idea · Creada: 2026-12-31 · Origen: auditoría (R-08)
+
+Hoy solo avisan `sync` y `s3`. Si `consolidate` falla o se niega, o si
+`config.toml` no es válido, solo queda en el log. Tampoco se nota si
+trail-harvest deja de ejecutarse.
+- [ ] Aviso si falla `consolidate`.
+- [ ] Aviso si la configuración no es válida: no puede depender de
+      `config.toml`.
+- [ ] Decidir cómo avisar de que lleva días sin ejecutarse, y si `verify` debe
+      lanzarse solo de vez en cuando.
+
 ### F-042 · Integración continua (GitHub Actions)
 - Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
 
@@ -191,6 +203,151 @@ cuenta de Garmin (ZIP) podría traerlas todas.
 - [ ] Decidir cómo guardarlo junto a `garmin/health/` sin mezclarlo con las
       respuestas de la API.
 
+### F-055 · Carpeta de datos legible solo por su usuario
+- Estado: idea · Creada: 2026-12-31 · Origen: auditoría (R-11)
+
+Salud ya usa `0600`, pero los recorridos, la BD y los logs dependen de la
+`umask`: con la habitual (022), otros usuarios del equipo pueden leerlos.
+- [ ] Crear la carpeta de datos con `0700`.
+- [ ] Que `verify` lo compruebe, y decidir qué hacer con las carpetas que ya
+      existen.
+
+### F-056 · Comprobar el contenido de la réplica en S3
+- Estado: idea · Creada: 2026-12-31 · Origen: auditoría (R-14)
+
+La réplica se fía de `index.json` y del tamaño: no ve un objeto cambiado desde
+fuera con el mismo tamaño.
+- [ ] Un `s3 --verify` opcional que compare los sha256 que guarda S3.
+
+### F-057 · Instalación reproducible y versiones publicadas
+- Estado: idea · Creada: 2026-12-31 · Origen: auditoría (R-15)
+
+Las dependencias solo tienen versión mínima y no hay etiquetas ni versiones
+publicadas. La parte de CI está en F-042.
+- [ ] Un fichero con las versiones probadas de las dependencias.
+- [ ] Una etiqueta por versión.
+- [ ] Un script local con pruebas, linter y tipos, sirva o no después para
+      F-042.
+
 ## Bugs
 
-_(Ninguno abierto.)_
+### B-014 · El listado incremental no ve actividades antiguas subidas tarde
+- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-04)
+
+- Síntoma: una actividad anterior a la última conocida no se descarga, y nada
+  lo avisa.
+- Cómo reproducirlo: sincronizar; subir después a Garmin o a Strava una
+  actividad más antigua (un reloj que sincroniza tarde, una importación) →
+  `sync` encuentra 0 nuevas. `sync --full` sí la trae.
+- Causa: sin `--full`, el listado de Garmin y el de Strava paran en la primera
+  actividad conocida.
+- [ ] Volver a listar siempre una ventana de solape; decidir cuánta (¿30
+      días?).
+- [ ] Decidir si además conviene un `--full` periódico para lo más antiguo.
+- [ ] Explicarlo en el README.
+
+### B-015 · La BD copiada puede citar ficheros que no están en la copia
+- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-02)
+
+- Síntoma: `backup` y `s3` salen con código 0, pero su BD registra un fichero
+  que no se copió. La copia siguiente lo corrige.
+- Cómo reproducirlo: que `sync` registre un fichero entre el plan y la
+  instantánea de la BD.
+- Causa: el plan de ficheros se hace antes que la instantánea, y `sync` no
+  comparte lock con las copias.
+- [ ] Tomar primero la instantánea, leer de ella los sha256 y hacer después el
+      plan.
+
+### B-016 · `backup` y `s3` no avisan si falta un original registrado
+- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-03)
+
+- Síntoma: falta en disco un fichero que la BD da por descargado y la copia
+  sale con código 0. `verify` sí lo detecta, pero no se ejecuta solo.
+- Cómo reproducirlo: borrar un original registrado → `backup` o `s3`.
+- Causa: el plan recorre el disco y no lo compara con la lista de ficheros
+  registrados.
+- [ ] Nombrar los que faltan y salir con código 1, diciendo si la copia ya los
+      tiene.
+
+### B-017 · Una respuesta mala de Chess.com sustituye el fichero mensual bueno
+- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-06)
+
+- Síntoma: el fichero en bruto del mes queda ilegible o vacío. Las partidas
+  siguen en la BD. Si el mes llega vacío, el código es 0.
+- Cómo reproducirlo: un mes ya descargado que responda HTTP 200 con HTML, o
+  con `{"games":[]}`.
+- Causa: `_store` escribe la respuesta sin comprobar que se lee y que no
+  pierde partidas.
+- [ ] No sustituir el fichero si la respuesta es ilegible o le faltan partidas
+      que ya tenía; código 1.
+
+### B-018 · Strava se da por duplicada de Garmin sin comparar el deporte
+- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-05)
+
+- Síntoma: dos actividades distintas que empiezan a la vez se enlazan, y la de
+  Strava no se descarga. No se conoce ningún caso real.
+- Cómo reproducirlo: una carrera en Garmin y una salida en bici en Strava, con
+  menos de 2 s entre los inicios, o de 60 s si la duración es parecida o
+  desconocida.
+- Causa: solo la ventana de ±15 min exige el mismo deporte (B-008).
+- [ ] No enlazar por hora si se conocen los dos deportes y son de familias
+      distintas.
+- [ ] Revisar antes los 322 enlaces por hora existentes. Relacionada con
+      F-039.
+
+### B-019 · `s3` sube la BD aunque un fichero local no se haya podido leer
+- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-09)
+
+- Síntoma: la BD del bucket cita un fichero que no está. El código es 1 y se
+  avisa.
+- Cómo reproducirlo: un error de lectura en un original que aún no está en el
+  bucket.
+- Causa: un `OSError` local no para la réplica, a diferencia de un error de
+  S3; contradice la garantía escrita en `s3.py`.
+- [ ] No subir la BD si cita algo que no está en el bucket.
+
+### B-020 · Un disco lleno puede dejar el espejo de `backup` sin un fichero
+- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-07)
+
+- Síntoma: falta un fichero en `files/` y `sha256sum -c` falla. La versión
+  anterior está en `versions/` y la siguiente copia lo corrige.
+- Cómo reproducirlo: que el disco se llene al sustituir un fichero que ha
+  cambiado.
+- Causa: la versión anterior se mueve antes de escribir la nueva; el README
+  dice que un disco lleno no deja nada a medias.
+- [ ] Escribir antes el fichero nuevo, o devolver el anterior si falla.
+
+### B-021 · Un día de salud antiguo sin respuesta no se vuelve a pedir
+- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-10)
+
+- Síntoma: un dato queda como `no_data` o `unavailable` aunque Garmin lo
+  tenga. `--recheck` lo resuelve; lo ya guardado está protegido.
+- Cómo reproducirlo: que Garmin responda vacío o 403 al pedir un día antiguo,
+  y que después responda bien.
+- Causa: los días ya cerrados no se repasan, sea cual sea el motivo por el que
+  falta el dato.
+- [ ] Volver a pedir los `unavailable`; decidir cada cuánto repasar los
+      `no_data`.
+
+### B-022 · FICS: el fichero y la BD pueden tener jugadas distintas
+- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-12)
+
+- Síntoma: el PGN mensual tiene la versión nueva de una partida y la BD, la
+  anterior. `verify` no lo ve.
+- Cómo reproducirlo: que ficsgames.org devuelva la misma partida con otras
+  jugadas.
+- Causa: `merge_pgn` sustituye por identificador y la BD ignora las conocidas;
+  `verify` solo compara identificadores.
+- [ ] Decidir qué versión manda.
+- [ ] Que `verify` compare también el contenido.
+
+### B-023 · Dos recolectores a la vez no pueden crear o migrar la BD
+- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-13)
+
+- Síntoma: uno falla con «table activities already exists». No se dañan datos,
+  y `sync --all` no lo sufre porque va en orden.
+- Cómo reproducirlo: lanzar a mano dos recolectores sobre una BD nueva o de un
+  esquema anterior.
+- Causa: cada recolector tiene su lock, y `migrate` lee la versión antes de
+  abrir la transacción.
+- [ ] Abrir con `BEGIN IMMEDIATE` y volver a leer la versión dentro.
