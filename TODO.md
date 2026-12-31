@@ -75,15 +75,6 @@ por diferencia, y no cuenta como fallo. Se conserva siempre lo guardado.
 - [ ] Más adelante, Garmin y Strava: elegir qué campos merecen aviso (cambiar
       el nombre o el deporte es normal). Los datos de salud quedan fuera.
 
-### F-042 · Integración continua (GitHub Actions)
-- Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa
-
-pytest en la matriz de Python que admite `pyproject.toml`, Ruff (lint y
-formato), construcción e instalación de la rueda y prueba básica de la
-CLI. Permisos mínimos, sin secretos ni red hacia los proveedores. Antes,
-medir la cobertura de partida (sin umbral impuesto). GitHub es un espejo
-que se actualiza a mano (`origin` es el servidor propio).
-
 ### F-039 · Evidencias y confianza de los enlaces entre fuentes
 - Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa (B-008, B-009)
 
@@ -152,6 +143,9 @@ reescriben solo las actividades nuevas o cambiadas.
       enlazadas, todas Strava → Garmin (865 con `origin = garmin`, 1 sin
       origen conocido); 334 exclusivas de Strava (332 `polar`, 2
       `runtastic`), donde Strava es la única fuente.
+- [x] Quién decide (2026-12-31): **solo la consolidación** dice qué dato es más
+      fiable. `sync` guarda lo de cada fuente tal cual, y el enlace no cambia
+      ninguna de las dos actividades.
 - [ ] Decidir el formato del fichero (p. ej. GeoJSON con el recorrido y los
       datos como propiedades, o GPX + JSON).
 - [ ] Nombre y organización de los ficheros (por fecha, por ID…) y qué ID

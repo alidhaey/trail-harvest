@@ -1025,6 +1025,18 @@ fuera con el mismo tamaño.
 - [x] Recordarlo en el aviso a los 180 días (`s3_verify_days`). No se lanza solo.
 - [x] Integrar en `main`.
 
+### F-042 · Integración continua (GitHub Actions)
+- Estado: descartada · Creada: 2026-12-23 · Origen: revisión técnica externa
+- Cerrada: 2026-12-31
+- Motivo: GitHub es una copia, no donde se trabaja. En su lugar,
+  `scripts/check.sh` comprueba lo mismo en local antes de fusionar (F-057).
+
+pytest en la matriz de Python que admite `pyproject.toml`, Ruff (lint y
+formato), construcción e instalación de la rueda y prueba básica de la
+CLI. Permisos mínimos, sin secretos ni red hacia los proveedores. Antes,
+medir la cobertura de partida (sin umbral impuesto). GitHub es un espejo
+que se actualiza a mano (`origin` es el servidor propio).
+
 ## Bugs
 
 Detectados y corregidos durante el desarrollo, antes del commit indicado.

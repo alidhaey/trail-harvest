@@ -81,15 +81,6 @@ is always kept.
 - [ ] Later, Garmin and Strava: choose which fields deserve a notice (changing
       the name or the sport is normal). Health data is left out.
 
-### F-042 · Continuous integration (GitHub Actions)
-- Status: idea · Created: 2026-12-23 · Origin: external technical review
-
-pytest on the Python matrix allowed by `pyproject.toml`, Ruff (lint and
-format), building and installing the wheel and a basic CLI test. Minimal
-permissions, no secrets and no network to the providers. First, measure
-the starting coverage (no imposed threshold). GitHub is a mirror updated by
-hand (`origin` is the own server).
-
 ### F-039 · Evidence and confidence of cross-source links
 - Status: idea · Created: 2026-12-23 · Origin: external technical review (B-008, B-009)
 
@@ -155,6 +146,9 @@ straightforward: only new or changed activities are rewritten.
       linked, all Strava → Garmin (865 with `origin = garmin`, 1 with
       unknown origin); 334 Strava-exclusive (332 `polar`, 2 `runtastic`),
       where Strava is the only source.
+- [x] Who decides (2026-12-31): **only the consolidation** says which data is
+      more reliable. `sync` stores what each source gives as is, and the link
+      changes neither activity.
 - [ ] Decide the file format (e.g. GeoJSON with the track and the data as
       properties, or GPX + JSON).
 - [ ] File naming and layout (by date, by ID…) and which ID to use when the

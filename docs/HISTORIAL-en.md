@@ -1061,6 +1061,18 @@ changed from outside with the same size.
       by itself.
 - [x] Merge into `main`.
 
+### F-042 · Continuous integration (GitHub Actions)
+- Status: discarded · Created: 2026-12-23 · Origin: external technical review
+- Closed: 2026-12-31
+- Reason: GitHub is a copy, not where the work is done. Instead,
+  `scripts/check.sh` checks the same locally before merging (F-057).
+
+pytest on the Python matrix allowed by `pyproject.toml`, Ruff (lint and
+format), building and installing the wheel and a basic CLI test. Minimal
+permissions, no secrets and no network to the providers. First, measure
+the starting coverage (no imposed threshold). GitHub is a mirror updated by
+hand (`origin` is the own server).
+
 ## Bugs
 
 Found and fixed during development, before the commit indicated.
