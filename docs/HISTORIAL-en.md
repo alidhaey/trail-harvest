@@ -1280,3 +1280,18 @@ Found and fixed during development, before the commit indicated.
   README says a full disk leaves nothing half done.
 - Fix: the previous version is copied to `versions/` instead of moved, and the
   new file replaces it in one step. 1 new test.
+
+### B-021 · An old health day with no answer is never requested again
+- Closed: 2026-12-31 · Branch: `fix/B-021-salud-no-disponible` · Commit: `bf8aa53`
+
+- Symptom: a value stays as `no_data` or `unavailable` even if Garmin has it.
+  `--recheck` solves it; what is already stored is protected.
+- How to reproduce it: have Garmin answer empty or 403 for an old day, and
+  answer correctly later.
+- Cause: settled days are not reviewed, whatever the reason the value is
+  missing.
+- Fix: what was denied (`unavailable`, 403) is requested again once Garmin gives
+  access to that type, after what is pending and within `--limit`. What came
+  back empty (`no_data`) is still final (decided 2026-12-31): it is not an
+  error, and the real days are from before having the watch (2015–2019). 1 new
+  test.

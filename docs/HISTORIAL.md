@@ -1246,3 +1246,18 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
   dice que un disco lleno no deja nada a medias.
 - Corrección: la versión anterior se copia a `versions/` en vez de moverse, y
   el fichero nuevo la sustituye de una vez. 1 test nuevo.
+
+### B-021 · Un día de salud antiguo sin respuesta no se vuelve a pedir
+- Cerrada: 2026-12-31 · Rama: `fix/B-021-salud-no-disponible` · Commit: `bf8aa53`
+
+- Síntoma: un dato queda como `no_data` o `unavailable` aunque Garmin lo
+  tenga. `--recheck` lo resuelve; lo ya guardado está protegido.
+- Cómo reproducirlo: que Garmin responda vacío o 403 al pedir un día antiguo,
+  y que después responda bien.
+- Causa: los días ya cerrados no se repasan, sea cual sea el motivo por el que
+  falta el dato.
+- Corrección: lo denegado (`unavailable`, 403) se vuelve a pedir cuando Garmin
+  da acceso a ese tipo, después de lo pendiente y sin pasar de `--limit`. Lo
+  vacío (`no_data`) sigue siendo definitivo (decidido 2026-12-31): no es un
+  error, y los días reales son de antes de tener el reloj (2015–2019). 1 test
+  nuevo.
