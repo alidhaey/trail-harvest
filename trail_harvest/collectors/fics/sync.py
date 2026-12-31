@@ -240,12 +240,14 @@ class FicsCollector(runner.Collector):
         result.years.append(year)
         games, bad = self._parse(text or "", year, result)
         known = db.known_game_ids(conn, SOURCE, [g.game_id for g in games]) if conn is not None else set()
+        via_gamebot = self._via_gamebot(conn, known) if conn is not None else set()
+        if conn is not None:
+            games = self._keep_stored(conn, games, known - via_gamebot, year)
         new = [g for g in games if g.game_id not in known]
         result.received += len(games)
 
         if write:
             assert conn is not None
-            via_gamebot = self._via_gamebot(conn, known)
             upgrade = [g for g in games if g.game_id in via_gamebot]
             written = self._store(
                 conn, account, year, games, new + upgrade, settled=settled and not bad, now=now, result=result,
@@ -275,6 +277,28 @@ class FicsCollector(runner.Collector):
                 bad = True
                 log.warning("  ✗ %d: partida ilegible (%s); se reintentará en la próxima ejecución", year, e)
         return games, bad
+
+    @staticmethod
+    def _keep_stored(conn: sqlite3.Connection, games: list[FicsGame], ids: set[str], year: int) -> list[FicsGame]:
+        """``games`` con las partidas ya guardadas (``ids``) tal como están en la BD.
+
+        Una partida terminada no cambia: si la web da otra versión se avisa, y
+        el fichero y la BD siguen teniendo la misma (B-022)."""
+        stored = {
+            r["game_id"]: r["pgn"].strip()
+            for r in conn.execute("SELECT game_id, pgn FROM chess_games WHERE source = ? AND pgn IS NOT NULL", (SOURCE,))
+            if r["game_id"] in ids
+        }
+        changed = [g.game_id for g in games if stored.get(g.game_id, g.pgn) != g.pgn]
+        if changed:
+            log.warning(
+                "  %d: ficsgames.org da otra versión de %d partidas ya guardadas (%s%s); se conserva la guardada",
+                year,
+                len(changed),
+                ", ".join(changed[:3]),
+                "…" if len(changed) > 3 else "",
+            )
+        return [FicsGame.parse(stored[g.game_id]) if g.game_id in changed else g for g in games]
 
     def _by_file(self, account: str, games: list[FicsGame]) -> dict[str, dict[str, str]]:
         files: dict[str, dict[str, str]] = defaultdict(dict)

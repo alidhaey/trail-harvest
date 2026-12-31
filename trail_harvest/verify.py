@@ -491,6 +491,14 @@ def raw_game_ids(source: str, path: Path) -> list[str]:
     raise ValueError(f"fuente desconocida: {source}")
 
 
+def fics_games(path: Path) -> dict[str, str]:
+    """``id → PGN`` de un fichero mensual de FICS."""
+    from .collectors.fics.models import ID_TAG
+
+    chunks = chess_common.split_pgn(path.read_bytes().decode("utf-8", errors="replace"))
+    return {chess_common.pgn_tags(c).get(ID_TAG, ""): c for c in chunks}
+
+
 def check_chess(conn: sqlite3.Connection, data_dir: Path, report: Report, sources: list[str]) -> None:
     raw: dict[str, set[str] | None] = {}  # rel_path → ids (None si ilegible o falta)
 
@@ -505,6 +513,8 @@ def check_chess(conn: sqlite3.Connection, data_dir: Path, report: Report, source
                 raw[rel] = None
                 report.add(ERROR, "chess.raw_unreadable", f"fichero en bruto ilegible: {e}", source=source, path=rel)
         return raw[rel]
+
+    fics: dict[str, dict[str, str]] = {}  # rel_path → id → PGN
 
     marks, vals = _placeholders(sources)
     in_db: dict[str, set[str]] = defaultdict(set)
@@ -527,6 +537,12 @@ def check_chess(conn: sqlite3.Connection, data_dir: Path, report: Report, source
         ids = ids_of(source, rel)
         if ids is not None and gid not in ids:
             report.add(ERROR, "chess.not_in_raw", "la partida no está en su fichero en bruto", source=source, id=gid, path=rel)
+        elif ids is not None and source == "fics" and row["pgn"]:
+            if rel not in fics:
+                fics[rel] = fics_games(data_dir / rel)
+            if fics[rel][gid] != row["pgn"].strip():
+                report.add(WARNING, "chess.raw_differs", "la partida no es igual en su fichero en bruto y en la BD: "
+                           "`fics sync --full` deja la de la BD", source=source, id=gid, path=rel)  # fmt: skip
 
     for source in sources:
         root = data_dir / CHESS_DIR / source

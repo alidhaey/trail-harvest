@@ -234,7 +234,7 @@ The CI part is in F-042.
 ## Bugs
 
 ### B-022 · FICS: the file and the DB may have different moves
-- Status: refined · Created: 2026-12-31 · Origin: audit (R-12)
+- Status: in progress · Created: 2026-12-31 · Origin: audit (R-12) · Branch: `fix/B-022-fics-jugadas`
 
 - Symptom: the monthly PGN has the new version of a game and the DB, the
   previous one. `verify` does not see it.
@@ -242,8 +242,10 @@ The CI part is in F-042.
   moves.
 - Cause: `merge_pgn` replaces by identifier and the DB ignores known games;
   `verify` only compares identifiers.
-- [ ] Decide which version prevails.
-- [ ] Have `verify` compare the content too.
+- [x] The stored version prevails, with a warning (decided 2026-12-31), except
+      one that came from GameBot, still replaced by the website one.
+- [x] Have `verify` compare the content too.
+- [ ] Merge into `main`.
 
 ### B-023 · Two collectors at once cannot create or migrate the DB
 - Status: refined · Created: 2026-12-31 · Origin: audit (R-13)

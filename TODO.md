@@ -232,7 +232,7 @@ publicadas. La parte de CI está en F-042.
 ## Bugs
 
 ### B-022 · FICS: el fichero y la BD pueden tener jugadas distintas
-- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-12)
+- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-12) · Rama: `fix/B-022-fics-jugadas`
 
 - Síntoma: el PGN mensual tiene la versión nueva de una partida y la BD, la
   anterior. `verify` no lo ve.
@@ -240,8 +240,10 @@ publicadas. La parte de CI está en F-042.
   jugadas.
 - Causa: `merge_pgn` sustituye por identificador y la BD ignora las conocidas;
   `verify` solo compara identificadores.
-- [ ] Decidir qué versión manda.
-- [ ] Que `verify` compare también el contenido.
+- [x] Manda la versión guardada y se avisa (decidido 2026-12-31), salvo la que
+      vino de GameBot, que se sigue sustituyendo por la de la web.
+- [x] Que `verify` compare también el contenido.
+- [ ] Integrar en `main`.
 
 ### B-023 · Dos recolectores a la vez no pueden crear o migrar la BD
 - Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-13)

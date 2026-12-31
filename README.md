@@ -1828,8 +1828,9 @@ Los ejemplos de `deploy/systemd/` y los datos no se tocan.
   entre partidas y fin de línea `\n`). En `ndjson` las partidas nuevas se
   añaden al final y las existentes no cambian; un `json` de Chess.com se
   sustituye entero por la respuesta más reciente del mes (que incluye las
-  anteriores); en `pgn`, una partida que vuelve a llegar sustituye a la
-  anterior con el mismo `FICSGamesDBGameNo`.
+  anteriores); en `pgn`, una partida ya guardada no cambia (si la web da
+  otra versión, se avisa y se conserva la guardada, igual que en la BD), salvo
+  que viniera de GameBot: entonces la sustituye la de la web.
   Cada partida indica su fichero en `chess_games.raw_path`.
 - `consolidate/` es **derivado**: lo genera `consolidate` a partir de la BD
   y de lo descargado, y se puede borrar y regenerar. Su contenido se

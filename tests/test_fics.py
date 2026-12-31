@@ -274,6 +274,29 @@ def test_rate_limit_stops_with_tempfail(data_dir: Path) -> None:
     assert (result.exit_code, result.stopped_reason) == (EXIT_TEMPFAIL, "rate_limited")
 
 
+def test_another_version_of_a_stored_game_is_not_mixed(data_dir: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """B-022: se conserva la guardada en la BD y en el fichero, y se avisa."""
+    game = fics_game(1, "2026.03.10 15:34:00")
+    source = FakeFics({2026: [game]})
+    run_fics(data_dir, source, now="2026-03-15T12:00:00Z")
+    month = _file(data_dir, "2026/03")
+    before = month.read_bytes()
+
+    other = game.replace("Nc6", "d6")
+    source.games[2026] = [other, fics_game(2, "2026.03.16 15:34:00")]
+    result = run_fics(data_dir, source, now="2026-03-17T12:00:00Z")
+
+    assert (result.exit_code, result.found) == (EXIT_OK, 1)
+    assert "otra versión de 1 partidas ya guardadas (1)" in caplog.text
+    assert "Nc6" in _rows(data_dir)["1"]["pgn"]
+    assert month.read_bytes().startswith(before.rstrip()) and b"d6" not in month.read_bytes()
+
+    # Un fichero que ya tenía la otra versión vuelve a la de la BD.
+    month.write_text(month.read_text().replace("Nc6", "d6", 1))
+    run_fics(data_dir, source, now="2026-03-18T12:00:00Z")
+    assert b"d6" not in month.read_bytes()
+
+
 def test_unreadable_game_keeps_year_open(data_dir: Path) -> None:
     games = history()
     games[2015].append('[Event "FICS rated blitz game"]\n[White "x"]\n\n1. e4 *\n')

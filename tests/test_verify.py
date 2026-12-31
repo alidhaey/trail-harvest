@@ -305,6 +305,13 @@ def test_game_missing_from_raw_and_raw_game_missing_from_db(data: Path) -> None:
     assert {(f.check, f.id) for f in report.findings} >= {("chess.not_in_raw", "abc"), ("chess.not_in_db", "otra")}
 
 
+def test_fics_game_with_other_moves_in_raw(data: Path) -> None:
+    path = data / FICS_RAW
+    path.write_text(path.read_text().replace("1. ", "1. a3 a6 2. ", 1))
+    report = check(data)
+    assert checks(report, "warning") == {"chess.raw_differs": 1}
+
+
 def test_raw_file_missing_or_unreadable(data: Path) -> None:
     (data / CHESSCOM_RAW).unlink()
     (data / FICS_RAW).write_bytes(b'[Event "sin id"]\n\n1. e4 *\n')
