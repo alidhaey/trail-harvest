@@ -206,8 +206,8 @@ def test_linked_activities_are_only_compared_with_their_own_source(linked: Path)
     run_strava(linked, FakeStrava([strava_item(distance=9000.0)]))
     assert pending(linked, "strava") == {"222": "actividad 222 (2026-03-02) · cambios: la distancia"}
     assert pending(linked, "garmin") == {}
-    run_garmin(linked, garmin_item(duration=1800.0, activityName="Otra"))
-    assert pending(linked, "garmin") == {"111": "actividad 111 (2026-03-02) · cambios: la duración, el nombre"}
+    run_garmin(linked, garmin_item(duration=1800.0))
+    assert pending(linked, "garmin") == {"111": "actividad 111 (2026-03-02) · cambios: la duración"}
     assert rows(linked) == before  # ni las actividades ni el enlace cambian
 
 
@@ -217,7 +217,6 @@ def test_linked_activities_are_only_compared_with_their_own_source(linked: Path)
         ({"startTimeGMT": "2026-03-02 08:30:00"}, "la fecha"),
         ({"startTimeLocal": "2026-03-02 09:30:00"}, "la hora local"),
         ({"distance": 10002.0}, "la distancia"),
-        ({"activityType": {"typeKey": "cycling"}}, "el deporte"),
         ({"distance": 10000.4, "duration": 3599.5}, None),  # redondeo
         ({"distance": None, "calories": 500}, None),  # deja de darlo, u otro dato
     ],
@@ -250,3 +249,40 @@ def test_dry_run_only_shows_the_difference(data_dir: Path, caplog: pytest.LogCap
     run_garmin(data_dir, garmin_item(distance=1.0), dry_run=True)
     assert "la distancia (según Garmin); se conserva lo guardado" in caplog.text
     assert pending(data_dir, "garmin") == {}
+
+
+def test_name_and_sport_are_updated_without_a_notice(linked: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Los corrige su dueño en la web. Solo en esa fuente, y sin tocar las medidas ni el enlace."""
+    before = rows(linked)
+    caplog.set_level("INFO")
+    changes = {"activityName": "Media maratón", "activityType": {"typeKey": "trail_running"}, "distance": 21097.0}
+    run_garmin(linked, garmin_item(**changes), dry_run=True)
+    assert rows(linked) == before and "nombre distinto" in caplog.text
+    run_garmin(linked, garmin_item(**changes))
+    assert "111: nombre actualizado: «Actividad 111» → «Media maratón»" in caplog.text
+    assert pending(linked, "garmin") == {"111": "actividad 111 (2026-03-02) · cambios: la distancia"}
+
+    conn = db.connect(db.db_path(linked), readonly=True)
+    garmin, strava = db.find_by_id(conn, "garmin", "111"), db.find_by_id(conn, "strava", "222")
+    conn.close()
+    assert garmin is not None and strava is not None
+    summary = json.loads(garmin["summary_json"])
+    assert (garmin["name"], garmin["activity_type"], garmin["distance_m"]) == ("Media maratón", "trail_running", 10000.0)
+    assert (summary["activityName"], summary["activityType"]["typeKey"]) == ("Media maratón", "trail_running")
+    assert summary["distance"] == 10000.0
+    assert tuple(strava) == next(r for r in before if r[:2] == ("strava", "222"))
+    assert rows(linked)[-1] == before[-1]  # el enlace
+
+    run_strava(linked, FakeStrava([strava_item(name="Media", sport_type="TrailRun", type="Run")]))
+    conn = db.connect(db.db_path(linked), readonly=True)
+    strava = db.find_by_id(conn, "strava", "222")
+    conn.close()
+    assert strava is not None and (strava["name"], strava["activity_type"]) == ("Media", "TrailRun")
+    assert json.loads(strava["summary_json"])["sport_type"] == "TrailRun" and pending(linked, "strava") == {}
+
+
+def test_a_name_the_web_stops_giving_is_kept(data_dir: Path) -> None:
+    run_garmin(data_dir, garmin_item())
+    before = rows(data_dir)
+    run_garmin(data_dir, garmin_item(activityName=None, activityType=None))
+    assert rows(data_dir) == before

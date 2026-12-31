@@ -407,6 +407,16 @@ def set_origin(conn: sqlite3.Connection, source: str, activity_id: str, origin: 
     )
 
 
+def set_labels(
+    conn: sqlite3.Connection, source: str, activity_id: str, *, name: str | None, activity_type: str | None, summary: dict[str, Any]
+) -> None:
+    """Pone al día el nombre y el deporte, que se corrigen en la web (F-058). No hace commit."""
+    conn.execute(
+        "UPDATE activities SET name = ?, activity_type = ?, summary_json = ? WHERE source = ? AND activity_id = ?",
+        (name, activity_type, json.dumps(summary, ensure_ascii=False, sort_keys=True), source, activity_id),
+    )
+
+
 def find_by_id(conn: sqlite3.Connection, source: str, activity_id: str) -> sqlite3.Row | None:
     row: sqlite3.Row | None = conn.execute(
         "SELECT * FROM activities WHERE source = ? AND activity_id = ?", (source, activity_id)

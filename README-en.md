@@ -1312,8 +1312,10 @@ both. It is set up once, in a terminal:
     partida live/123 (2026-12-20) · cambios: el resultado
   ```
 
-  The same goes for Garmin and Strava activities: date, distance, duration, sport
-  and name. **Each source is only compared with itself**: it is normal for the
+  The same goes for the date, distance and duration of Garmin and Strava
+  activities. You correct the **name and the sport** on the website: they are
+  updated in the database without a notice (it stays in the log), and the
+  downloaded files are not touched. **Each source is only compared with itself**: it is normal for the
   Strava copy not to be the same as the Garmin original, and that is not
   reported; linking them changes neither. Those of the last 30 days are compared;
   with `--full`, all of them.

@@ -72,8 +72,9 @@ fallos. Decidido (2026-12-31): se envía aunque no haya novedades, una sola vez
 por diferencia, y no cuenta como fallo. Se conserva siempre lo guardado.
 - [x] Partidas de Chess.com, Lichess y FICS, solo las que se vuelven a pedir.
 - [x] Chess.com: que el fichero del mes tampoco cambie una partida guardada.
-- [x] Garmin y Strava: fecha, distancia, duración, deporte y nombre. Cada fuente
-      se compara solo consigo misma, esté o no enlazada. Los datos de salud
+- [x] Garmin y Strava: fecha, distancia y duración, con aviso. El nombre y el
+      deporte se actualizan sin avisar: se corrigen en la web. Cada fuente se
+      compara solo consigo misma, esté o no enlazada. Los datos de salud
       quedan fuera.
 - [ ] Integrar en `main`.
 

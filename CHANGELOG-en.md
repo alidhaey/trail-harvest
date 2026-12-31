@@ -17,6 +17,7 @@ schema, and `y` when there are only fixes. Each one has a git tag (`v0.7.0`).
 Database schema: 4.
 
 - It notifies if `consolidate` fails, if `config.toml` is not valid, if a saved game or activity does not match its website, or if someone changes a file in the bucket.
+- The name and sport of an activity are updated if you change them on the website.
 - `s3 --verify` downloads the copy and checks that it can be recovered.
 - Notices remind you of `verify` (30 days) and `s3 --verify` (180 days).
 - The data folder is created for its user only.

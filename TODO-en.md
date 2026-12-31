@@ -78,7 +78,8 @@ new, only once per difference, and does not count as a failure. What is stored
 is always kept.
 - [x] Chess.com, Lichess and FICS games, only those requested again.
 - [x] Chess.com: the monthly file must not change a stored game either.
-- [x] Garmin and Strava: date, distance, duration, sport and name. Each source is
+- [x] Garmin and Strava: date, distance and duration, with a notice. The name and
+      the sport are updated without one: they are corrected on the website. Each source is
       only compared with itself, linked or not. Health data is left out.
 - [ ] Merge into `main`.
 

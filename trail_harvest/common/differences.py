@@ -2,8 +2,9 @@
 
 Cada fuente se compara **solo consigo misma**: lo guardado de Garmin con Garmin,
 y lo de Strava con Strava, estén o no enlazadas. Decidir qué fuente es más
-fiable es cosa de la consolidación (F-034). Si la web da otra versión, se
-conserva la guardada y se avisa **una vez por diferencia**: aquí se compara, y
+fiable es cosa de la consolidación (F-034). El nombre y el deporte de una
+actividad los corrige su dueño en la web: se actualizan sin avisar. En lo demás,
+si la web da otra versión, se conserva la guardada y se avisa **una vez por diferencia**: aquí se compara, y
 en ``sync_state`` (clave ``differences``) se recuerda lo ya avisado. El
 recolector anota y ``sync --all`` avisa al terminar.
 
@@ -20,7 +21,7 @@ import logging
 import re
 import sqlite3
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from . import db
@@ -47,8 +48,11 @@ ACTIVITY_FIELDS = {
     "start_time_local": "la hora local",
     "distance_m": "la distancia",
     "duration_s": "la duración",
-    "activity_type": "el deporte",
-    "name": "el nombre",
+}
+# Lo que se actualiza → cómo se nombra en el log, y sus claves en el resumen de Garmin o de Strava
+LABELS = {
+    "name": ("nombre", ("activityName", "name")),
+    "activity_type": ("deporte", ("activityType", "sport_type", "type")),
 }
 TOLERANCE = 1.0  # metros o segundos: menos es redondeo
 
@@ -130,15 +134,44 @@ def compare_activities(
     return found
 
 
+def _changed_labels(
+    conn: sqlite3.Connection, source: str, records: Iterable[db.ActivityRecord], *, save: bool
+) -> list[db.ActivityRecord]:
+    """Las que tienen otro nombre o deporte en la web, con lo guardado en todo lo demás."""
+    by_id = {r.activity_id: r for r in records}
+    out = []
+    query = "SELECT activity_id, name, activity_type, summary_json FROM activities WHERE source = ?"
+    for row in db.select_by_ids(conn, query, source, list(by_id), "activity_id"):
+        new = by_id[row["activity_id"]]
+        changed = {c: getattr(new, c) for c in LABELS if getattr(new, c) and getattr(new, c) != row[c]}
+        if not changed:
+            continue
+        summary = json.loads(row["summary_json"])
+        for column, value in changed.items():
+            label, keys = LABELS[column]
+            summary |= {k: new.summary[k] for k in keys if k in new.summary}
+            log.info(
+                "  %s: %s %s: «%s» → «%s»", new.activity_id, label, "actualizado" if save else "distinto", row[column], value
+            )
+        out.append(replace(new, summary=summary, **({"name": row["name"], "activity_type": row["activity_type"]} | changed)))
+    return out
+
+
 def check_activities(
     conn: sqlite3.Connection, source: str, service: str, activities: Sequence[_Activity], *, save: bool = True
 ) -> None:
-    """Compara las que se han vuelto a ver en el listado con las guardadas, y lo anota para el aviso."""
+    """Compara las que se han vuelto a ver en el listado con las guardadas: pone al día el nombre y el
+    deporte, y anota lo demás para el aviso."""
     records = [a.to_record() for a in activities]
     found = compare_activities(conn, source, records)
     log_found(found, service)
+    renamed = _changed_labels(conn, source, records, save=save)
     if save:
         with conn:
+            for r in renamed:
+                db.set_labels(
+                    conn, source, r.activity_id, name=r.name, activity_type=r.activity_type, summary=r.summary
+                )
             record(conn, source, [r.activity_id for r in records], found)
 
 

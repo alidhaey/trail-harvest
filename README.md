@@ -1277,8 +1277,9 @@ por los dos. Se configura una vez, en una terminal:
     partida live/123 (2026-12-20) · cambios: el resultado
   ```
 
-  Con las actividades de Garmin y Strava, igual: fecha, distancia, duración,
-  deporte y nombre. **Cada fuente se compara solo consigo misma**: que la copia
+  Con la fecha, la distancia y la duración de las actividades de Garmin y Strava,
+  igual. El **nombre y el deporte** los corriges tú en la web: se actualizan en la
+  BD sin avisar (queda en el log), y los ficheros descargados no se tocan. **Cada fuente se compara solo consigo misma**: que la copia
   de Strava no sea igual que la original de Garmin es normal y no se avisa, y
   enlazarlas no cambia ninguna de las dos. Se comparan las de los últimos 30
   días; con `--full`, todas.
