@@ -234,7 +234,7 @@ The CI part is in F-042.
 ## Bugs
 
 ### B-021 · An old health day with no answer is never requested again
-- Status: refined · Created: 2026-12-31 · Origin: audit (R-10)
+- Status: in progress · Created: 2026-12-31 · Origin: audit (R-10) · Branch: `fix/B-021-salud-no-disponible`
 
 - Symptom: a value stays as `no_data` or `unavailable` even if Garmin has it.
   `--recheck` solves it; what is already stored is protected.
@@ -242,8 +242,10 @@ The CI part is in F-042.
   answer correctly later.
 - Cause: settled days are not reviewed, whatever the reason the value is
   missing.
-- [ ] Request the `unavailable` ones again; decide how often to review the
-      `no_data` ones.
+- [x] Request the `unavailable` ones again once Garmin gives access back.
+- [x] The `no_data` ones are not reviewed (decided 2026-12-31): empty is not an
+      error, and the real ones are from before having the watch (2015–2019).
+- [ ] Merge into `main`.
 
 ### B-022 · FICS: the file and the DB may have different moves
 - Status: refined · Created: 2026-12-31 · Origin: audit (R-12)

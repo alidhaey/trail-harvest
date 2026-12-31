@@ -278,6 +278,41 @@ def test_forbidden_type_does_not_stop_the_rest_but_all_forbidden_does(tmp_path: 
     assert sync(tmp_path / "otro", source).exit_code == 3
 
 
+def test_denied_type_is_asked_again_when_garmin_gives_access(tmp_path: Path) -> None:
+    """B-021: lo denegado se recupera solo; lo que vino vacío, no se vuelve a pedir."""
+
+    def stress(start: str, end: str) -> list[dict[str, Any]]:
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+        days = [(first + timedelta(days=i)).isoformat() for i in range((last - first).days + 1)]
+        return [{"calendarDate": d, "avgStressLevel": 30} for d in days]
+
+    def run(day: int, **opts: Any) -> SyncResult:
+        source.calls.clear()
+        return sync(tmp_path, source, since=date(2026, 9, 1), today=date(2026, 9, day), **opts)
+
+    def count(status: str) -> int:
+        return rows(tmp_path, f"SELECT COUNT(*) FROM health_metrics WHERE metric = 'stress' AND status = '{status}'")[0][0]
+
+    source = FakeHealth()
+    source.override["stress"] = AuthRequiredError("HTTP 403")
+    run(20)
+    assert count("unavailable") == 19
+
+    # Sigue denegado: una sola petición, y los días antiguos no cuentan como pendientes.
+    result = run(21)
+    assert (result.exit_code, result.remaining, len(source.of("stress"))) == (0, 0, 1)
+    assert count("unavailable") == 20
+
+    # Ya da acceso: primero los días por pedir (16 a 21) y después los denegados, hasta --limit.
+    source.override["stress"] = stress
+    run(22, limit=10)
+    assert source.of("stress") == [("2026-09-16", "2026-09-21"), ("2026-09-12", "2026-09-15")]
+    assert (count("data"), count("unavailable")) == (10, 11)
+    run(23)
+    assert (count("data"), count("unavailable")) == (22, 0)
+    assert "2026-09-01" not in [a for a, _ in source.of("food")]  # vacío: definitivo
+
+
 def test_auth_and_rate_limit_stop_keeping_what_was_saved(tmp_path: Path) -> None:
     source = FakeHealth()
 

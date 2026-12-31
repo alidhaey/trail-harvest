@@ -75,6 +75,14 @@ def write_day(data_dir: Path, day: str, metrics: dict[str, Any]) -> tuple[db.Hea
     return db.HealthFile(SOURCE, day, rel, len(data), sha256_bytes(data)), changed
 
 
+def denied(conn: sqlite3.Connection) -> dict[tuple[str, str], str]:
+    """``(día, tipo) → último instante en que se pidió``, de lo que Garmin denegó (403)."""
+    rows = conn.execute(
+        "SELECT day, metric, checked_at FROM health_metrics WHERE source = ? AND status = 'unavailable'", (SOURCE,)
+    )
+    return {(r[0], r[1]): r[2] for r in rows}
+
+
 def checked_at(conn: sqlite3.Connection | None) -> dict[tuple[str, str], str]:
     """``(día, tipo) → último instante en que se pidió``."""
     if conn is None or db.get_schema_version(conn) < 4:

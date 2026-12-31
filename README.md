@@ -408,6 +408,10 @@ física, zonas de pulso, Body Battery, HRV, SpO2, hidratación, comidas…
   siguiente sigue donde se quedó. Hoy no se pide: está a medias.
 - **No depende del reloj.** Se piden siempre todos los tipos; los que no mide
   quedan como `no_data`. Si un reloj nuevo los mide, aparecen solos.
+- **Vacío no es lo mismo que denegado.** Un día antiguo que vino vacío es
+  definitivo (p. ej. de antes de tener el reloj) y solo se vuelve a pedir con
+  `--recheck`. Si Garmin deniega un tipo (403), queda como `unavailable` y,
+  cuando vuelva a dar acceso, sus días antiguos se piden solos.
 - **Los últimos días se repiten** hasta que pasan `--refresh-days` (5), por
   si el reloj sincroniza tarde. Una respuesta más pobre nunca sustituye a lo
   guardado.

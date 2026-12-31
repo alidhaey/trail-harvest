@@ -232,7 +232,7 @@ publicadas. La parte de CI está en F-042.
 ## Bugs
 
 ### B-021 · Un día de salud antiguo sin respuesta no se vuelve a pedir
-- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-10)
+- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-10) · Rama: `fix/B-021-salud-no-disponible`
 
 - Síntoma: un dato queda como `no_data` o `unavailable` aunque Garmin lo
   tenga. `--recheck` lo resuelve; lo ya guardado está protegido.
@@ -240,8 +240,10 @@ publicadas. La parte de CI está en F-042.
   y que después responda bien.
 - Causa: los días ya cerrados no se repasan, sea cual sea el motivo por el que
   falta el dato.
-- [ ] Volver a pedir los `unavailable`; decidir cada cuánto repasar los
-      `no_data`.
+- [x] Volver a pedir los `unavailable` cuando Garmin vuelva a dar acceso.
+- [x] Los `no_data` no se repasan (decidido 2026-12-31): vacío no es un error, y
+      los reales son de antes de tener el reloj (2015–2019).
+- [ ] Integrar en `main`.
 
 ### B-022 · FICS: el fichero y la BD pueden tener jugadas distintas
 - Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-12)

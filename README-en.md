@@ -424,6 +424,10 @@ It uses the same Personal API key:
 - **It does not depend on the watch.** Every type is always requested; those
   it does not measure are recorded as `no_data`. If a new watch measures
   them, they simply appear.
+- **Empty is not the same as denied.** An old day that came back empty is final
+  (e.g. from before you had the watch) and is only requested again with
+  `--recheck`. If Garmin denies a type (403), it is recorded as `unavailable`
+  and, once access is back, its old days are requested automatically.
 - **The last days are repeated** until `--refresh-days` (5) have passed, in
   case the watch syncs late. A poorer response never replaces stored data.
 - **If one type fails, the rest is saved** (B-011). The failing one stays

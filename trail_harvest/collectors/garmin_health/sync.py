@@ -4,6 +4,10 @@ De lo más reciente a lo más antiguo, porque Garmin borra el detalle con el
 tiempo. No hay cola: cada día se pide, se escribe su fichero y se registra;
 lo que falte (por ``--limit`` o por un corte) se calcula en la siguiente
 ejecución a partir del índice.
+
+Vacío y denegado no son lo mismo. Un día ya cerrado que vino vacío
+(``no_data``) es definitivo; si Garmin denegó el acceso a un tipo
+(``unavailable``, 403), se vuelve a pedir cuando lo dé (B-021).
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ from ...common.pacing import Pacer, RetriesExhaustedError, RetryingCaller, Sleep
 from ..garmin.client import AuthRequiredError, NotAvailableError, SourceError
 from ..garmin.models import AuthMode
 from .metrics import DAILY, METRICS, RANGE, RANGE_DAYS, SNAPSHOT, Metric, UnsplittableError, has_data, loses_data, split_by_day
-from .store import SOURCE, DayFileError, checked_at, load_day, write_day
+from .store import SOURCE, DayFileError, checked_at, denied, load_day, write_day
 
 log = logging.getLogger(__name__)
 
@@ -262,6 +266,20 @@ class HealthCollector(runner.Collector):
             day -= timedelta(days=1)
         return out
 
+    def denied_before(self, conn: sqlite3.Connection, due: dict[date, set[str]]) -> dict[date, set[str]]:
+        """Lo ya cerrado que Garmin denegó, fuera de ``due``, del más reciente al más antiguo (B-021)."""
+        yesterday = self._today() - timedelta(days=1)
+        first, last = self._first_day(conn, yesterday), min(self.options.until or yesterday, yesterday)
+        kinds, now = {m.name: m.kind for m in METRICS}, self._now()
+        out: dict[date, set[str]] = {}
+        for (iso, name), stamp in sorted(denied(conn).items(), reverse=True):
+            day = date.fromisoformat(iso)
+            if not first <= day <= last or kinds.get(name, SNAPSHOT) == SNAPSHOT or name in due.get(day, ()):
+                continue
+            if now - datetime.fromisoformat(stamp) >= RECHECK_AFTER:
+                out.setdefault(day, set()).add(name)
+        return out
+
     def remaining(self, conn: sqlite3.Connection) -> int:
         return len(self.due(conn))
 
@@ -279,6 +297,7 @@ class HealthCollector(runner.Collector):
     ) -> None:
         assert isinstance(result, SyncResult)
         due = self.due(conn)
+        retry = self.denied_before(conn, due)
         selected = list(due)[: self.options.limit]
         result.pending = len(due)
         if not selected:
@@ -288,23 +307,43 @@ class HealthCollector(runner.Collector):
         known = {r[0] for r in conn.execute("SELECT day FROM health_files WHERE source = ?", (SOURCE,))}
         fetcher = Fetcher(source, caller)
         try:
-            for window in _windows(selected):
-                ranges = {
-                    m.name: fetcher.range(m, days)
-                    for m in METRICS
-                    if m.kind == RANGE and (days := [d for d in window if m.name in due[d]])
-                }
-                for day in window:
-                    answers, failed = self._fetch_day(conn, fetcher, day, due[day], ranges)
-                    result.failed_types.update(failed)
-                    self._save_day(conn, day, answers, failed, result, new=day.isoformat() not in known)
-                    if not failed:
-                        caller.pacer.record_success()
+            self._fetch_days(conn, fetcher, {d: due[d] for d in selected}, known, caller, result)
+            # Después de lo pendiente: así ya se sabe qué tipos siguen denegados,
+            # y no se gasta ninguna petición en ellos.
+            blocked = fetcher.forbidden | fetcher.down
+            again = {d: left for d, names in retry.items() if (left := names - blocked)}
+            room = None if self.options.limit is None else self.options.limit - len(selected)
+            again = {d: again[d] for d in list(again)[:room]}
+            if again:
+                log.info("Garmin ya da acceso a %s: se piden %d días antiguos.", _names(again), len(again))
+                self._fetch_days(conn, fetcher, again, known, caller, result)
         finally:
             result.unavailable = fetcher.forbidden
             result.failed_types |= fetcher.down
             with conn:
                 db.set_state(conn, RUN_SOURCE, db.STATE_FAILED_TYPES, ", ".join(sorted(result.failed_types)) or None)
+
+    def _fetch_days(
+        self,
+        conn: sqlite3.Connection,
+        fetcher: Fetcher,
+        todo: dict[date, set[str]],
+        known: set[str],
+        caller: RetryingCaller,
+        result: SyncResult,
+    ) -> None:
+        for window in _windows(todo):
+            ranges = {
+                m.name: fetcher.range(m, days)
+                for m in METRICS
+                if m.kind == RANGE and (days := [d for d in window if m.name in todo[d]])
+            }
+            for day in window:
+                answers, failed = self._fetch_day(conn, fetcher, day, todo[day], ranges)
+                result.failed_types.update(failed)
+                self._save_day(conn, day, answers, failed, result, new=day.isoformat() not in known)
+                if not failed:
+                    caller.pacer.record_success()
 
     def _fetch_day(
         self, conn: sqlite3.Connection, fetcher: Fetcher, day: date, names: set[str], ranges: dict[str, dict[date, Answer]]
@@ -403,6 +442,10 @@ class HealthCollector(runner.Collector):
     def per_item_estimate(self, pacer: Pacer, measured: float | None) -> float:
         daily = sum(m.kind == DAILY for m in METRICS)
         return daily * (pacer.mean_request_delay() + 0.5)
+
+
+def _names(todo: dict[date, set[str]]) -> str:
+    return ", ".join(sorted(set().union(*todo.values())))
 
 
 def _windows(days: Iterable[date]) -> list[list[date]]:
