@@ -37,7 +37,8 @@ What is pending, in order of priority: [TODO-en.md](TODO-en.md); what is
 already closed, with date, branch and commit:
 [docs/HISTORIAL-en.md](docs/HISTORIAL-en.md). (Spanish versions:
 [ROADMAP.md](ROADMAP.md), [TODO.md](TODO.md),
-[docs/HISTORIAL.md](docs/HISTORIAL.md).)
+[docs/HISTORIAL.md](docs/HISTORIAL.md).) What is new in each version:
+[CHANGELOG-en.md](CHANGELOG-en.md).
 
 ---
 

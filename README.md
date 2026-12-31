@@ -31,7 +31,8 @@ Recolectores disponibles:
 
 Qué hace la aplicación y qué hará: [ROADMAP.md](ROADMAP.md). Lo pendiente,
 por orden de prioridad: [TODO.md](TODO.md); lo ya cerrado, con fecha, rama
-y commit: [docs/HISTORIAL.md](docs/HISTORIAL.md).
+y commit: [docs/HISTORIAL.md](docs/HISTORIAL.md). Lo nuevo de cada versión:
+[CHANGELOG.md](CHANGELOG.md).
 
 ---
 

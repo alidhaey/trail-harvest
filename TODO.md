@@ -203,12 +203,16 @@ cuenta de Garmin (ZIP) podría traerlas todas.
       respuestas de la API.
 
 ### F-057 · Instalación reproducible y versiones publicadas
-- Estado: idea · Creada: 2026-12-31 · Origen: auditoría (R-15)
+- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-15) · Rama: `docs/changelog`
 
 Las dependencias solo tienen versión mínima y no hay etiquetas ni versiones
 publicadas. La parte de CI está en F-042.
 - [ ] Un fichero con las versiones probadas de las dependencias.
-- [ ] Una etiqueta por versión.
+- [x] Etiquetas `v0.1.0` a `v0.7.0` sobre los commits de cada etapa, y
+      `CHANGELOG.md`. Regla: `0.x.y`, `x` con función nueva o cambio de
+      esquema, `y` solo con arreglos.
+- [ ] Integrar en `main` y publicar `v0.8.0` (con su número en
+      `pyproject.toml`) tras una ejecución real con todo junto.
 - [ ] Un script local con pruebas, linter y tipos, sirva o no después para
       F-042.
 
