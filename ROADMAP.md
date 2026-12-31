@@ -16,7 +16,7 @@ Estados: **hecho** · **pendiente** (con su orden en el TODO) · **descartado**.
 
 Orden de [TODO.md](TODO.md); lo decide el usuario.
 
-Primero, los bugs abiertos, en el orden del TODO: de B-018 a B-023. Después:
+Primero, los bugs abiertos, en el orden del TODO: de B-019 a B-023. Después:
 
 1. F-054 · Avisar también de los fallos que hoy pasan en silencio.
 2. F-042 · Integración continua (GitHub Actions).
@@ -63,7 +63,7 @@ Primero, los bugs abiertos, en el orden del TODO: de B-018 a B-023. Después:
 | `relink`: enlazar exclusivas ya descargadas cuando llega su original de Garmin | hecho | F-025 |
 | Evidencias y confianza de cada enlace, para auditarlos y reevaluarlos | pendiente (3) | F-039 |
 | Duplicados dentro de una misma fuente | descartado: no hay ninguno en los datos reales | F-028 |
-| Strava se da por duplicada de Garmin sin comparar el deporte | pendiente (bug) | B-018 |
+| Strava se da por duplicada de Garmin sin comparar el deporte | hecho | B-018 |
 
 ## Consolidación (fase 2: ficheros derivados, sin tocar lo descargado)
 

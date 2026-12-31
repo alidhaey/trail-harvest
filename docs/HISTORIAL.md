@@ -1204,3 +1204,18 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
   el fichero ya tenía, no lo sustituye: cuenta como fallo (código 1) y el mes
   se reintenta. Las partidas nuevas que traiga sí entran en la BD. 6 tests
   nuevos.
+
+### B-018 · Strava se da por duplicada de Garmin sin comparar el deporte
+- Cerrada: 2026-12-31 · Rama: `fix/B-018-deporte-distinto` · Commit: `4021337`
+
+- Síntoma: dos actividades distintas que empiezan a la vez se enlazan, y la de
+  Strava no se descarga. No se conoce ningún caso real.
+- Cómo reproducirlo: una carrera en Garmin y una salida en bici en Strava, con
+  menos de 2 s entre los inicios, o de 60 s si la duración es parecida o
+  desconocida.
+- Causa: solo la ventana de ±15 min exige el mismo deporte (B-008).
+- Revisión (2026-12-31): de los 322, 321 son del mismo deporte y el otro es
+  tenis/`other` con igual inicio, duración y distancia. Todos correctos.
+- Corrección: por hora no se enlazan dos deportes conocidos de familias
+  distintas, ni con el mismo segundo; la de Strava se descarga. Por
+  `external_id` no cambia nada. 7 tests nuevos.

@@ -20,7 +20,7 @@ Statuses: **done** · **pending** (with its position in the TODO) ·
 
 Order of [TODO-en.md](TODO-en.md); the user decides it.
 
-First, the open bugs, in the order of the TODO: B-018 to B-023. Then:
+First, the open bugs, in the order of the TODO: B-019 to B-023. Then:
 
 1. F-054 · Also notify the failures that go unnoticed today.
 2. F-042 · Continuous integration (GitHub Actions).
@@ -67,7 +67,7 @@ First, the open bugs, in the order of the TODO: B-018 to B-023. Then:
 | `relink`: link already downloaded exclusives when their Garmin original arrives | done | F-025 |
 | Evidence and confidence of each link, to audit and re-evaluate them | pending (3) | F-039 |
 | Duplicates within a single source | discarded: none in the real data | F-028 |
-| Strava is taken as a Garmin duplicate without comparing the sport | pending (bug) | B-018 |
+| Strava is taken as a Garmin duplicate without comparing the sport | done | B-018 |
 
 ## Consolidation (phase 2: derived files, without touching the downloads)
 

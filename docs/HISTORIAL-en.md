@@ -1239,3 +1239,17 @@ Found and fixed during development, before the commit indicated.
 - Fix: a response that is unreadable, or lacks a game the file already had,
   does not replace it: it counts as a failure (code 1) and the month is
   retried. Any new games it brings do go into the DB. 6 new tests.
+
+### B-018 · Strava is taken as a Garmin duplicate without comparing the sport
+- Closed: 2026-12-31 · Branch: `fix/B-018-deporte-distinto` · Commit: `4021337`
+
+- Symptom: two different activities that start at the same time are linked,
+  and the Strava one is not downloaded. No real case is known.
+- How to reproduce it: a run in Garmin and a ride in Strava, with starts less
+  than 2 s apart, or 60 s if the duration is similar or unknown.
+- Cause: only the ±15 min window requires the same sport (B-008).
+- Review (2026-12-31): of the 322, 321 are the same sport and the other one is
+  tennis/`other` with equal start, duration and distance. All correct.
+- Fix: two known sports of different families are never linked by time, not
+  even with the same second; the Strava one is downloaded. Nothing changes for
+  `external_id`. 7 new tests.

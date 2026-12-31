@@ -233,21 +233,6 @@ The CI part is in F-042.
 
 ## Bugs
 
-### B-018 · Strava is taken as a Garmin duplicate without comparing the sport
-- Status: in progress · Created: 2026-12-31 · Origin: audit (R-05) · Branch: `fix/B-018-deporte-distinto`
-
-- Symptom: two different activities that start at the same time are linked,
-  and the Strava one is not downloaded. No real case is known.
-- How to reproduce it: a run in Garmin and a ride in Strava, with starts less
-  than 2 s apart, or 60 s if the duration is similar or unknown.
-- Cause: only the ±15 min window requires the same sport (B-008).
-- [x] Do not link by time if both sports are known and belong to different
-      families.
-- [x] First review the 322 existing links by time. Related to F-039.
-- [ ] Merge into `main`.
-- Review (2026-12-31): of the 322, 321 are the same sport and the other one is
-  tennis/`other` with equal start, duration and distance. All correct.
-
 ### B-019 · `s3` uploads the DB even if a local file could not be read
 - Status: refined · Created: 2026-12-31 · Origin: audit (R-09)
 
