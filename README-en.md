@@ -696,7 +696,9 @@ $TS relink --data-dir $DATA
      few minutes, but only if it is the same sport and the only Garmin
      activity in that window (B-008: a strength session is not mistaken for
      the ride that came after it); or ±60 s with the same duration (±5 %, or
-     ±60 s for short ones).
+     ±60 s for short ones). By time, **two different sports are never
+     linked**, even if they start together (B-018): if you changed the sport on
+     only one of the two sites, the Strava one is downloaded too.
 
   Only a Garmin activity **already downloaded with its original**
   (`original.zip`, `.fit`, `.gpx` or `.tcx`) counts as a duplicate. If the

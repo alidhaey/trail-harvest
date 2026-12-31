@@ -322,6 +322,9 @@ deja el fichero en disco; la siguiente lo reutiliza y lo registra.
    - si no, inicio a ±60 s y duración (`duration_s`) igual a `elapsed_time` o
      `moving_time` de Strava (±5 %, mínimo ±60 s). Si falta alguna duración,
      basta con la hora.
+
+   En ninguna de las tres si se conocen los dos deportes y son de familias
+   distintas (B-018). Si no se conoce alguno, deciden las otras condiciones.
 3. En los dos pasos, solo cuenta una actividad de Garmin **descargada con su
    original**: `status='done'` y alguno de `GARMIN_ORIGINAL_FORMATS`
    (`original_zip`, `original_fit`, `original_gpx`, `original_tcx`) `done` en
@@ -710,6 +713,7 @@ Garmin:
 | Reproceso como subcomando aparte (`extract-originals`), no dentro de `sync` (F-020) | Es un arreglo puntual del histórico: no tiene sentido recorrer los zips en cada arranque. Al no tocar la red, no necesita autenticación ni ritmo. No se registra en `sync_runs` (`mode` solo admite `sync`/`dry-run` y cambiar el `CHECK` exige reconstruir la tabla). |
 | GPX/TCX suelto (sin zip) como `original.gpx`/`.tcx` (F-020) | No se ha visto nunca, pero ya se admitía el FIT suelto: sin esto, la actividad quedaría en `error` cinco veces. Se reconoce por el contenido (`<gpx`, `<TrainingCenterDatabase` al principio); cualquier otro XML sigue siendo un original no válido. |
 | Strava: la ventana ampliada (±15 min) exige mismo deporte y candidato único (B-008) | Solo la hora y el origen Garmin no distinguen dos actividades seguidas (fuerza → ciclismo, calentamiento → carrera): si la segunda aún no está en Garmin, se enlazaba la primera y la de Strava no se descargaba. La distancia no sirve de evidencia (en las nataciones reales difiere hasta un 11 %) y la duración tampoco (Strava cuenta los descansos). Familias por palabras clave del tipo, válidas para los dos proveedores; con los datos reales, los 6 enlaces que usan la ventana (natación, sin otro candidato) y los 868 en total salen iguales. Las reglas fuertes (mismo segundo; ±60 s con la misma duración) no cambian. |
+| Strava: por hora no se enlazan dos deportes distintos, ni con el mismo segundo (B-018) | Antes la de Strava no se descargaba, y podía ser la única copia. Si el deporte se cambió en una sola web, sobra una descarga, que es el error barato. Por `external_id` no se mira: el id es inequívoco, y hay 2 casos reales con el deporte cambiado. Revisado el 2026-12-31: ninguno de los 322 enlaces por hora cambia. |
 | Strava: solo se omite la descarga si el original de Garmin ya está (B-009) | Una actividad de Garmin `pending`, en `error` (también fuera de la cola) o sin original no garantiza ninguna copia: omitir la de Strava podía dejar la actividad sin datos. Un duplicado temporal cuesta 3 lecturas de Strava y `relink` lo enlaza después conservando ficheros. Se mira `files` en la BD, no el disco (eso es de `verify`, F-040). |
 | `relink` conserva los ficheros del duplicado (F-025) | Ya se descargaron y no se pueden volver a pedir gratis (3 lecturas del presupuesto diario cada una). Pueden tener datos que la copia de Garmin no tiene. La línea de vida se basa en `activity_links`, no en `local_path`, así que no hace falta borrarlos. |
 | `relink` como subcomando aparte, no dentro de `sync` (F-025) | Mismo criterio que `extract-originals`: es local y rara vez hace falta. Dentro de `sync` costaría repasar todas las exclusivas en cada arranque. |

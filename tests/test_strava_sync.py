@@ -383,6 +383,33 @@ def test_sport_family(activity_type: str | None, family: str | None) -> None:
     assert sport_family(activity_type) == family
 
 
+@pytest.mark.parametrize(
+    ("start", "garmin_type", "strava_sport", "linked"),
+    [
+        ("2026-01-10T18:30:00Z", "running", "Ride", 0),  # mismo segundo
+        ("2026-01-10T18:30:40Z", "running", "Ride", 0),  # ±60 s y misma duración
+        ("2026-01-10T18:30:00Z", "mountain_biking", "Ride", 1),  # misma familia
+        ("2026-01-10T18:30:00Z", "hiking", "Walk", 1),
+        ("2026-01-10T18:30:00Z", "other", "Tennis", 1),  # sin familia: decide la hora
+        ("2026-01-10T18:30:00Z", "multi_sport", "Ride", 1),
+    ],
+)
+def test_same_start_links_only_compatible_sports(
+    data_dir: Path, start: str, garmin_type: str, strava_sport: str, linked: int
+) -> None:
+    """B-018: dos deportes distintos no son la misma actividad aunque empiecen a la vez."""
+    add_garmin(data_dir, "9900", "2026-01-10T18:30:00Z", duration_s=3600, activity_type=garmin_type)
+    source = FakeStrava([strava_activity(900, start, elapsed=3600, sport=strava_sport)])
+    result = run_strava(data_dir, source)
+    assert (result.linked, result.downloaded) == (linked, 1 - linked)
+
+
+def test_external_id_links_even_if_the_sport_was_changed(data_dir: Path) -> None:
+    add_garmin(data_dir, "9900", "2026-01-10T18:30:00Z", activity_type="running")
+    source = FakeStrava([strava_activity(900, "2026-01-10T18:30:00Z", sport="Ride", external_id="garmin_push_9900")])
+    assert run_strava(data_dir, source).linked == 1
+
+
 def test_garmin_origin_does_not_link_a_different_sport_nearby(data_dir: Path) -> None:
     # Fuerza de 5 min a las 18:30 en Garmin; el ciclismo de Garmin aún no está
     # (Garmin falló en sync --all). El Ride de Strava (garmin_ping) no es la fuerza.

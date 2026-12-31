@@ -138,7 +138,7 @@ def _durations_match(garmin_s: float | None, strava: RemoteActivity) -> bool:
     return False
 
 
-# Familias de deporte para la ventana ampliada (B-008). Palabras clave sobre
+# Familias de deporte para comparar por hora (B-008, B-018). Palabras clave sobre
 # el tipo en minúsculas, en este orden: valen para Strava (``sport_type``,
 # CamelCase: ``MountainBikeRide``) y Garmin (``typeKey``: ``indoor_cycling``).
 # Cubre todos los tipos de los datos reales (2026-12-23); un tipo sin familia
@@ -184,6 +184,9 @@ def find_garmin_duplicate(conn: sqlite3.Connection, a: RemoteActivity) -> tuple[
          Garmin en la ventana. Dos actividades seguidas (calentamiento y
          carrera, fuerza y ciclismo) no se distinguen solo por la hora.
 
+       Nunca si se conocen los dos deportes y son de familias distintas,
+       aunque empiecen a la vez (B-018): ante la duda, se descarga.
+
     Solo cuenta una actividad de Garmin **descargada con su original**
     (``done`` y algún ``GARMIN_ORIGINAL_FORMATS`` en ``files``; B-009): si
     no, la de Strava podría ser la única copia y se descarga. Si el
@@ -208,12 +211,23 @@ def find_garmin_duplicate(conn: sqlite3.Connection, a: RemoteActivity) -> tuple[
     for row in rows:
         start = datetime.strptime(row["start_time_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
         gap = abs(int(start.timestamp()) - target)
+        garmin_family = sport_family(row["activity_type"])
+        if family and garmin_family and family != garmin_family:
+            log.debug(
+                "%s: Garmin %s a %d s, de otro deporte (%s/%s); no cuenta como duplicado",
+                a.activity_id,
+                row["activity_id"],
+                gap,
+                a.activity_type,
+                row["activity_type"],
+            )
+            continue
         strong = gap <= SAME_START_S or (gap <= START_TOLERANCE_S and _durations_match(row["duration_s"], a))
         if not strong:
             if not from_garmin:
                 continue
             # Ventana ampliada (B-008): solo la hora y el origen no bastan.
-            if family is None or sport_family(row["activity_type"]) != family or len(rows) > 1:
+            if family is None or garmin_family is None or len(rows) > 1:
                 log.debug(
                     "%s: Garmin %s a %d s, sin evidencia suficiente (deporte %s/%s, %d en la ventana)",
                     a.activity_id,

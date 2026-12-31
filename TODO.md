@@ -232,7 +232,7 @@ publicadas. La parte de CI está en F-042.
 ## Bugs
 
 ### B-018 · Strava se da por duplicada de Garmin sin comparar el deporte
-- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-05)
+- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-05) · Rama: `fix/B-018-deporte-distinto`
 
 - Síntoma: dos actividades distintas que empiezan a la vez se enlazan, y la de
   Strava no se descarga. No se conoce ningún caso real.
@@ -240,10 +240,13 @@ publicadas. La parte de CI está en F-042.
   menos de 2 s entre los inicios, o de 60 s si la duración es parecida o
   desconocida.
 - Causa: solo la ventana de ±15 min exige el mismo deporte (B-008).
-- [ ] No enlazar por hora si se conocen los dos deportes y son de familias
+- [x] No enlazar por hora si se conocen los dos deportes y son de familias
       distintas.
-- [ ] Revisar antes los 322 enlaces por hora existentes. Relacionada con
+- [x] Revisar antes los 322 enlaces por hora existentes. Relacionada con
       F-039.
+- [ ] Integrar en `main`.
+- Revisión (2026-12-31): de los 322, 321 son del mismo deporte y el otro es
+  tenis/`other` con igual inicio, duración y distancia. Todos correctos.
 
 ### B-019 · `s3` sube la BD aunque un fichero local no se haya podido leer
 - Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-09)

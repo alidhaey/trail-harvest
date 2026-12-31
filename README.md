@@ -674,7 +674,9 @@ $TS relink --data-dir $DATA
      minutos, pero solo si es del mismo deporte y la única actividad de
      Garmin en esa ventana (B-008: una sesión de fuerza no se toma por el
      ciclismo que vino después); o ±60 s con la misma duración (±5 %, o
-     ±60 s en las cortas).
+     ±60 s en las cortas). Por hora **nunca se enlazan dos deportes
+     distintos**, aunque empiecen a la vez (B-018): si cambiaste el deporte en
+     una sola de las dos webs, la de Strava se descarga también.
 
   Solo cuenta como duplicado una actividad de Garmin **ya descargada con su
   original** (`original.zip`, `.fit`, `.gpx` o `.tcx`). Si la de Garmin está
