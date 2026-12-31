@@ -1002,6 +1002,17 @@ trail-harvest deja de ejecutarse.
   ejecute y que el propio aviso funcione.
 - [x] Integrar en `main`.
 
+### F-055 · Carpeta de datos legible solo por su usuario
+- Estado: implementada · Creada: 2026-12-31 · Origen: auditoría (R-11)
+- Cerrada: 2026-12-31 · Rama: `feature/F-055-carpeta-privada` · Commit: `e37aed0`
+
+Salud ya usa `0600`, pero los recorridos, la BD y los logs dependen de la
+`umask`: con la habitual (022), otros usuarios del equipo pueden leerlos.
+- [x] Crear la carpeta de datos con `0700`.
+- [x] Que `verify` lo compruebe. Las carpetas que ya existen no se cambian
+      solas: `verify` avisa y da el comando.
+- [x] Integrar en `main`.
+
 ## Bugs
 
 Detectados y corregidos durante el desarrollo, antes del commit indicado.

@@ -32,9 +32,8 @@ There are no open bugs. Next:
 7. F-047 · New base URL of the Strava API (on hold: it cannot be done until
    Strava announces that it is available).
 8. F-049 · Old health detail from the Garmin account export.
-9. F-055 · Data folder readable only by its user.
-10. F-056 · Check the content of the S3 replica.
-11. F-057 · Reproducible installation and published versions.
+9. F-056 · Check the content of the S3 replica.
+10. F-057 · Reproducible installation and published versions.
 
 ## Collection (phase 1)
 
@@ -90,8 +89,8 @@ There are no open bugs. Next:
 | `backup` and `s3` do not report a missing recorded original | done | B-016 |
 | `s3` uploads the DB even if a local file could not be read | done | B-019 |
 | A full disk can leave the `backup` mirror without a file | done | B-020 |
-| Data folder readable only by its user | pending (9) | F-055 |
-| Check the content of the S3 replica | pending (10) | F-056 |
+| Data folder readable only by its user | done | F-055 |
+| Check the content of the S3 replica | pending (9) | F-056 |
 
 ## Operation
 
@@ -119,7 +118,7 @@ There are no open bugs. Next:
 | Separate roadmap, TODO and history | done | F-045 |
 | Getting started guide for anyone new to the application | done | F-046 |
 | Rename the project | discarded: the name is part of the data contract | F-008 |
-| Reproducible installation and published versions | pending (11) | F-057 |
+| Reproducible installation and published versions | pending (10) | F-057 |
 
 The `split` entries (F-005, F-007, F-012, F-014, F-018, F-024, F-029,
 F-030) were refined into others: their successors appear above and the

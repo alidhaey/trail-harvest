@@ -1037,6 +1037,17 @@ trail-harvest stops running.
   notices themselves work.
 - [x] Merge into `main`.
 
+### F-055 · Data folder readable only by its user
+- Status: implemented · Created: 2026-12-31 · Origin: audit (R-11)
+- Closed: 2026-12-31 · Branch: `feature/F-055-carpeta-privada` · Commit: `e37aed0`
+
+Health already uses `0600`, but tracks, the DB and logs depend on the `umask`:
+with the usual one (022), other users of the computer can read them.
+- [x] Create the data folder with `0700`.
+- [x] Make `verify` check it. Existing folders are not changed automatically:
+      `verify` warns and gives the command.
+- [x] Merge into `main`.
+
 ## Bugs
 
 Found and fixed during development, before the commit indicated.
