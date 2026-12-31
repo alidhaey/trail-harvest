@@ -1328,6 +1328,7 @@ is optional:
 | `ignore_new` | Sources whose new items are not enough to notify (their failures are). `garmin-health` brings new data almost every day: with `["garmin-health"]` only activities and games notify. |
 | `summary` | `true`: adds to each source with something new what is new and its totals. By default, `false`. |
 | `verify_days` | `30` by default: if a complete `verify` has not been run for more days than that, the notice says so. It is only added to a notice that was going to be sent anyway. `0`: never. |
+| `s3_verify_days` | `180` by default: the same with `s3 --verify`, if there is an `[s3]` section. `0`: never. |
 
 **Other failures that send a notice**, whatever the value of `when`: the S3
 replica, `consolidate` (it refuses or fails) and, in `sync --all`, a
@@ -1519,6 +1520,7 @@ the files:
 .venv/bin/pip install -e '.[s3]'                      # boto3, first time only
 .venv/bin/python -m trail_harvest s3 --dry-run        # what it would upload
 .venv/bin/python -m trail_harvest s3
+.venv/bin/python -m trail_harvest s3 --verify         # checks the copy (downloads all of it)
 ```
 
 > If the venv has no pip: `pip --python .venv/bin/python install -e '.[s3]'`
@@ -1531,7 +1533,7 @@ changed is uploaded.
 s3://<bucket>/<prefix>/
 ├── files/              # garmin/, strava/, chess/, logs/ and consolidate/
 ├── trail-harvest.db
-└── index.json          # size and sha256 of what was uploaded, and DB counts
+└── index.json          # size, sha256 and ETag of what was uploaded, and DB counts
 ```
 
 `[s3]` section of the [configuration file](#configuration-file-optional):
@@ -1569,6 +1571,12 @@ optional: it is only used to warn when versioning is off.
   or health data than in the bucket, it only uploads new files, without
   replacing any, says what is missing and exits with code 1. If the reduction
   is legitimate, `--allow-shrink` allows it.
+- **It reports a file changed in the bucket by someone else** (F-056): on every
+  run it compares the size and the ETag of the listing, with no extra requests,
+  with what it noted when uploading. It says so **once per change**, with exit
+  code 1, and uploads the good one again; with versioning, the changed one is
+  kept. What changes on your computer is uploaded without a notice, and logs
+  never cause one.
 - **Enable versioning on the bucket**: what changes (the database, the current
   chess month) is replaced. Without versioning, it warns on every run
   (if it is allowed to know).
@@ -1579,6 +1587,15 @@ optional: it is only used to warn when versioning is off.
 - If it fails, **it notifies through the `[notify]` channels** with the reason
   (F-053), whatever `when` says; if all goes well, nothing is sent. Nor with
   `--dry-run` or Ctrl+C.
+
+**Check the copy (`s3 --verify`):** it downloads all of it (in memory, nothing is
+saved) and checks that nothing is missing, that each sha256 is the one of what
+was uploaded, and that the database is valid and has everything it cites. It
+uploads nothing, sends no notices and does not need the data folder. Exit code 0
+if all is well. AWS charges for the requests and, beyond the free 100 GB a
+month, for the download: with ~8,500 files and ~420 MB, about $0.04 at most.
+trail-harvest does not run it by itself: the `sync` notice reminds you if it has
+not been run for more than `s3_verify_days` (180).
 
 **Restore**, into a new folder:
 

@@ -727,16 +727,21 @@ def _load_state() -> dict[str, str]:
     return state if isinstance(state, dict) else {}
 
 
-def record_verified(data_dir: Path, now: datetime | None = None) -> None:
+def _state_key(target: Path | str) -> str:
+    return target if isinstance(target, str) else str(target.resolve())
+
+
+def record_verified(target: Path | str, now: datetime | None = None) -> None:
+    """Anota que se ha comprobado una carpeta de datos o una réplica (``s3://…``)."""
     stamp = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    state = _load_state() | {str(data_dir.resolve()): stamp}
+    state = _load_state() | {_state_key(target): stamp}
     atomic_write_bytes(STATE_FILE.expanduser(), (json.dumps(state, ensure_ascii=False, indent=1) + "\n").encode(), mode=0o600)
 
 
-def last_verified(data_dir: Path) -> datetime | None:
-    """Cuándo se comprobó todo por última vez esa carpeta; ``None`` si no consta."""
+def last_verified(target: Path | str) -> datetime | None:
+    """Cuándo se comprobó todo por última vez esa carpeta o réplica; ``None`` si no consta."""
     try:
-        return datetime.fromisoformat(_load_state()[str(data_dir.resolve())]).astimezone(UTC)
+        return datetime.fromisoformat(_load_state()[_state_key(target)]).astimezone(UTC)
     except (KeyError, TypeError, ValueError):
         return None
 

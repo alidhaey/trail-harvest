@@ -44,6 +44,7 @@ from .notify import (
     notify_consolidate,
     notify_s3,
     notify_sync,
+    s3_verify_reminder,
     verify_reminder,
 )
 from .summary import known_ids, summarize
@@ -183,7 +184,13 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="permite sustituir la BD del bucket por otra con menos datos",
     )
-    s3.add_argument("--dry-run", action="store_true", help="solo informa; no sube ni escribe nada")
+    s3_mode = s3.add_mutually_exclusive_group()
+    s3_mode.add_argument("--dry-run", action="store_true", help="solo informa; no sube ni escribe nada")
+    s3_mode.add_argument(
+        "--verify",
+        action="store_true",
+        help="no sube nada: descarga toda la copia y comprueba que está completa y se puede recuperar",
+    )
     s3.add_argument("-v", "--verbose", action="store_true", help="log detallado")
     return parser
 
@@ -212,6 +219,11 @@ def run_s3(args: argparse.Namespace, config: Config) -> int:
         log_dir=data_dir / "logs" if configured and data_dir and data_dir.is_dir() and not args.dry_run else None,
         name="s3",
     )
+    if args.verify and config.s3 is not None:  # lo lanza alguien delante: lo dice en pantalla, sin avisos
+        from .s3 import run_s3_verify
+
+        signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
+        return run_s3_verify(config.s3)
     if config.s3 is None or args.dry_run:
         return _replicate(args, config, data_dir)
     with ErrorCollector() as errors:
@@ -518,7 +530,10 @@ def _run_counts(data_dir: Path, source: str, after_id: int | None) -> RunCounts 
 def _reminder(config: Config, data_dir: Path) -> str:
     from .verify import last_verified
 
-    return verify_reminder(config.notify, last_verified(data_dir))
+    reminders = [verify_reminder(config.notify, last_verified(data_dir))]
+    if config.s3 is not None:
+        reminders.append(s3_verify_reminder(config.notify, last_verified(config.s3.url)))
+    return "\n".join(r for r in reminders if r)
 
 
 def _differences(data_dir: Path, source: str) -> dict[str, str]:

@@ -179,16 +179,25 @@ def send_all(channels: Sequence[str], subject: str, body: str) -> list[str]:
 
 def verify_reminder(config: NotifyConfig, last: datetime | None, now: datetime | None = None) -> str:
     """Recordatorio de ``verify`` si toca (F-054); vacío si no."""
-    if not config.verify_days:
+    return _reminder(config.verify_days, last, now, "de los datos", "los datos", "verify")
+
+
+def s3_verify_reminder(config: NotifyConfig, last: datetime | None, now: datetime | None = None) -> str:
+    """Recordatorio de ``s3 --verify`` si toca (F-056); vacío si no."""
+    return _reminder(config.s3_verify_days, last, now, "de la copia en S3", "la copia en S3", "s3 --verify")
+
+
+def _reminder(every: int, last: datetime | None, now: datetime | None, of_what: str, what: str, command: str) -> str:
+    if not every:
         return ""
     if last is None:
-        why = "Aún no consta ninguna comprobación completa de los datos"
+        why = f"Aún no consta ninguna comprobación completa {of_what}"
     else:
         days = ((now or datetime.now(UTC)) - last).days
-        if days <= config.verify_days:
+        if days <= every:
             return ""
-        why = f"Hace {days} días que no se comprueban los datos"
-    return f"ℹ {why}: python -m trail_harvest verify"
+        why = f"Hace {days} días que no se comprueba {what}" if what.startswith("la ") else f"Hace {days} días que no se comprueban {what}"
+    return f"ℹ {why}: python -m trail_harvest {command}"
 
 
 def build_message(outcomes: Sequence[SourceOutcome], reminder: str = "") -> tuple[str, str]:

@@ -16,6 +16,7 @@ las notificaciones (F-050) y ``s3`` (F-051).
     when = "changes"              # changes | always | failures
     summary = true                # F-052: lo nuevo y los totales
     verify_days = 30              # F-054: recordar `verify`; 0: nunca
+    s3_verify_days = 180          # F-056: recordar `s3 --verify`; 0: nunca
 
     [s3]                          # F-051
     bucket = "mi-bucket"
@@ -69,6 +70,7 @@ class NotifyConfig:
     ignore_new: tuple[str, ...] = ()  # fuentes cuyas novedades no bastan para avisar
     summary: bool = False  # lo nuevo y los totales de cada fuente (F-052)
     verify_days: int = 30  # recordar `verify` si hace más días que no se pasa; 0: nunca (F-054)
+    s3_verify_days: int = 180  # lo mismo con `s3 --verify`, si hay sección [s3] (F-056)
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,10 @@ class S3Config:
     prefix: str = ""  # sin '/' en los extremos
     profile: str | None = None  # None: la cadena de credenciales normal de AWS
     region: str | None = None
+
+    @property
+    def url(self) -> str:
+        return f"s3://{self.bucket}/{self.prefix}"
 
 
 @dataclass(frozen=True)
@@ -136,7 +142,7 @@ def _section(data: dict[str, Any], name: str, keys: tuple[str, ...], where: str)
 
 
 def _parse_notify(data: dict[str, Any], where: str) -> NotifyConfig:
-    section = _section(data, "notify", ("when", "channels", "ignore_new", "summary", "verify_days"), where)
+    section = _section(data, "notify", ("when", "channels", "ignore_new", "summary", "verify_days", "s3_verify_days"), where)
     when = section.get("when", "changes")
     if when not in NOTIFY_WHEN:
         raise ConfigError(f"{where}[notify] when debe ser uno de: {', '.join(NOTIFY_WHEN)}")
@@ -150,10 +156,13 @@ def _parse_notify(data: dict[str, Any], where: str) -> NotifyConfig:
     summary = section.get("summary", False)
     if not isinstance(summary, bool):
         raise ConfigError(f"{where}[notify] summary debe ser true o false")
-    verify_days = section.get("verify_days", 30)
-    if not isinstance(verify_days, int) or isinstance(verify_days, bool) or verify_days < 0:
-        raise ConfigError(f"{where}[notify] verify_days debe ser un número de días (0: no recordarlo)")
-    return NotifyConfig(when, lists.get("channels"), lists.get("ignore_new", ()), summary, verify_days)
+    days = {"verify_days": 30, "s3_verify_days": 180}
+    for key in days:
+        value = section.get(key, days[key])
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise ConfigError(f"{where}[notify] {key} debe ser un número de días (0: no recordarlo)")
+        days[key] = value
+    return NotifyConfig(when, lists.get("channels"), lists.get("ignore_new", ()), summary, **days)
 
 
 def _parse_s3(data: dict[str, Any], where: str) -> S3Config | None:

@@ -1293,6 +1293,7 @@ es opcional:
 | `ignore_new` | Fuentes cuyas novedades no bastan para avisar (sus fallos sí). `garmin-health` trae datos nuevos casi a diario: con `["garmin-health"]` solo avisan las actividades y partidas. |
 | `summary` | `true`: añade a cada fuente con novedades lo nuevo y sus totales. Por defecto, `false`. |
 | `verify_days` | `30` por defecto: si hace más días que no se pasa un `verify` completo, el aviso lo recuerda. Solo se añade a un aviso que ya se iba a enviar. `0`: nunca. |
+| `s3_verify_days` | `180` por defecto: lo mismo con `s3 --verify`, si hay sección `[s3]`. `0`: nunca. |
 
 **Otros fallos que avisan**, con cualquier valor de `when`: la réplica en S3,
 `consolidate` (se niega o falla) y, en `sync --all`, un `config.toml` con
@@ -1474,6 +1475,7 @@ cp "$B/snapshots/<la más reciente>/trail-harvest.db" "$R/"
 .venv/bin/pip install -e '.[s3]'                      # boto3, solo la primera vez
 .venv/bin/python -m trail_harvest s3 --dry-run        # qué subiría
 .venv/bin/python -m trail_harvest s3
+.venv/bin/python -m trail_harvest s3 --verify         # comprueba la copia (la descarga entera)
 ```
 
 > Si el venv no tiene pip: `pip --python .venv/bin/python install -e '.[s3]'`
@@ -1485,7 +1487,7 @@ validada de la BD (F-051). Es incremental: solo sube lo nuevo o cambiado.
 s3://<bucket>/<prefix>/
 ├── files/              # garmin/, strava/, chess/, logs/ y consolidate/
 ├── trail-harvest.db
-└── index.json          # tamaño y sha256 de lo subido, y recuentos de la BD
+└── index.json          # tamaño, sha256 y ETag de lo subido, y recuentos de la BD
 ```
 
 Sección `[s3]` del [fichero de configuración](#fichero-de-configuración-opcional):
@@ -1523,6 +1525,11 @@ es opcional: solo sirve para avisar si falta el versionado.
   datos de salud que en el bucket, solo sube los ficheros nuevos, sin sustituir
   ninguno, dice qué falta y sale con código 1. Si la reducción es legítima,
   `--allow-shrink` la permite.
+- **Avisa si alguien cambia un fichero en el bucket** (F-056): en cada ejecución
+  compara el tamaño y el ETag del listado, sin peticiones de más, con lo que
+  anotó al subirlo. Lo dice **una vez por cambio**, con código 1, y vuelve a
+  subir el bueno; con versionado, el cambiado se conserva. Lo que cambia en tu
+  equipo se sube sin avisar, y los logs no avisan nunca.
 - **Activa el versionado del bucket**: lo que cambia (la BD, el mes en curso de
   ajedrez) se sustituye. Sin versionado, avisa en cada ejecución
   (si tiene permiso para saberlo).
@@ -1532,6 +1539,14 @@ es opcional: solo sirve para avisar si falta el versionado.
   [systemd](#ejecución-automática-systemd). Su log: `<data-dir>/logs/s3-YYYY-MM-DD.log`.
 - Al fallar, **avisa por los canales de `[notify]`** con el motivo (F-053), sea cual
   sea `when`; si va bien, no envía nada. Con `--dry-run` o Ctrl+C, tampoco.
+
+**Comprobar la copia (`s3 --verify`):** la descarga entera (a memoria, no se
+guarda) y comprueba que no falta nada, que cada sha256 es el de lo que se subió,
+y que la BD es válida y tiene todo lo que cita. No sube nada, no envía avisos y
+no necesita la carpeta de datos. Código 0 si todo está bien. AWS cobra las
+peticiones y, pasados los 100 GB gratuitos al mes, la descarga: con ~8.500
+ficheros y ~420 MB, unos 0,04 $ como mucho. trail-harvest no lo lanza solo: el
+aviso de `sync` lo recuerda si hace más de `s3_verify_days` (180) que no se pasa.
 
 **Restaurar**, en una carpeta nueva:
 

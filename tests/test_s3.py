@@ -5,18 +5,23 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from trail_harvest import cli, s3
+from trail_harvest import cli, notify, s3, verify
 from trail_harvest.common import db
 from trail_harvest.common.fsutil import RunLock
-from trail_harvest.config import ConfigError, S3Config, parse_config
+from trail_harvest.config import Config, ConfigError, NotifyConfig, S3Config, parse_config
 
 CONFIG = S3Config("cubo", "th")
 FIT = "garmin/activities/2026/12/1/original.fit"
+
+
+def md5(data: bytes) -> str:
+    return hashlib.md5(data).hexdigest()
 
 
 class FakeStore:
@@ -25,19 +30,23 @@ class FakeStore:
         self.puts: list[str] = []
         self.fail_on: dict[str, BaseException] = {}
         self.versioning: bool | None = True
+        self.fail_get: set[str] = set()
 
-    def list(self) -> dict[str, int]:
-        return {k: len(v) for k, v in self.objects.items()}
+    def list(self) -> dict[str, s3.Remote]:
+        return {k: s3.Remote(len(v), md5(v)) for k, v in self.objects.items()}
 
     def get(self, key: str) -> bytes:
+        if key in self.fail_get:
+            raise s3.S3Error("caído")
         return self.objects[key]
 
-    def put(self, key: str, data: bytes, sha256: str) -> None:
+    def put(self, key: str, data: bytes, sha256: str) -> str:
         if key in self.fail_on:
             raise self.fail_on[key]
         assert hashlib.sha256(data).hexdigest() == sha256
         self.puts.append(key)
         self.objects[key] = data
+        return md5(data)
 
     def versioned(self) -> bool | None:
         return self.versioning
@@ -337,7 +346,7 @@ def test_unreadable_remote_database_is_replaced(data: Path, caplog: pytest.LogCa
     run(data, store)
     forget_counts(store)
     store.objects["trail-harvest.db"] = b"no es una BD" * 1000
-    assert run(data, store) == 0
+    assert run(data, store) == 1  # se avisa: no es la que se subió (F-056)
     assert "no es legible" in caplog.text and "trail-harvest.db" in store.puts
 
 
@@ -424,14 +433,14 @@ def test_boto_store_requests_and_errors() -> None:
     client = boto3.client("s3", region_name="eu-west-1", aws_access_key_id="x", aws_secret_access_key="x")
     store = s3.BotoStore(CONFIG, client)
     with Stubber(client) as stub:
-        stub.add_response("list_objects_v2", {"Contents": [{"Key": "th/a/b", "Size": 3}]}, {"Bucket": "cubo", "Prefix": "th/"})
-        assert store.list() == {"a/b": 3}
+        stub.add_response("list_objects_v2", {"Contents": [{"Key": "th/a/b", "Size": 3, "ETag": '"e1"'}]}, {"Bucket": "cubo", "Prefix": "th/"})
+        assert store.list() == {"a/b": s3.Remote(3, "e1")}
         stub.add_response(
             "put_object",
-            {},
+            {"ETag": '"e2"'},
             {"Bucket": "cubo", "Key": "th/a", "Body": b"", "ChecksumSHA256": "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="},
         )
-        store.put("a", b"", hashlib.sha256(b"").hexdigest())
+        assert store.put("a", b"", hashlib.sha256(b"").hexdigest()) == "e2"
         stub.add_client_error("put_object", "AccessDenied")
         with pytest.raises(s3.S3Error, match="AccessDenied"):
             store.put("a", b"", hashlib.sha256(b"").hexdigest())
@@ -443,3 +452,181 @@ def test_boto_store_unknown_profile() -> None:
     pytest.importorskip("boto3")
     with pytest.raises(s3.S3Error, match="no-existe"):
         s3.BotoStore(S3Config("b", profile="no-existe"))
+
+
+# ---- objetos cambiados desde fuera (F-056) ---------------------------------------- #
+
+PGN = "files/chess/lichess/2026-12.pgn"
+LOG = "files/logs/all-2026-12-26.log"
+
+
+@pytest.mark.parametrize("content", [b"PGN", b"otro tamano"])
+@pytest.mark.parametrize("key", [PGN, f"files/{FIT}", "trail-harvest.db"])
+def test_altered_object_is_reported_once_and_replaced(
+    data: Path, caplog: pytest.LogCaptureFixture, key: str, content: bytes
+) -> None:
+    store = FakeStore()
+    run(data, store)
+    good = store.objects[key]
+    store.objects[key] = content if key != "trail-harvest.db" else content.ljust(len(good), b"x")
+    assert run(data, store) == 1
+    assert f"{key}: en el bucket ya no está lo que se subió" in caplog.text and "se vuelve a subir" in caplog.text
+    assert store.objects[key] == good and store.puts == [key]  # misma huella: el índice ya vale
+    caplog.clear()
+    assert run(data, store) == 0 and store.puts == [] and "ya no está" not in caplog.text
+
+
+def test_altered_or_growing_logs_are_never_reported(data: Path) -> None:
+    store = FakeStore()
+    run(data, store)
+    store.objects[LOG] = b"LOG"
+    assert run(data, store) == 0 and store.objects[LOG] == b"log"
+    (data / "logs/all-2026-12-26.log").write_bytes(b"log y mas")
+    assert run(data, store) == 0 and store.puts == [LOG, "index.json"]
+
+
+def test_normal_change_on_this_computer_is_not_reported(data: Path) -> None:
+    store = FakeStore()
+    run(data, store)
+    (data / "chess/lichess/2026-12.pgn").write_bytes(b"pgn con una partida mas")
+    assert run(data, store) == 0
+
+
+def test_altered_object_that_cannot_be_replaced_is_reported_once_per_change(
+    data: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    store, key, path = FakeStore(), "files/consolidate/chess.pgn", data / "consolidate/chess.pgn"
+    run(data, store)
+    path.unlink()  # no lo cita la BD: que falte no es un error
+    store.objects[key] = b"TODO"
+    assert run(data, store) == 1 and "ahora no se puede volver a subir" in caplog.text
+    assert run(data, store) == 0 and store.puts == []
+    store.objects[key] = b"OTRO"
+    assert run(data, store) == 1
+    path.write_bytes(b"todo")  # vuelve a estar: se repara sin repetir el aviso
+    assert run(data, store) == 0 and store.objects[key] == b"todo"
+    assert run(data, store) == 0 and store.puts == []
+
+
+def test_uploaded_but_not_in_the_index_is_not_reported(data: Path) -> None:
+    """Apagón entre la subida y el índice."""
+    store = FakeStore()
+    run(data, store)
+    old_index = store.objects["index.json"]
+    (data / "chess/lichess/2026-12.pgn").write_bytes(b"PGN")
+    fill(data, lichess=5)
+    run(data, store)
+    store.objects["index.json"] = old_index
+    assert run(data, store) == 0 and store.puts == ["index.json"]
+    assert run(data, store) == 0 and store.puts == []
+
+
+def test_index_without_etags_gets_them_once(data: Path) -> None:
+    store = FakeStore()
+    run(data, store)
+    index = json.loads(store.objects["index.json"])
+    for entry in index["files"].values():
+        del entry["etag"]
+    store.objects["index.json"] = json.dumps(index).encode()
+    assert run(data, store) == 0 and store.puts == ["index.json"]
+    assert all(e["etag"] for e in json.loads(store.objects["index.json"])["files"].values())
+    assert run(data, store) == 0 and store.puts == []
+
+
+def test_dry_run_reports_altered_objects(data: Path) -> None:
+    store = FakeStore()
+    run(data, store)
+    store.objects[PGN] = b"PGN"
+    assert run(data, store, dry_run=True) == 1 and store.puts == [] and store.objects[PGN] == b"PGN"
+
+
+# ---- s3 --verify (F-056) ----------------------------------------------------------- #
+
+
+def check(store: FakeStore) -> int:
+    store.puts.clear()
+    code = s3.run_s3_verify(CONFIG, store=store)
+    assert store.puts == []
+    return code
+
+
+def test_verify_good_replica(data: Path) -> None:
+    store = FakeStore()
+    run(data, store)
+    assert verify.last_verified(CONFIG.url) is None
+    assert check(store) == 0
+    assert verify.last_verified(CONFIG.url) is not None
+
+
+@pytest.mark.parametrize(
+    ("key", "content", "expected"),
+    [
+        (PGN, b"PGN", "su sha256 no es el de lo que se subió"),
+        (PGN, None, "no está en el bucket"),
+        (f"files/{FIT}", b"xxx", "su sha256 no es el que tiene la BD"),
+        (f"files/{FIT}", None, "lo cita la BD y no está"),
+        ("trail-harvest.db", b"no es una BD" * 1000, "no es una BD válida"),
+    ],
+)
+def test_verify_finds_problems(
+    data: Path, caplog: pytest.LogCaptureFixture, key: str, content: bytes | None, expected: str
+) -> None:
+    store = FakeStore()
+    run(data, store)
+    if content is None:
+        del store.objects[key]
+    else:
+        store.objects[key] = content
+    assert check(store) == 1
+    assert key in caplog.text and expected in caplog.text
+    assert verify.last_verified(CONFIG.url) is not None
+
+
+def test_verify_ignores_altered_logs(data: Path) -> None:
+    store = FakeStore()
+    run(data, store)
+    store.objects[LOG] = b"LOG"
+    assert check(store) == 0
+
+
+def test_verify_without_replica_or_network(data: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = FakeStore()
+    assert check(store) == 1
+    run(data, store)
+    good = store.objects["index.json"]
+    store.objects["index.json"] = b"[]"
+    assert check(store) == 1
+    store.objects["index.json"] = good
+    monkeypatch.setattr(s3, "MAX_READ_ERRORS", 2)
+    store.fail_get = {PGN, LOG}
+    assert check(store) == 1
+    assert verify.last_verified(CONFIG.url) is None
+    with RunLock(s3.LOCK_FILE.expanduser()):
+        assert check(store) == 4
+
+
+def test_cli_verify_does_not_notify(data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = FakeStore()
+    run(data, store)
+    store.objects[PGN] = b"PGN"
+    monkeypatch.setattr(s3, "BotoStore", lambda config: store)
+    monkeypatch.setattr(cli, "notify_s3", lambda *a: pytest.fail("no debe avisar"))
+    config = tmp_path / "config.toml"
+    config.write_text('[s3]\nbucket = "cubo"\n')  # sin data_dir: también vale en otro equipo
+    assert cli.main(["s3", "--verify", "--config", str(config)]) == 1
+    with pytest.raises(SystemExit):
+        cli.main(["s3", "--verify", "--dry-run", "--config", str(config)])
+
+
+def test_reminder(tmp_path: Path) -> None:
+    now = datetime(2027, 1, 1, tzinfo=UTC)
+    config = NotifyConfig()
+    assert "de la copia en S3: python -m trail_harvest s3 --verify" in notify.s3_verify_reminder(config, None, now)
+    assert notify.s3_verify_reminder(config, now - timedelta(days=180), now) == ""
+    assert "Hace 181 días" in notify.s3_verify_reminder(config, now - timedelta(days=181), now)
+    assert notify.s3_verify_reminder(NotifyConfig(s3_verify_days=0), None, now) == ""
+    verify.record_verified(tmp_path)
+    assert cli._reminder(Config(), tmp_path) == ""  # sin [s3] no se recuerda
+    assert "s3 --verify" in cli._reminder(Config(s3=CONFIG), tmp_path)
+    verify.record_verified(CONFIG.url)
+    assert cli._reminder(Config(s3=CONFIG), tmp_path) == ""
