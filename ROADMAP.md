@@ -16,7 +16,7 @@ Estados: **hecho** · **pendiente** (con su orden en el TODO) · **descartado**.
 
 Orden de [TODO.md](TODO.md); lo decide el usuario.
 
-Primero, los bugs abiertos, en el orden del TODO: de B-015 a B-023. Después:
+Primero, los bugs abiertos, en el orden del TODO: de B-017 a B-023. Después:
 
 1. F-054 · Avisar también de los fallos que hoy pasan en silencio.
 2. F-042 · Integración continua (GitHub Actions).
@@ -83,8 +83,8 @@ Primero, los bugs abiertos, en el orden del TODO: de B-015 a B-023. Después:
 | `s3`: réplica incremental en un bucket S3 | hecho | F-051 |
 | `s3` no sustituye la BD de la réplica por una con menos datos | hecho | B-013 |
 | `backup` más rápido en destinos lentos (USB, red) | pendiente (7) | F-044 |
-| La BD copiada puede citar ficheros que no están en la copia | pendiente (bug) | B-015 |
-| `backup` y `s3` no avisan si falta un original registrado | pendiente (bug) | B-016 |
+| La BD copiada puede citar ficheros que no están en la copia | hecho | B-015 |
+| `backup` y `s3` no avisan si falta un original registrado | hecho | B-016 |
 | `s3` sube la BD aunque un fichero local no se haya podido leer | pendiente (bug) | B-019 |
 | Un disco lleno puede dejar el espejo de `backup` sin un fichero | pendiente (bug) | B-020 |
 | Carpeta de datos legible solo por su usuario | pendiente (10) | F-055 |

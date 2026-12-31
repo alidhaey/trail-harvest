@@ -1201,3 +1201,28 @@ Found and fixed during development, before the commit indicated.
   not know the activity. They count from the last known one, not from today.
   With a longer delay `--full` is still needed; it is in the README. 9 new
   tests.
+
+### B-015 · The copied DB may refer to files that are not in the copy
+- Closed: 2026-12-31 · Branch: `fix/B-015-B-016-copias-completas` · Commit: `b6df970`
+
+- Symptom: `backup` and `s3` exit with code 0, but their DB records a file
+  that was not copied. The next copy fixes it.
+- How to reproduce it: have `sync` record a file between the plan and the DB
+  snapshot.
+- Cause: the file plan is made before the snapshot, and `sync` shares no lock
+  with the copies.
+- Fix: `backup` and `s3` copy the DB first, read the sha256 from it and then
+  look at the files. What arrives halfway may be extra in the copy, but the
+  copied DB refers to nothing that is missing. 2 new tests.
+
+### B-016 · `backup` and `s3` do not report a missing recorded original
+- Closed: 2026-12-31 · Branch: `fix/B-015-B-016-copias-completas` · Commit: `b6df970`
+
+- Symptom: a file the DB considers downloaded is missing on disk and the copy
+  exits with code 0. `verify` does detect it, but does not run by itself.
+- How to reproduce it: delete a recorded original → `backup` or `s3`.
+- Cause: the plan walks the disk and does not compare it with the list of
+  recorded files.
+- Fix: `backup` and `s3` compare the disk with everything the DB refers to
+  (also the monthly chess files), name what is missing, say whether the copy
+  has it and exit with code 1. Everything else is still copied. 4 new tests.
