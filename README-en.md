@@ -1434,12 +1434,13 @@ trail-harvest exists to keep a copy of what is in the original sources;
   says so too.
 - **It never deletes anything from the destination.** A file that
   disappears from the data is kept in the mirror; one that changes (e.g.
-  the current chess month) is first moved to `versions/` (logs, which only
+  the current chess month) is first saved to `versions/` (logs, which only
   grow, are replaced).
 - **It does not copy a damaged original over the good copy:** if a file's
   sha256 no longer matches the one recorded in the database, it leaves the
   mirror as it was, records it in the manifest and exits with code 1.
-- **It reports a missing file** that the database considers saved: it names
+- **It reports a missing file** that the database considers saved, **or one it
+  cannot read** (e.g. a bad sector): it names
   it, says whether the copy has it (to recover it from `files/`) and exits
   with code 1. Everything else is still copied.
 - **It can run during a sync:** the database is copied before looking at the
@@ -1451,8 +1452,9 @@ trail-harvest exists to keep a copy of what is in the original sources;
   the `.bak` files or the locks.
 - **No half-written snapshots:** it writes to a temporary folder and renames
   it at the end; a Ctrl+C (code 130), a full disk or a failed validation
-  (code 1) leave nothing half-done. It checks the free space before
-  starting.
+  (code 1) leave none half-written, nor remove files from the mirror. After an
+  interruption, the `SHA256SUMS` in `files/` may not match what was already
+  replaced until the next copy. It checks the free space before starting.
 - Files and folders it creates get `0600`/`0700` permissions.
 - `--dry-run`: says what it would copy, how much space it needs and whether
   any original is damaged or missing, without writing anything (no log, no
@@ -1533,7 +1535,7 @@ optional: it is only used to warn when versioning is off.
   original (sha256 different from the recorded one) over the good copy: it
   reports it and exits with code 1.
 - **It reports a file missing on your computer** that the database considers
-  saved, and says whether the bucket has it: it exits with code 1 on every run
+  saved, **or one it cannot read**, and says whether the bucket has it: it exits with code 1 on every run
   until you recover it. Everything else is still uploaded.
 - **It does not replace the database with one holding less data** (empty,
   wrong or from an old copy). If any source has fewer activities, links, games

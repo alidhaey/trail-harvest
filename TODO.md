@@ -232,7 +232,7 @@ publicadas. La parte de CI está en F-042.
 ## Bugs
 
 ### B-019 · `s3` sube la BD aunque un fichero local no se haya podido leer
-- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-09)
+- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-09) · Rama: `fix/B-019-B-020-copias-fallos`
 
 - Síntoma: la BD del bucket cita un fichero que no está. El código es 1 y se
   avisa.
@@ -240,10 +240,14 @@ publicadas. La parte de CI está en F-042.
   bucket.
 - Causa: un `OSError` local no para la réplica, a diferencia de un error de
   S3; contradice la garantía escrita en `s3.py`.
-- [ ] No subir la BD si cita algo que no está en el bucket.
+- Además: si el fichero ya no se podía leer al hacer el plan, `backup` y `s3`
+  se paraban enteros y no copiaban nada.
+- [x] Avisar y subir lo demás, también la BD, como en B-016 (decidido
+      2026-12-31), y corregir la garantía escrita.
+- [ ] Integrar en `main`.
 
 ### B-020 · Un disco lleno puede dejar el espejo de `backup` sin un fichero
-- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-07)
+- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-07) · Rama: `fix/B-019-B-020-copias-fallos`
 
 - Síntoma: falta un fichero en `files/` y `sha256sum -c` falla. La versión
   anterior está en `versions/` y la siguiente copia lo corrige.
@@ -251,7 +255,8 @@ publicadas. La parte de CI está en F-042.
   cambiado.
 - Causa: la versión anterior se mueve antes de escribir la nueva; el README
   dice que un disco lleno no deja nada a medias.
-- [ ] Escribir antes el fichero nuevo, o devolver el anterior si falla.
+- [x] Escribir antes el fichero nuevo, o devolver el anterior si falla.
+- [ ] Integrar en `main`.
 
 ### B-021 · Un día de salud antiguo sin respuesta no se vuelve a pedir
 - Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-10)

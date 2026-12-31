@@ -178,6 +178,35 @@ def test_missing_cited_file_is_reported(data: Path, caplog: pytest.LogCaptureFix
     assert "trail-harvest.db" in empty.objects  # lo demás se copia igual
 
 
+def test_unreadable_file_does_not_stop_the_rest(data: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """B-019: la BD y lo demás se suben, y se dice si el bucket tiene el fichero."""
+    store = FakeStore()
+    (data / FIT).chmod(0)
+    assert run(data, store, dry_run=True) == 1
+    assert run(data, store) == 1
+    assert f"{FIT}: no se puede leer" in caplog.text and "tampoco está en la copia" in caplog.text
+    assert "la BD lo da por guardado" not in caplog.text  # no cuenta dos veces
+    assert "trail-harvest.db" in store.objects and f"files/{FIT}" not in store.objects
+
+    (data / FIT).chmod(0o600)
+    assert run(data, store) == 0
+    assert store.objects[f"files/{FIT}"] == b"fit"
+
+
+def test_read_error_while_uploading_does_not_stop_the_rest(data: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = s3._upload
+
+    def upload(store: s3.Store, item: s3.Item) -> tuple[int, str]:
+        if item.key == f"files/{FIT}":
+            raise OSError(5, "Input/output error")
+        return real(store, item)
+
+    monkeypatch.setattr(s3, "_upload", upload)
+    store = FakeStore()
+    assert run(data, store) == 1
+    assert "trail-harvest.db" in store.objects and f"files/{FIT}" not in store.objects
+
+
 def test_many_missing_files_are_summarised(caplog: pytest.LogCaptureFixture) -> None:
     s3.report_missing([f"garmin/{n}.fit" for n in range(10)], lambda rel: rel != "garmin/9.fit")
     assert len(caplog.records) == 4

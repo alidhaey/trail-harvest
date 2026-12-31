@@ -1392,11 +1392,12 @@ originales; `backup` protege esa copia. Hace siempre las dos cosas (F-041):
   se puede saber (p. ej. una unidad de red), también lo dice.
 - **Nunca borra nada del destino.** Un fichero que desaparece de los datos se
   conserva en el espejo; uno que cambia (p. ej. el mes en curso de ajedrez)
-  se mueve antes a `versions/` (los logs, que solo crecen, se sustituyen).
+  se guarda antes en `versions/` (los logs, que solo crecen, se sustituyen).
 - **No copia un original dañado sobre la copia buena:** si el sha256 de un
   fichero ya no coincide con el registrado en la BD, lo deja como estaba en
   el espejo, lo anota en el manifiesto y sale con código 1.
-- **Avisa si falta un fichero** que la BD da por guardado: lo nombra, dice si
+- **Avisa si falta un fichero** que la BD da por guardado, **o si no se puede
+  leer** (p. ej. un sector dañado): lo nombra, dice si
   la copia lo tiene (para recuperarlo de `files/`) y sale con código 1. Lo
   demás se copia igual.
 - **Se puede lanzar durante una sync:** la BD se copia antes de mirar los
@@ -1408,7 +1409,9 @@ originales; `backup` protege esa copia. Hace siempre las dos cosas (F-041):
   locks.
 - **Sin instantáneas a medias:** se escribe en un temporal y se renombra al
   final; un Ctrl+C (código 130), un disco lleno o un fallo de validación
-  (código 1) no dejan nada a medias. Antes de empezar comprueba el espacio.
+  (código 1) no dejan ninguna a medias, ni quitan ficheros del espejo. Tras un
+  corte, el `SHA256SUMS` de `files/` puede no coincidir con lo ya sustituido
+  hasta la siguiente copia. Antes de empezar comprueba el espacio.
 - Ficheros y carpetas que crea, con permisos `0600`/`0700`.
 - `--dry-run`: dice qué copiaría, cuánto espacio hace falta y si algún
   original está dañado o falta, sin escribir nada (ni log, ni el destino).
@@ -1484,7 +1487,8 @@ es opcional: solo sirve para avisar si falta el versionado.
 
 - **Nunca borra nada del bucket**, y no sube un original dañado (sha256
   distinto del registrado) sobre la copia buena: avisa y sale con código 1.
-- **Avisa si falta en tu equipo un fichero** que la BD da por guardado, y dice
+- **Avisa si falta en tu equipo un fichero** que la BD da por guardado, **o si
+  no se puede leer**, y dice
   si el bucket lo tiene: sale con código 1 en cada ejecución hasta que lo
   recuperes. Lo demás se sube igual.
 - **No sustituye la BD por una con menos datos** (vacía, equivocada o de una

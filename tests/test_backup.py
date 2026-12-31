@@ -233,6 +233,58 @@ def test_missing_cited_file_is_reported(
     assert len(snapshots(new)) == 1
 
 
+def test_unreadable_original_does_not_stop_the_rest(
+    data: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """B-019: se informa y se copia lo demás; el espejo conserva lo que tenía."""
+    out = tmp_path / "backup"
+    assert run(data, output=out) == EXIT_OK
+    fit, month = "garmin/2024/05/111/original.fit", "chess/lichess/yo/2026/03.ndjson"
+    good = (data / fit).read_bytes()
+    (data / month).write_bytes((data / month).read_bytes() + b'{"id": "def"}\n')
+    (data / fit).chmod(0)
+    capsys.readouterr()
+
+    assert run(data, "--dry-run", output=out) == EXIT_ITEMS_FAILED
+    assert run(data, output=out) == EXIT_ITEMS_FAILED
+    (data / fit).chmod(0o600)
+
+    assert f"{fit}: no se puede leer" in capsys.readouterr().out
+    assert (out / backup.FILES / fit).read_bytes() == good
+    assert (out / backup.FILES / month).read_bytes() == (data / month).read_bytes()
+    last = manifest(snapshots(out)[-1])
+    assert last["files"]["unreadable"] == [fit] and last["files"]["missing"] == []
+    subprocess.run(["sha256sum", "--quiet", "-c", backup.SUMS_FILENAME], cwd=out / backup.FILES, check=True)
+
+
+def test_disk_full_replacing_a_file_keeps_the_mirror_whole(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B-020: la versión anterior sigue en el espejo si la nueva no se puede escribir."""
+    out = tmp_path / "backup"
+    assert run(data, output=out) == EXIT_OK
+    month = "chess/lichess/yo/2026/03.ndjson"
+    old = (data / month).read_bytes()
+    (data / month).write_bytes(old + b'{"id": "def"}\n')
+    real = backup.atomic_write_bytes
+
+    def full(path: Path, payload: bytes, **kw: object) -> None:
+        if path == out / backup.FILES / month:
+            raise OSError(28, "No space left on device")
+        real(path, payload, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(backup, "atomic_write_bytes", full)
+    assert run(data, output=out) == EXIT_ITEMS_FAILED
+    assert (out / backup.FILES / month).read_bytes() == old
+    assert len(snapshots(out)) == 1
+
+    monkeypatch.setattr(backup, "atomic_write_bytes", real)
+    assert run(data, output=out) == EXIT_OK
+    snap = snapshots(out)[-1]
+    assert (out / backup.VERSIONS / snap.name / month).read_bytes() == old
+    subprocess.run(["sha256sum", "--quiet", "-c", backup.SUMS_FILENAME], cwd=out / backup.FILES, check=True)
+
+
 def test_file_added_during_the_backup_is_not_cited(
     data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

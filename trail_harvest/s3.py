@@ -12,11 +12,13 @@ Garantías:
 - Solo lee la carpeta de datos (salvo su log) y nunca borra nada del bucket.
 - Un original cuyo sha256 ya no coincide con el registrado en la BD no se
   sube sobre la copia buena: se informa y el código es 1.
-- S3 comprueba el sha256 de cada subida, y la BD va la última: la que hay en
-  el bucket solo cita ficheros ya subidos. Se copia antes de mirar los
+- S3 comprueba el sha256 de cada subida, y la BD va la última: si se corta, la
+  que hay en el bucket solo cita ficheros ya subidos. Se copia antes de mirar los
   ficheros, así que lo que añada una sync mientras tanto no la descuadra (B-015).
-- Si falta en los datos un fichero que cita la BD, se informa y el código es 1
-  (B-016). La BD se sube igual: no hay otra forma de seguir al día.
+- Si falta en los datos un fichero que cita la BD, o no se puede leer, se
+  informa y el código es 1 (B-016, B-019). La BD y lo demás se suben igual, así
+  que la BD puede citar ese fichero sin que esté en el bucket: lo contrario
+  dejaría sin copia todo lo nuevo hasta arreglarlo.
 - Una BD con menos datos que la del bucket (vacía, equivocada o de una copia
   antigua) no la sustituye, ni se sustituye ningún fichero ya subido: solo se
   suben los nuevos y el código es 1, salvo con ``--allow-shrink`` (B-013).
@@ -51,6 +53,7 @@ from .backup import (
     snapshot_db,
     table_counts,
     validate_db,
+    why_unreadable,
 )
 from .common import db
 from .common.fsutil import AlreadyRunningError, RunLock, sha256_bytes
@@ -154,6 +157,7 @@ class Plan:
     same: int = 0
     corrupt: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)  # los cita la BD y no están en los datos
+    unreadable: dict[str, str] = field(default_factory=dict)  # fichero → motivo
 
 
 def read_index(store: Store, remote: dict[str, int]) -> tuple[dict[str, str], Counts | None]:
@@ -234,7 +238,11 @@ def make_plan(
             rel = f"{name}/{path.relative_to(root).as_posix()}"
             key = f"{FILES}/{rel}"
             seen.add(rel)
-            size, digest = _hash_file(path)
+            try:
+                size, digest = _hash_file(path)
+            except OSError as e:  # un fichero dañado no deja sin copia a los demás (B-019)
+                plan.unreadable[rel] = why_unreadable(e)
+                continue
             expected = registered.get(rel)
             if expected is not None and expected != digest:
                 plan.corrupt.append(rel)
@@ -352,7 +360,7 @@ def _replicate(data_dir: Path, consolidate_dir: Path | None, store: Store, *, dr
     )
     for rel in plan.corrupt:
         log.error("  ✗ %s: su sha256 ya no coincide con el registrado en la BD (posible corrupción); no se sube", rel)
-    report_missing(plan.missing, lambda rel: f"{FILES}/{rel}" in remote)
+    report_missing(plan.missing, lambda rel: f"{FILES}/{rel}" in remote, plan.unreadable)
     losses = find_losses(old_counts or {}, counts)
     refused = bool(losses) and not allow_shrink
     if losses:
@@ -361,7 +369,7 @@ def _replicate(data_dir: Path, consolidate_dir: Path | None, store: Store, *, dr
         for item in plan.upload:
             log.debug("  + %s", item.key)
         log.info("[dry-run] No se ha escrito nada.")
-        return EXIT_ITEMS_FAILED if plan.corrupt or plan.missing or refused else EXIT_OK
+        return EXIT_ITEMS_FAILED if plan.corrupt or plan.missing or plan.unreadable or refused else EXIT_OK
 
     if refused:
         plan.upload = [i for i in plan.upload if i.key not in remote]
@@ -388,7 +396,7 @@ def _replicate(data_dir: Path, consolidate_dir: Path | None, store: Store, *, dr
                 index["db_counts"] = saved_counts
             data = (json.dumps(index, indent=1, ensure_ascii=False, sort_keys=True) + "\n").encode()
             store.put(INDEX_KEY, data, sha256_bytes(data))
-    problems = len(plan.corrupt) + len(plan.missing) + len(errors) + refused
+    problems = len(plan.corrupt) + len(plan.missing) + len(plan.unreadable) + len(errors) + refused
     if problems:
         log.error("Réplica hecha con %d problema(s): ver arriba", problems)
         return EXIT_ITEMS_FAILED

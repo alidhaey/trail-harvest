@@ -30,7 +30,10 @@ Garantías:
   corrupción) no se copia sobre la copia buena: se informa y el código es 1.
 - La BD se copia antes de mirar los ficheros: lo que una sync añada después
   puede sobrar en el espejo, pero la BD no cita nada que no se haya mirado
-  (B-015). Si falta algo que cita, se informa y el código es 1 (B-016).
+  (B-015). Si falta algo que cita, o no se puede leer, se informa, se copia lo
+  demás y el código es 1 (B-016, B-019).
+- Al sustituir un fichero del espejo, primero se guarda la versión anterior y
+  después se cambia de una vez: un disco lleno no deja el hueco (B-020).
 - La instantánea se escribe en un temporal y se renombra al final: un corte
   o un disco lleno no dejan una instantánea a medias.
 """
@@ -136,7 +139,7 @@ class FileItem:
     rel: str  # relativo a data_dir, con '/'
     size: int
     sha256: str
-    action: str  # 'copy' (nuevo) | 'replace' (cambió) | 'same' | 'corrupt'
+    action: str  # 'copy' (nuevo) | 'replace' (cambió) | 'same' | 'corrupt' | 'unreadable'
     expected: str | None = None  # sha256 registrado en files, si lo hay
 
 
@@ -145,6 +148,7 @@ class Plan:
     items: list[FileItem] = field(default_factory=list)
     retained: list[str] = field(default_factory=list)  # en el espejo, ya no en los datos
     missing: list[str] = field(default_factory=list)  # los cita la BD y no están en los datos
+    unreadable: dict[str, str] = field(default_factory=dict)  # fichero → motivo
     skipped: list[str] = field(default_factory=list)  # enlaces simbólicos u otros
     excluded: dict[str, str] = field(default_factory=dict)
 
@@ -219,8 +223,23 @@ def cited_files(conn: sqlite3.Connection) -> set[str]:
     return cited
 
 
-def report_missing(missing: list[str], copied: Callable[[str], bool]) -> None:
-    """Un error por fichero que falta (los primeros) y otro con el resto."""
+def why_unreadable(e: OSError) -> str:
+    return e.strerror or type(e).__name__
+
+
+def report_missing(missing: list[str], copied: Callable[[str], bool], unreadable: dict[str, str] | None = None) -> None:
+    """Un error por fichero que falta o no se lee (los primeros de cada clase) y otro con el resto."""
+    broken = unreadable or {}
+    for rel, why in list(broken.items())[:MAX_MISSING]:
+        where = "la copia sí lo tiene" if copied(rel) else "y tampoco está en la copia"
+        log.error("  ✗ %s: no se puede leer (%s); %s", rel, why, where)
+    if len(broken) > MAX_MISSING:
+        lost = sum(not copied(rel) for rel in broken)
+        log.error(
+            "  ✗ No se pueden leer %d ficheros en total (%d tampoco están en la copia): revisa el disco",
+            len(broken),
+            lost,
+        )
     for rel in missing[:MAX_MISSING]:
         where = "la copia sí lo tiene: recupéralo de ella" if copied(rel) else "y tampoco está en la copia"
         log.error("  ✗ %s: la BD lo da por guardado y falta en la carpeta de datos; %s", rel, where)
@@ -252,7 +271,12 @@ def make_plan(data_dir: Path, dest: Path, registered: dict[str, str], cited: set
         for path in _walk(root, plan.skipped, data_dir):
             rel = path.relative_to(data_dir).as_posix()
             seen.add(rel)
-            size, digest = _hash_file(path)
+            try:
+                size, digest = _hash_file(path)
+            except OSError as e:  # un fichero dañado no deja sin copia a los demás (B-019)
+                plan.unreadable[rel] = why_unreadable(e)
+                plan.items.append(FileItem(rel, 0, "", "unreadable"))
+                continue
             expected = registered.get(rel)
             target = mirror / rel
             if expected is not None and expected != digest:
@@ -443,7 +467,7 @@ def _log_plan(plan: Plan, db_size: int, dest: Path) -> None:
             log.info("  ~ %s: ha cambiado; la versión anterior del espejo pasa a %s/", item.rel, VERSIONS)
         elif item.action == "copy":
             log.debug("  + %s", item.rel)
-    report_missing(plan.missing, lambda rel: (dest / FILES / rel).is_file())
+    report_missing(plan.missing, lambda rel: (dest / FILES / rel).is_file(), plan.unreadable)
     if plan.retained:
         log.info("En el espejo y ya no en los datos (se conservan): %d", len(plan.retained))
         for rel in plan.retained:
@@ -508,7 +532,7 @@ def _dry_run(data_dir: Path, dest: Path, path: Path) -> int:
     needed = int((plan.bytes_to_copy() + db_size) * (1 + SPACE_MARGIN))
     log.info("Espacio necesario: ~%s · libre en el destino: %s", _human(needed), _human(_free_bytes(dest)))
     log.info("[dry-run] No se ha escrito nada.")
-    return EXIT_ITEMS_FAILED if plan.count("corrupt") or plan.missing else EXIT_OK
+    return EXIT_ITEMS_FAILED if plan.count("corrupt") or plan.missing or plan.unreadable else EXIT_OK
 
 
 def _check_space(dest: Path, size: int) -> None:
@@ -542,6 +566,7 @@ def _run(data_dir: Path, dest: Path, path: Path, disk: dict[str, Any]) -> Backup
         _log_plan(plan, db_size_copy, dest)
         _check_space(dest, plan.bytes_to_copy())
         result.errors += [f"{rel}: falta en la carpeta de datos" for rel in plan.missing]
+        result.errors += [f"{rel}: no se puede leer ({why})" for rel, why in plan.unreadable.items()]
 
         mirror = dest / FILES
         _mkdir(mirror)
@@ -550,12 +575,18 @@ def _run(data_dir: Path, dest: Path, path: Path, disk: dict[str, Any]) -> Backup
             if item.action == "corrupt":
                 result.errors.append(f"{item.rel}: sha256 distinto del registrado")
                 continue
-            if item.action == "same":
+            if item.action in ("same", "unreadable"):
                 continue
             # Lo que se lee ahora es un fichero entero (sync escribe de forma
             # atómica; un log solo crece). Si cambió desde el plan, vale el
             # contenido nuevo, salvo un original registrado que no coincida.
-            data = (data_dir / item.rel).read_bytes()
+            try:
+                data = (data_dir / item.rel).read_bytes()
+            except OSError as e:
+                plan.unreadable[item.rel] = why_unreadable(e)
+                result.errors.append(f"{item.rel}: no se puede leer ({why_unreadable(e)})")
+                log.error("  ✗ %s: no se puede leer (%s); no se copia", item.rel, why_unreadable(e))
+                continue
             digest = sha256_bytes(data)
             if item.expected is not None and digest != item.expected:
                 result.errors.append(f"{item.rel}: sha256 distinto del registrado")
@@ -565,9 +596,11 @@ def _run(data_dir: Path, dest: Path, path: Path, disk: dict[str, Any]) -> Backup
             target = mirror / item.rel
             _mkdir(target.parent)
             if item.action == "replace" and target.exists() and not item.rel.startswith(f"{LOGS}/"):
+                # Se copia en vez de moverse: el espejo nunca se queda sin el
+                # fichero, aunque el disco se llene al escribir el nuevo (B-020).
                 old = dest / VERSIONS / stamp / item.rel
                 _mkdir(old.parent)
-                os.replace(target, old)
+                atomic_write_bytes(old, target.read_bytes(), mode=FILE_MODE)
                 replaced.append(item.rel)
             atomic_write_bytes(target, data, mode=FILE_MODE)
             copied.append(item.rel)
@@ -609,6 +642,7 @@ def _run(data_dir: Path, dest: Path, path: Path, disk: dict[str, Any]) -> Backup
                 "retained_not_in_data": plan.retained,
                 "corrupt": [i.rel for i in plan.items if i.action == "corrupt"],
                 "missing": plan.missing,
+                "unreadable": sorted(plan.unreadable),
                 "skipped": plan.skipped,
             },
             "excluded": plan.excluded,

@@ -234,7 +234,7 @@ The CI part is in F-042.
 ## Bugs
 
 ### B-019 · `s3` uploads the DB even if a local file could not be read
-- Status: refined · Created: 2026-12-31 · Origin: audit (R-09)
+- Status: in progress · Created: 2026-12-31 · Origin: audit (R-09) · Branch: `fix/B-019-B-020-copias-fallos`
 
 - Symptom: the DB in the bucket refers to a file that is not there. The code
   is 1 and it is notified.
@@ -242,10 +242,14 @@ The CI part is in F-042.
   bucket.
 - Cause: a local `OSError` does not stop the replica, unlike an S3 error; it
   contradicts the guarantee written in `s3.py`.
-- [ ] Do not upload the DB if it refers to something missing from the bucket.
+- Also: if the file could not be read when making the plan, `backup` and `s3`
+  stopped completely and copied nothing.
+- [x] Report it and upload everything else, the DB included, as in B-016
+      (decided 2026-12-31), and correct the written guarantee.
+- [ ] Merge into `main`.
 
 ### B-020 · A full disk can leave the `backup` mirror without a file
-- Status: refined · Created: 2026-12-31 · Origin: audit (R-07)
+- Status: in progress · Created: 2026-12-31 · Origin: audit (R-07) · Branch: `fix/B-019-B-020-copias-fallos`
 
 - Symptom: a file is missing from `files/` and `sha256sum -c` fails. The
   previous version is in `versions/` and the next copy fixes it.
@@ -253,7 +257,8 @@ The CI part is in F-042.
   changed.
 - Cause: the previous version is moved before the new one is written; the
   README says a full disk leaves nothing half done.
-- [ ] Write the new file first, or put the previous one back if it fails.
+- [x] Write the new file first, or put the previous one back if it fails.
+- [ ] Merge into `main`.
 
 ### B-021 · An old health day with no answer is never requested again
 - Status: refined · Created: 2026-12-31 · Origin: audit (R-10)
