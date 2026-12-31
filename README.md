@@ -968,6 +968,11 @@ carpeta y su cursor.
   guarda y el cursor se queda en ese mes para reintentarlo la próxima vez.
   Una **partida** ilegible también cuenta como fallo, pero queda en el
   fichero en bruto.
+- **Mes incompleto**: si a la respuesta le falta alguna partida que el fichero
+  del mes ya tenía, se conserva el fichero, se cuenta como fallo y se
+  reintenta igual. Las partidas nuevas que traiga sí entran en la BD. Si
+  Chess.com ha retirado de verdad una partida, mueve el fichero a otra carpeta
+  y la siguiente sync guardará la respuesta nueva.
 - **Recuento**: suma victorias, derrotas y tablas de cada ritmo en
   `/stats` y lo compara con las partidas puntuables de la BD (`/stats` no
   cuenta las amistosas; comprobado con datos reales, 2026-12-13). Solo

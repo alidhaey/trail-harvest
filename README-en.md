@@ -996,6 +996,11 @@ folder and cursor.
 - **Unreadable month** (broken JSON): counted as a failure (code 1), not
   saved, and the cursor stays on that month to retry it next time. An
   unreadable **game** also counts as a failure, but stays in the raw file.
+- **Incomplete month**: if the response lacks a game that the month's file
+  already had, the file is kept, it counts as a failure and it is retried in
+  the same way. Any new games it brings do go into the database. If Chess.com
+  has really removed a game, move the file to another folder and the next sync
+  will save the new response.
 - **Count**: adds up wins, losses and draws for each time control in
   `/stats` and compares it with the rated games in the database (`/stats`
   does not count unrated games; checked with real data, 2026-12-13). It only

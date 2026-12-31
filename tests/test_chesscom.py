@@ -218,11 +218,63 @@ def test_unreadable_month_pins_cursor(data_dir: Path) -> None:
     assert (result.exit_code, result.failed) == (EXIT_ITEMS_FAILED, 1)
     assert set(_rows(data_dir)) == {"live/103"}
     assert _cursor(data_dir) == "2026/02"  # se reintentará
+    assert not _file(data_dir, "2026/02").exists()
 
     source.broken_months.clear()
     run_chesscom(data_dir, source, now="2026-04-16T12:00:00Z")
     assert set(_rows(data_dir)) == {"live/101", "live/102", "live/103"}
     assert _cursor(data_dir) == "2026/04"
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("broken", [True, False])
+def test_bad_response_keeps_the_good_month_file(
+    data_dir: Path, caplog: pytest.LogCaptureFixture, broken: bool, dry_run: bool
+) -> None:
+    """B-017: ni una respuesta ilegible ni una vacía sustituyen al fichero."""
+    source = FakeChesscom(games_feb_mar())
+    run_chesscom(data_dir, source, now="2026-03-15T12:00:00Z")
+    good = _file(data_dir, "2026/03").read_bytes()
+
+    if broken:
+        source.broken_months.add("2026/03")
+    else:
+        source.month = lambda username, month: b'{"games":[]}'  # type: ignore[method-assign]
+    result = run_chesscom(data_dir, source, now="2026-04-15T12:00:00Z", dry_run=dry_run)
+
+    assert result.failed == 1
+    if not dry_run:
+        assert (result.exit_code, result.files_written) == (EXIT_ITEMS_FAILED, 0)
+    assert _file(data_dir, "2026/03").read_bytes() == good
+    assert _cursor(data_dir) == "2026/03"  # se reintentará
+    assert broken or "faltan 1 partidas" in caplog.text
+
+
+def test_incomplete_response_still_adds_new_games(data_dir: Path) -> None:
+    source = FakeChesscom(games_feb_mar())
+    run_chesscom(data_dir, source, now="2026-03-15T12:00:00Z")
+    month = _file(data_dir, "2026/03")
+    good, lost = month.read_bytes(), source.games.pop()
+
+    source.games.append(cc_game(104, "2026-03-16T20:00:00Z"))
+    result = run_chesscom(data_dir, source, now="2026-03-17T12:00:00Z")
+    assert (result.exit_code, result.found) == (EXIT_ITEMS_FAILED, 1)
+    assert month.read_bytes() == good
+    assert "live/104" in _rows(data_dir)
+
+    source.games.append(lost)  # la respuesta vuelve a estar completa
+    result = run_chesscom(data_dir, source, now="2026-03-18T12:00:00Z")
+    assert (result.exit_code, result.files_written) == (EXIT_OK, 1)
+    assert len(json.loads(month.read_bytes())["games"]) == 2
+
+
+def test_unreadable_month_file_is_replaced_by_a_good_response(data_dir: Path) -> None:
+    source = FakeChesscom(games_feb_mar())
+    run_chesscom(data_dir, source, now="2026-03-15T12:00:00Z")
+    _file(data_dir, "2026/03").write_bytes(b"<html>error</html>")
+    result = run_chesscom(data_dir, source, now="2026-03-16T12:00:00Z")
+    assert (result.exit_code, result.files_written) == (EXIT_OK, 1)
+    assert len(json.loads(_file(data_dir, "2026/03").read_bytes())["games"]) == 1
 
 
 # ---- conversión ------------------------------------------------------------------- #

@@ -17,8 +17,9 @@ Las partidas por correspondencia no necesitan nada especial: solo aparecen
 en el archivo cuando terminan, en el mes en que terminan.
 
 **Ficheros.** ``chess/chesscom/<cuenta>/YYYY/MM.json`` es la respuesta del
-mes tal cual. Se reescribe (de forma atómica) solo si ha cambiado. En la BD,
-una partida ya guardada no se modifica.
+mes tal cual. Se reescribe (de forma atómica) solo si ha cambiado, y nunca con
+una respuesta ilegible o sin alguna partida que el fichero ya tenía (B-017).
+En la BD, una partida ya guardada no se modifica.
 
 **Comprobación.** Al terminar se compara la suma de ``record`` (victorias,
 derrotas y tablas) de ``/stats`` con las partidas puntuables de la BD. Solo
@@ -27,6 +28,7 @@ avisa: Chess.com no documenta si ese número incluye las amistosas.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import random
@@ -153,6 +155,19 @@ class ChesscomCollector(runner.Collector):
                 caller.pacer.between_items()
             body = caller(lambda m=month: source.month(account, m), f"partidas de {month}")
             games, bad = self._parse(body, month, result)
+            keep_file = games is None  # ilegible: ni sustituye al fichero ni lo crea
+            games = games or []
+            lost = set() if keep_file else self._saved_ids(account, month) - {g.game_id for g in games}
+            if lost:
+                keep_file = bad = True
+                result.failed += 1
+                log.warning(
+                    "  ✗ %s: a la respuesta le faltan %d partidas que ya estaban en el fichero (%s%s); se conserva el anterior",
+                    month,
+                    len(lost),
+                    ", ".join(sorted(lost)[:3]),
+                    "…" if len(lost) > 3 else "",
+                )
             known = db.known_game_ids(conn, SOURCE, [g.game_id for g in games]) if conn is not None else set()
             new = [g for g in games if g.game_id not in known]
             result.months += 1
@@ -163,9 +178,11 @@ class ChesscomCollector(runner.Collector):
                 pin = month
             if write:
                 assert conn is not None
-                changed = self._store(conn, account, month, body, new, key, pin or next_month(month), result)
+                changed = self._store(
+                    conn, account, month, None if keep_file else body, new, key, pin or next_month(month), result
+                )
             else:
-                changed = self._would_change(account, month, body)
+                changed = not keep_file and self._would_change(account, month, body)
                 result.found += len(new)
                 result.would_sync.extend(new)
             caller.pacer.record_success()
@@ -184,7 +201,8 @@ class ChesscomCollector(runner.Collector):
             )
         self._check_total(source, caller, account, result)
 
-    def _parse(self, body: bytes, month: str, result: SyncResult) -> tuple[list[ChesscomGame], bool]:
+    def _parse(self, body: bytes, month: str, result: SyncResult) -> tuple[list[ChesscomGame] | None, bool]:
+        """Partidas de la respuesta (``None`` si es ilegible) y si algo ha fallado."""
         try:
             data = json.loads(body)
             items = data["games"]
@@ -193,7 +211,7 @@ class ChesscomCollector(runner.Collector):
         except (ValueError, KeyError, TypeError) as e:
             result.failed += 1
             log.warning("  ✗ %s: respuesta ilegible (%s); se reintentará en la próxima ejecución", month, e)
-            return [], True
+            return None, True
         games: list[ChesscomGame] = []
         bad = False
         for item in items:
@@ -205,6 +223,19 @@ class ChesscomCollector(runner.Collector):
                 log.warning("  ✗ %s: partida ilegible (%s); queda en el fichero en bruto", month, e)
         return games, bad
 
+    def _saved_ids(self, account: str, month: str) -> set[str]:
+        """Partidas legibles del fichero del mes; ninguna si no existe o no se lee."""
+        path = self.options.data_dir / ChesscomGame("x", month, {}).raw_path(account)
+        try:
+            items = json.loads(path.read_bytes())["games"]
+        except (FileNotFoundError, ValueError, KeyError, TypeError):
+            return set()
+        ids: set[str] = set()
+        for item in items if isinstance(items, list) else []:
+            with contextlib.suppress(ValueError):
+                ids.add(ChesscomGame.parse(item, month).game_id)
+        return ids
+
     def _would_change(self, account: str, month: str, body: bytes) -> bool:
         path = self.options.data_dir / ChesscomGame("x", month, {}).raw_path(account)
         return not path.is_file() or path.read_bytes() != body
@@ -214,16 +245,17 @@ class ChesscomCollector(runner.Collector):
         conn: sqlite3.Connection,
         account: str,
         month: str,
-        body: bytes,
+        body: bytes | None,
         new: list[ChesscomGame],
         key: str,
         cursor: str,
         result: SyncResult,
     ) -> bool:
-        """Fichero primero (solo si ha cambiado), luego filas y cursor en una
-        transacción. Devuelve si el fichero se ha (re)escrito."""
-        changed = self._would_change(account, month, body)
+        """Fichero primero (solo si ha cambiado; ``body=None`` lo deja como está),
+        luego filas y cursor en una transacción. Devuelve si se ha (re)escrito."""
+        changed = body is not None and self._would_change(account, month, body)
         if changed:
+            assert body is not None
             path = self.options.data_dir / ChesscomGame("x", month, {}).raw_path(account)
             atomic_write_bytes(path, body)
             result.files_written += 1
