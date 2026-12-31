@@ -205,11 +205,60 @@ def test_corrupt_original_never_overwrites_the_good_copy(
 def test_removed_file_is_retained(data: Path, tmp_path: Path) -> None:
     out = tmp_path / "backup"
     assert run(data, output=out) == EXIT_OK
-    gone = "strava/2018/05/222/streams.json"
+    gone = "logs/garmin-2026-12-23.log"  # la BD no lo cita: no es un problema
     (data / gone).unlink()
     assert run(data, output=out) == EXIT_OK
     assert (out / backup.FILES / gone).exists()
     assert gone in manifest(snapshots(out)[-1])["files"]["retained_not_in_data"]
+
+
+@pytest.mark.parametrize("gone", ["strava/2018/05/222/streams.json", "chess/lichess/yo/2026/03.ndjson"])
+def test_missing_cited_file_is_reported(
+    data: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], gone: str
+) -> None:
+    """B-016: con y sin copia anterior, también en dry-run; la instantánea se crea igual."""
+    old, new = tmp_path / "con-copia", tmp_path / "nueva"
+    assert run(data, output=old) == EXIT_OK
+    (data / gone).unlink()
+    capsys.readouterr()
+
+    assert run(data, "--dry-run", output=old) == EXIT_ITEMS_FAILED
+    assert run(data, output=old) == EXIT_ITEMS_FAILED
+    assert f"{gone}: la BD lo da por guardado" in (text := capsys.readouterr().out) and "recupéralo de ella" in text
+    assert (old / backup.FILES / gone).exists()
+    assert manifest(snapshots(old)[-1])["files"]["missing"] == [gone]
+
+    assert run(data, output=new) == EXIT_ITEMS_FAILED
+    assert "tampoco está en la copia" in capsys.readouterr().out
+    assert len(snapshots(new)) == 1
+
+
+def test_file_added_during_the_backup_is_not_cited(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B-015: una sync que registra un fichero justo antes o después de copiar la BD."""
+    real = backup.snapshot_db
+
+    def sync_writes(name: str) -> None:
+        rel = f"garmin/2024/05/111/{name}"
+        (data / rel).write_bytes(b"gpx")
+        conn = db.connect(db.db_path(data))
+        db.add_files(conn, "garmin", "111", [db.FileRecord(name, rel, 3, sha(b"gpx"), "done")])
+        conn.close()
+
+    def snapshot(source: Path, target: Path) -> None:
+        sync_writes("antes.gpx")
+        real(source, target)
+        sync_writes("despues.gpx")
+
+    monkeypatch.setattr(backup, "snapshot_db", snapshot)
+    out = tmp_path / "backup"
+    assert run(data, output=out) == EXIT_OK
+    conn = sqlite3.connect(snapshots(out)[0] / db.DB_FILENAME)
+    cited = backup.cited_files(conn)
+    conn.close()
+    assert "garmin/2024/05/111/antes.gpx" in cited and "garmin/2024/05/111/despues.gpx" not in cited
+    assert all((out / backup.FILES / rel).is_file() for rel in cited)
 
 
 # ---- destino ----------------------------------------------------------------- #

@@ -232,7 +232,7 @@ publicadas. La parte de CI está en F-042.
 ## Bugs
 
 ### B-015 · La BD copiada puede citar ficheros que no están en la copia
-- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-02)
+- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-02) · Rama: `fix/B-015-B-016-copias-completas`
 
 - Síntoma: `backup` y `s3` salen con código 0, pero su BD registra un fichero
   que no se copió. La copia siguiente lo corrige.
@@ -240,19 +240,21 @@ publicadas. La parte de CI está en F-042.
   instantánea de la BD.
 - Causa: el plan de ficheros se hace antes que la instantánea, y `sync` no
   comparte lock con las copias.
-- [ ] Tomar primero la instantánea, leer de ella los sha256 y hacer después el
+- [x] Tomar primero la instantánea, leer de ella los sha256 y hacer después el
       plan.
+- [ ] Integrar en `main`.
 
 ### B-016 · `backup` y `s3` no avisan si falta un original registrado
-- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-03)
+- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-03) · Rama: `fix/B-015-B-016-copias-completas`
 
 - Síntoma: falta en disco un fichero que la BD da por descargado y la copia
   sale con código 0. `verify` sí lo detecta, pero no se ejecuta solo.
 - Cómo reproducirlo: borrar un original registrado → `backup` o `s3`.
 - Causa: el plan recorre el disco y no lo compara con la lista de ficheros
   registrados.
-- [ ] Nombrar los que faltan y salir con código 1, diciendo si la copia ya los
+- [x] Nombrar los que faltan y salir con código 1, diciendo si la copia ya los
       tiene.
+- [ ] Integrar en `main`.
 
 ### B-017 · Una respuesta mala de Chess.com sustituye el fichero mensual bueno
 - Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-06)

@@ -234,7 +234,7 @@ The CI part is in F-042.
 ## Bugs
 
 ### B-015 · The copied DB may refer to files that are not in the copy
-- Status: refined · Created: 2026-12-31 · Origin: audit (R-02)
+- Status: in progress · Created: 2026-12-31 · Origin: audit (R-02) · Branch: `fix/B-015-B-016-copias-completas`
 
 - Symptom: `backup` and `s3` exit with code 0, but their DB records a file
   that was not copied. The next copy fixes it.
@@ -242,18 +242,20 @@ The CI part is in F-042.
   snapshot.
 - Cause: the file plan is made before the snapshot, and `sync` shares no lock
   with the copies.
-- [ ] Take the snapshot first, read the sha256 from it and then make the plan.
+- [x] Take the snapshot first, read the sha256 from it and then make the plan.
+- [ ] Merge into `main`.
 
 ### B-016 · `backup` and `s3` do not report a missing recorded original
-- Status: refined · Created: 2026-12-31 · Origin: audit (R-03)
+- Status: in progress · Created: 2026-12-31 · Origin: audit (R-03) · Branch: `fix/B-015-B-016-copias-completas`
 
 - Symptom: a file the DB considers downloaded is missing on disk and the copy
   exits with code 0. `verify` does detect it, but does not run by itself.
 - How to reproduce it: delete a recorded original → `backup` or `s3`.
 - Cause: the plan walks the disk and does not compare it with the list of
   recorded files.
-- [ ] Name the missing ones and exit with code 1, saying whether the copy
+- [x] Name the missing ones and exit with code 1, saying whether the copy
       already has them.
+- [ ] Merge into `main`.
 
 ### B-017 · A bad Chess.com response replaces the good monthly file
 - Status: refined · Created: 2026-12-31 · Origin: audit (R-06)

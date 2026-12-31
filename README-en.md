@@ -1432,6 +1432,11 @@ trail-harvest exists to keep a copy of what is in the original sources;
 - **It does not copy a damaged original over the good copy:** if a file's
   sha256 no longer matches the one recorded in the database, it leaves the
   mirror as it was, records it in the manifest and exits with code 1.
+- **It reports a missing file** that the database considers saved: it names
+  it, says whether the copy has it (to recover it from `files/`) and exits
+  with code 1. Everything else is still copied.
+- **It can run during a sync:** the database is copied before looking at the
+  files, so it refers to nothing that is not in the copy.
 - **It never writes in the data folder** (except its log,
   `logs/backup-YYYY-MM-DD.log`) or in the database, and it does not touch
   `~/.config` (tokens and keys are not backed up: they are created again
@@ -1443,7 +1448,7 @@ trail-harvest exists to keep a copy of what is in the original sources;
   starting.
 - Files and folders it creates get `0600`/`0700` permissions.
 - `--dry-run`: says what it would copy, how much space it needs and whether
-  any original is damaged, without writing anything (no log, no
+  any original is damaged or missing, without writing anything (no log, no
   destination).
 - Another backup to the same destination at the same time: code 4.
 - Checking a copy without trail-harvest: `sha256sum -c SHA256SUMS` inside the
@@ -1520,6 +1525,9 @@ optional: it is only used to warn when versioning is off.
 - **It never deletes anything from the bucket**, and does not upload a damaged
   original (sha256 different from the recorded one) over the good copy: it
   reports it and exits with code 1.
+- **It reports a file missing on your computer** that the database considers
+  saved, and says whether the bucket has it: it exits with code 1 on every run
+  until you recover it. Everything else is still uploaded.
 - **It does not replace the database with one holding less data** (empty,
   wrong or from an old copy). If any source has fewer activities, links, games
   or health data than in the bucket, it only uploads new files, without

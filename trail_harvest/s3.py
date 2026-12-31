@@ -13,7 +13,10 @@ Garantías:
 - Un original cuyo sha256 ya no coincide con el registrado en la BD no se
   sube sobre la copia buena: se informa y el código es 1.
 - S3 comprueba el sha256 de cada subida, y la BD va la última: la que hay en
-  el bucket solo cita ficheros ya subidos.
+  el bucket solo cita ficheros ya subidos. Se copia antes de mirar los
+  ficheros, así que lo que añada una sync mientras tanto no la descuadra (B-015).
+- Si falta en los datos un fichero que cita la BD, se informa y el código es 1
+  (B-016). La BD se sube igual: no hay otra forma de seguir al día.
 - Una BD con menos datos que la del bucket (vacía, equivocada o de una copia
   antigua) no la sustituye, ni se sustituye ningún fichero ya subido: solo se
   suben los nuevos y el código es 1, salvo con ``--allow-shrink`` (B-013).
@@ -42,7 +45,9 @@ from .backup import (
     _hash_file,
     _human,
     _walk,
+    cited_files,
     registered_hashes,
+    report_missing,
     snapshot_db,
     table_counts,
     validate_db,
@@ -148,6 +153,7 @@ class Plan:
     upload: list[Item] = field(default_factory=list)
     same: int = 0
     corrupt: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)  # los cita la BD y no están en los datos
 
 
 def read_index(store: Store, remote: dict[str, int]) -> tuple[dict[str, str], Counts | None]:
@@ -208,8 +214,15 @@ def _report_losses(losses: list[str], *, allowed: bool) -> None:
     )
 
 
-def make_plan(data_dir: Path, consolidate_dir: Path | None, registered: dict[str, str], known: dict[str, str]) -> Plan:
+def make_plan(
+    data_dir: Path,
+    consolidate_dir: Path | None,
+    registered: dict[str, str],
+    known: dict[str, str],
+    cited: set[str],
+) -> Plan:
     plan = Plan()
+    seen: set[str] = set()
     roots = [(name, data_dir / name) for name in MIRROR_DIRS]
     if consolidate_dir is not None:
         roots.append((CONSOLIDATE, consolidate_dir))  # puede estar fuera de los datos
@@ -220,6 +233,7 @@ def make_plan(data_dir: Path, consolidate_dir: Path | None, registered: dict[str
         for path in _walk(root, skipped, root):
             rel = f"{name}/{path.relative_to(root).as_posix()}"
             key = f"{FILES}/{rel}"
+            seen.add(rel)
             size, digest = _hash_file(path)
             expected = registered.get(rel)
             if expected is not None and expected != digest:
@@ -230,6 +244,7 @@ def make_plan(data_dir: Path, consolidate_dir: Path | None, registered: dict[str
                 plan.upload.append(Item(key, path, size, digest, expected))
     for rel in skipped:
         log.warning("  Se salta (enlace simbólico o fichero especial): %s", rel)
+    plan.missing = sorted(cited - seen)
     return plan
 
 
@@ -311,13 +326,24 @@ def _replicate(data_dir: Path, consolidate_dir: Path | None, store: Store, *, dr
         old_counts = None  # no hay ninguna BD que proteger
     elif old_counts is None:
         old_counts = remote_counts(store)
-    conn = db.connect(path, readonly=True)
-    try:
-        registered = registered_hashes(conn)
-        counts = table_counts(conn) if dry_run else {}
-    finally:
-        conn.close()
-    plan = make_plan(data_dir, consolidate_dir, registered, known)
+    # La instantánea, antes que nada: si la BD no es válida, no se toca el
+    # bucket, y los ficheros se miran después y según ella (B-015).
+    db_bytes = b""
+    with tempfile.TemporaryDirectory(prefix="trail-harvest-s3-") as tmp:
+        source = path
+        if not dry_run:
+            source = Path(tmp) / db.DB_FILENAME
+            snapshot_db(path, source)
+            validate_db(source)
+            db_bytes = source.read_bytes()
+        conn = db.connect(source, readonly=True)
+        try:
+            registered, cited, counts = registered_hashes(conn), cited_files(conn), table_counts(conn)
+        finally:
+            conn.close()
+    db_sha = sha256_bytes(db_bytes)
+
+    plan = make_plan(data_dir, consolidate_dir, registered, known, cited)
     log.info(
         "Ficheros: %d por subir (%s), %d sin cambios",
         len(plan.upload),
@@ -326,27 +352,17 @@ def _replicate(data_dir: Path, consolidate_dir: Path | None, store: Store, *, dr
     )
     for rel in plan.corrupt:
         log.error("  ✗ %s: su sha256 ya no coincide con el registrado en la BD (posible corrupción); no se sube", rel)
-    if dry_run:
-        losses = find_losses(old_counts or {}, counts)
-        if losses:
-            _report_losses(losses, allowed=allow_shrink)
-        for item in plan.upload:
-            log.debug("  + %s", item.key)
-        log.info("[dry-run] No se ha escrito nada.")
-        return EXIT_ITEMS_FAILED if plan.corrupt or (losses and not allow_shrink) else EXIT_OK
-
-    # La instantánea, antes de subir nada: si la BD no es válida, no se toca el bucket.
-    with tempfile.TemporaryDirectory(prefix="trail-harvest-s3-") as tmp:
-        snapshot = Path(tmp) / db.DB_FILENAME
-        snapshot_db(path, snapshot)
-        _, counts = validate_db(snapshot)
-        db_bytes = snapshot.read_bytes()
-    db_sha = sha256_bytes(db_bytes)
-
+    report_missing(plan.missing, lambda rel: f"{FILES}/{rel}" in remote)
     losses = find_losses(old_counts or {}, counts)
     refused = bool(losses) and not allow_shrink
     if losses:
         _report_losses(losses, allowed=allow_shrink)
+    if dry_run:
+        for item in plan.upload:
+            log.debug("  + %s", item.key)
+        log.info("[dry-run] No se ha escrito nada.")
+        return EXIT_ITEMS_FAILED if plan.corrupt or plan.missing or refused else EXIT_OK
+
     if refused:
         plan.upload = [i for i in plan.upload if i.key not in remote]
 
@@ -372,7 +388,7 @@ def _replicate(data_dir: Path, consolidate_dir: Path | None, store: Store, *, dr
                 index["db_counts"] = saved_counts
             data = (json.dumps(index, indent=1, ensure_ascii=False, sort_keys=True) + "\n").encode()
             store.put(INDEX_KEY, data, sha256_bytes(data))
-    problems = len(plan.corrupt) + len(errors) + refused
+    problems = len(plan.corrupt) + len(plan.missing) + len(errors) + refused
     if problems:
         log.error("Réplica hecha con %d problema(s): ver arriba", problems)
         return EXIT_ITEMS_FAILED

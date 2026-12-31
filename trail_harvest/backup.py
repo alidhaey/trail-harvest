@@ -28,6 +28,9 @@ Garantías:
   conserva en el espejo, y uno que cambia se mueve antes a ``versions/``.
 - Un original registrado en ``files`` cuyo sha256 ya no coincide (posible
   corrupción) no se copia sobre la copia buena: se informa y el código es 1.
+- La BD se copia antes de mirar los ficheros: lo que una sync añada después
+  puede sobrar en el espejo, pero la BD no cita nada que no se haya mirado
+  (B-015). Si falta algo que cita, se informa y el código es 1 (B-016).
 - La instantánea se escribe en un temporal y se renombra al final: un corte
   o un disco lleno no dejan una instantánea a medias.
 """
@@ -43,7 +46,7 @@ import secrets
 import shutil
 import sqlite3
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,6 +59,7 @@ from .common.runner import EXIT_INTERRUPTED, EXIT_ITEMS_FAILED, EXIT_LOCKED, EXI
 log = logging.getLogger("trail_harvest.backup")
 
 MANIFEST_FORMAT = 1
+MAX_MISSING = 3  # ficheros ausentes que se nombran uno a uno
 SNAPSHOTS = "snapshots"
 FILES = "files"
 VERSIONS = "versions"
@@ -140,6 +144,7 @@ class FileItem:
 class Plan:
     items: list[FileItem] = field(default_factory=list)
     retained: list[str] = field(default_factory=list)  # en el espejo, ya no en los datos
+    missing: list[str] = field(default_factory=list)  # los cita la BD y no están en los datos
     skipped: list[str] = field(default_factory=list)  # enlaces simbólicos u otros
     excluded: dict[str, str] = field(default_factory=dict)
 
@@ -204,7 +209,27 @@ def registered_hashes(conn: sqlite3.Connection) -> dict[str, str]:
     return hashes
 
 
-def make_plan(data_dir: Path, dest: Path, registered: dict[str, str]) -> Plan:
+def cited_files(conn: sqlite3.Connection) -> set[str]:
+    """Todo fichero que la BD da por guardado: los registrados y los mensuales de ajedrez."""
+    cited = set(registered_hashes(conn))
+    for table, column, where in (("files", "rel_path", "status = 'done'"), ("chess_games", "raw_path", "1")):
+        if column in {r[1] for r in conn.execute(f'PRAGMA table_info("{table}")')}:
+            rows = conn.execute(f"SELECT DISTINCT {column} FROM {table} WHERE {where} AND {column} IS NOT NULL")
+            cited.update(r[0] for r in rows)
+    return cited
+
+
+def report_missing(missing: list[str], copied: Callable[[str], bool]) -> None:
+    """Un error por fichero que falta (los primeros) y otro con el resto."""
+    for rel in missing[:MAX_MISSING]:
+        where = "la copia sí lo tiene: recupéralo de ella" if copied(rel) else "y tampoco está en la copia"
+        log.error("  ✗ %s: la BD lo da por guardado y falta en la carpeta de datos; %s", rel, where)
+    if len(missing) > MAX_MISSING:
+        lost = sum(not copied(rel) for rel in missing)
+        log.error("  ✗ Faltan %d ficheros en total (%d tampoco están en la copia): mira `verify`", len(missing), lost)
+
+
+def make_plan(data_dir: Path, dest: Path, registered: dict[str, str], cited: set[str]) -> Plan:
     plan = Plan()
     mirror = dest / FILES
     seen: set[str] = set()
@@ -244,6 +269,7 @@ def make_plan(data_dir: Path, dest: Path, registered: dict[str, str]) -> Plan:
             rel = path.relative_to(mirror).as_posix()
             if rel != SUMS_FILENAME and rel not in seen:
                 plan.retained.append(rel)
+    plan.missing = sorted(cited - seen)
     return plan
 
 
@@ -397,7 +423,7 @@ def _report_disk(data_dir: Path, dest: Path) -> dict[str, Any]:
     return {"same_disk": same, "data": sorted(d_data or []), "destination": sorted(d_dest or [])}
 
 
-def _log_plan(plan: Plan, db_size: int) -> None:
+def _log_plan(plan: Plan, db_size: int, dest: Path) -> None:
     log.info(
         "Originales: %d nuevos, %d cambiados, %d sin cambios (%s a copiar, más la BD: %s)",
         plan.count("copy"),
@@ -417,6 +443,7 @@ def _log_plan(plan: Plan, db_size: int) -> None:
             log.info("  ~ %s: ha cambiado; la versión anterior del espejo pasa a %s/", item.rel, VERSIONS)
         elif item.action == "copy":
             log.debug("  + %s", item.rel)
+    report_missing(plan.missing, lambda rel: (dest / FILES / rel).is_file())
     if plan.retained:
         log.info("En el espejo y ya no en los datos (se conservan): %d", len(plan.retained))
         for rel in plan.retained:
@@ -465,34 +492,34 @@ def run_backup(data_dir: Path, output: Path | None, *, dry_run: bool = False) ->
 
 
 def _readonly_plan(data_dir: Path, dest: Path, path: Path) -> Plan:
+    """Plan según la BD de ``path``: la instantánea o, en dry-run, la de los datos."""
     conn = db.connect(path, readonly=True)
     try:
-        registered = registered_hashes(conn)
+        registered, cited = registered_hashes(conn), cited_files(conn)
     finally:
         conn.close()
-    return make_plan(data_dir, dest, registered)
+    return make_plan(data_dir, dest, registered, cited)
 
 
 def _dry_run(data_dir: Path, dest: Path, path: Path) -> int:
     plan = _readonly_plan(data_dir, dest, path)
     db_size = path.stat().st_size
-    _log_plan(plan, db_size)
+    _log_plan(plan, db_size, dest)
     needed = int((plan.bytes_to_copy() + db_size) * (1 + SPACE_MARGIN))
     log.info("Espacio necesario: ~%s · libre en el destino: %s", _human(needed), _human(_free_bytes(dest)))
     log.info("[dry-run] No se ha escrito nada.")
-    return EXIT_ITEMS_FAILED if plan.count("corrupt") else EXIT_OK
+    return EXIT_ITEMS_FAILED if plan.count("corrupt") or plan.missing else EXIT_OK
+
+
+def _check_space(dest: Path, size: int) -> None:
+    needed, free = int(size * (1 + SPACE_MARGIN)), _free_bytes(dest)
+    if needed > free:
+        raise BackupError(f"no hay espacio en el destino: hacen falta ~{_human(needed)} y hay {_human(free)}")
 
 
 def _run(data_dir: Path, dest: Path, path: Path, disk: dict[str, Any]) -> BackupResult:
     result = BackupResult()
-    plan = _readonly_plan(data_dir, dest, path)
-    result.plan = plan
-    db_size = path.stat().st_size
-    _log_plan(plan, db_size)
-    needed = int((plan.bytes_to_copy() + db_size) * (1 + SPACE_MARGIN))
-    free = _free_bytes(dest)
-    if needed > free:
-        raise BackupError(f"no hay espacio en el destino: hacen falta ~{_human(needed)} y hay {_human(free)}")
+    _check_space(dest, path.stat().st_size)
 
     snapshots = dest / SNAPSHOTS
     _mkdir(snapshots)
@@ -508,6 +535,13 @@ def _run(data_dir: Path, dest: Path, path: Path, disk: dict[str, Any]) -> Backup
         snapshot_db(path, snap_db)
         schema, counts = validate_db(snap_db)
         db_size_copy, db_sha = _hash_file(snap_db)
+
+        # Los ficheros, después de la instantánea y según ella (B-015).
+        plan = _readonly_plan(data_dir, dest, snap_db)
+        result.plan = plan
+        _log_plan(plan, db_size_copy, dest)
+        _check_space(dest, plan.bytes_to_copy())
+        result.errors += [f"{rel}: falta en la carpeta de datos" for rel in plan.missing]
 
         mirror = dest / FILES
         _mkdir(mirror)
@@ -574,6 +608,7 @@ def _run(data_dir: Path, dest: Path, path: Path, disk: dict[str, Any]) -> Backup
                 "unchanged": plan.count("same"),
                 "retained_not_in_data": plan.retained,
                 "corrupt": [i.rel for i in plan.items if i.action == "corrupt"],
+                "missing": plan.missing,
                 "skipped": plan.skipped,
             },
             "excluded": plan.excluded,

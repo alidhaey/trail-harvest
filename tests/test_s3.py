@@ -159,6 +159,57 @@ def test_unreadable_index_uploads_again(data: Path, index: bytes) -> None:
     assert len(store.puts) == 6
 
 
+# ---- lo que cita la BD (B-015, B-016) ------------------------------------------- #
+
+
+def test_missing_cited_file_is_reported(data: Path, caplog: pytest.LogCaptureFixture) -> None:
+    store = FakeStore()
+    assert run(data, store) == 0
+    (data / FIT).unlink()
+    assert run(data, store, dry_run=True) == 1
+    assert run(data, store) == 1
+    assert f"{FIT}: la BD lo da por guardado" in caplog.text and "recupéralo de ella" in caplog.text
+    assert store.objects[f"files/{FIT}"] == b"fit"
+
+    caplog.clear()
+    empty = FakeStore()
+    assert run(data, empty) == 1
+    assert "tampoco está en la copia" in caplog.text
+    assert "trail-harvest.db" in empty.objects  # lo demás se copia igual
+
+
+def test_many_missing_files_are_summarised(caplog: pytest.LogCaptureFixture) -> None:
+    s3.report_missing([f"garmin/{n}.fit" for n in range(10)], lambda rel: rel != "garmin/9.fit")
+    assert len(caplog.records) == 4
+    assert "Faltan 10 ficheros en total (1 tampoco" in caplog.text
+
+
+def test_file_added_during_the_replica_is_not_cited(data: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = s3.snapshot_db
+
+    def sync_writes(rel: str) -> None:
+        (data / rel).write_bytes(b"gpx")
+        conn = sqlite3.connect(db.db_path(data))
+        with conn:
+            conn.execute("INSERT INTO files VALUES (?, ?, 'done')", (rel, hashlib.sha256(b"gpx").hexdigest()))
+        conn.close()
+
+    def snapshot(source: Path, target: Path) -> None:
+        sync_writes("garmin/antes.gpx")
+        real(source, target)
+        sync_writes("garmin/despues.gpx")
+
+    monkeypatch.setattr(s3, "snapshot_db", snapshot)
+    store = FakeStore()
+    assert run(data, store) == 0
+    conn = sqlite3.connect(":memory:")
+    conn.deserialize(store.objects["trail-harvest.db"])
+    cited = {r[0] for r in conn.execute("SELECT rel_path FROM files")}
+    conn.close()
+    assert cited == {FIT, "garmin/antes.gpx"}
+    assert all(f"files/{rel}" in store.objects for rel in cited)
+
+
 # ---- una BD con menos datos (B-013) --------------------------------------------- #
 
 
