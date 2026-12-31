@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import multiprocessing
 import sqlite3
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -81,3 +83,45 @@ def test_redacting_filter_on_record() -> None:
     record = logging.LogRecord("x", logging.INFO, "f", 1, "token=%s", ("abc",), None)
     RedactingFilter().filter(record)
     assert "abc" not in record.getMessage()
+
+
+# ---- varios procesos a la vez (B-023) ------------------------------------------- #
+
+
+def _open_and_migrate(path: Path, barrier: Any, results: Any) -> None:
+    barrier.wait(timeout=30)
+    try:
+        conn = db.connect(path)
+        results.put(db.migrate(conn))
+        conn.close()
+    except Exception as e:  # noqa: BLE001 - es lo que se comprueba
+        results.put(f"{type(e).__name__}: {e}")
+
+
+@pytest.mark.parametrize("version", [0, 1])
+def test_several_processes_create_or_migrate_the_database(tmp_path: Path, version: int) -> None:
+    context = multiprocessing.get_context("spawn")
+    barrier, results = context.Barrier(4), context.Queue()
+    path = tmp_path / "x.db"
+    if version:
+        conn = sqlite3.connect(path)
+        conn.executescript(f"{db.MIGRATIONS[0]}; PRAGMA user_version = 1;")
+        conn.close()
+    processes = [context.Process(target=_open_and_migrate, args=(path, barrier, results)) for _ in range(4)]
+    for p in processes:
+        p.start()
+    assert [results.get(timeout=60) for _ in processes] == [db.SCHEMA_VERSION] * 4
+    for p in processes:
+        p.join(timeout=30)
+
+
+def test_failed_migration_leaves_the_previous_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    broken = "CREATE TABLE half (x);\nCREATE TABLE activities (x);"
+    monkeypatch.setattr(db, "MIGRATIONS", [db.MIGRATIONS[0], broken])
+    monkeypatch.setattr(db, "SCHEMA_VERSION", 2)
+    conn = db.connect(tmp_path / "x.db")
+    with pytest.raises(sqlite3.OperationalError, match="already exists"):
+        db.migrate(conn)
+    assert db.get_schema_version(conn) == 1
+    assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'half'").fetchone()
+    conn.close()

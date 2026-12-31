@@ -243,7 +243,7 @@ publicadas. La parte de CI está en F-042.
 ## Bugs
 
 ### B-023 · Dos recolectores a la vez no pueden crear o migrar la BD
-- Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-13)
+- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-13) · Rama: `fix/B-023-crear-bd-a-la-vez`
 
 - Síntoma: uno falla con «table activities already exists». No se dañan datos,
   y `sync --all` no lo sufre porque va en orden.
@@ -251,4 +251,6 @@ publicadas. La parte de CI está en F-042.
   esquema anterior.
 - Causa: cada recolector tiene su lock, y `migrate` lee la versión antes de
   abrir la transacción.
-- [ ] Abrir con `BEGIN IMMEDIATE` y volver a leer la versión dentro.
+- También: `database is locked` al pasar a WAL a la vez.
+- [x] Abrir con `BEGIN IMMEDIATE` y volver a leer la versión dentro.
+- [ ] Integrar en `main`.

@@ -246,7 +246,7 @@ The CI part is in F-042.
 ## Bugs
 
 ### B-023 · Two collectors at once cannot create or migrate the DB
-- Status: refined · Created: 2026-12-31 · Origin: audit (R-13)
+- Status: in progress · Created: 2026-12-31 · Origin: audit (R-13) · Branch: `fix/B-023-crear-bd-a-la-vez`
 
 - Symptom: one fails with "table activities already exists". No data is
   damaged, and `sync --all` is not affected because it runs in order.
@@ -254,4 +254,6 @@ The CI part is in F-042.
   an earlier schema.
 - Cause: each collector has its own lock, and `migrate` reads the version
   before opening the transaction.
-- [ ] Open with `BEGIN IMMEDIATE` and read the version again inside.
+- Also: `database is locked` when switching to WAL at the same time.
+- [x] Open with `BEGIN IMMEDIATE` and read the version again inside.
+- [ ] Merge into `main`.

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 DB_FILENAME = "trail-harvest.db"
+BUSY_TIMEOUT_S = 30.0  # lo que se espera a que otro recolector termine de escribir
 
 MIGRATIONS: list[str] = [
     # --- v1 -----------------------------------------------------------------
@@ -173,6 +175,19 @@ def db_path(data_dir: Path) -> Path:
     return data_dir / DB_FILENAME
 
 
+def _use_wal(conn: sqlite3.Connection) -> None:
+    """Pasa la BD a WAL. SQLite no espera aquí si otro proceso la está usando: se reintenta (B-023)."""
+    deadline = time.monotonic() + BUSY_TIMEOUT_S
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
 def connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
     """Abre la BD. En ``readonly`` no se crea ni se modifica nada."""
     if readonly:
@@ -185,9 +200,9 @@ def connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
         conn = sqlite3.connect(f"file:{path}?{flags}", uri=True)
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(path)
+        conn = sqlite3.connect(path, timeout=BUSY_TIMEOUT_S)
         # WAL: la app puede leer mientras el recolector escribe.
-        conn.execute("PRAGMA journal_mode=WAL")
+        _use_wal(conn)
         conn.execute("PRAGMA synchronous=NORMAL")
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
@@ -199,19 +214,44 @@ def get_schema_version(conn: sqlite3.Connection) -> int:
 
 
 def migrate(conn: sqlite3.Connection) -> int:
-    """Aplica las migraciones pendientes. Devuelve la versión final."""
+    """Aplica las migraciones pendientes. Devuelve la versión final.
+
+    Dos recolectores pueden llegar aquí a la vez: el primero reserva la BD y
+    el otro espera y vuelve a mirar la versión (B-023).
+    """
     current = get_schema_version(conn)
     if current > SCHEMA_VERSION:
         raise SchemaTooNewError(
             f"La BD está en la versión {current} del esquema y este código "
             f"solo conoce hasta la {SCHEMA_VERSION}. Actualiza trail-harvest."
         )
-    for version in range(current, SCHEMA_VERSION):
-        # executescript hace COMMIT implícito: cada migración es su propia unidad.
-        conn.executescript(
-            f"BEGIN;\n{MIGRATIONS[version]}\nPRAGMA user_version = {version + 1};\nCOMMIT;"
-        )
-    return get_schema_version(conn)
+    while current < SCHEMA_VERSION:
+        # Cada migración es su propia transacción. Sin executescript: haría un
+        # COMMIT antes de empezar y soltaría la reserva.
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            current = get_schema_version(conn)
+            if current < SCHEMA_VERSION:
+                for statement in _statements(MIGRATIONS[current]):
+                    conn.execute(statement)
+                current += 1
+                conn.execute(f"PRAGMA user_version = {current}")
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+    return current
+
+
+def _statements(script: str) -> list[str]:
+    """Las sentencias de un script SQL, una a una."""
+    out, pending = [], ""
+    for line in script.splitlines(keepends=True):
+        pending += line
+        if sqlite3.complete_statement(pending):
+            out.append(pending)
+            pending = ""
+    return [*out, pending] if pending.strip() else out
 
 
 # --------------------------------------------------------------------------- #
