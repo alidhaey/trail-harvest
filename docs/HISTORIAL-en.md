@@ -1073,6 +1073,36 @@ permissions, no secrets and no network to the providers. First, measure
 the starting coverage (no imposed threshold). GitHub is a mirror updated by
 hand (`origin` is the own server).
 
+### F-058 · Notify when stored data does not match what the website says
+- Status: implemented · Created: 2026-12-31 · Origin: conversation (B-022)
+- Closed: 2026-12-31 · Branch: `feature/F-058-datos-distintos`, `feature/F-058-garmin-strava` · Commit: `653846d`, `51fb9dd`, `6b5ea2f`
+
+A section of its own in the `sync` notification (Telegram and email), separate
+from the failures. Decided (2026-12-31): it is sent even if there is nothing
+new, only once per difference, and does not count as a failure. What is stored
+is always kept.
+- [x] Chess.com, Lichess and FICS games, only those requested again.
+- [x] Chess.com: the monthly file must not change a stored game either.
+- [x] Garmin and Strava: date, distance and duration, with a notice. The name and
+      the sport are updated without one: they are corrected on the website. Each source is
+      only compared with itself, linked or not. Health data is left out.
+- [x] Merge into `main`.
+
+### F-057 · Reproducible installation and published versions
+- Status: implemented · Created: 2026-12-31 · Origin: audit (R-15)
+- Closed: 2026-12-31 · Branch: `docs/changelog`, `feature/F-057-instalacion-y-comprobacion` · Commit: `49feff1`, `3d7c38d`
+
+Dependencies only have a minimum version and there are no tags or releases.
+The CI part is in F-042.
+- [x] `constraints.txt`, with the tested versions of the dependencies.
+- [x] Tags `v0.1.0` to `v0.7.0` on the commits of each stage, and
+      `CHANGELOG-en.md`. Rule: `0.x.y`, `x` with a new feature or a schema
+      change, `y` with fixes only.
+- [x] Merge into `main` and publish `v0.8.0` (with its number in
+      `pyproject.toml`) after a real run with everything together.
+- [x] `scripts/check.sh`: linter, types and tests; with `--clean`, installing
+      first in a new environment.
+
 ## Bugs
 
 Found and fixed during development, before the commit indicated.

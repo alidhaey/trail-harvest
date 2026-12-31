@@ -27,7 +27,6 @@ No hay bugs abiertos. Lo siguiente:
 6. F-047 · Nueva URL base de la API de Strava (en espera: no se puede hacer
    hasta que Strava avise de que está disponible).
 7. F-049 · Detalle de salud antiguo desde la exportación de Garmin.
-8. F-057 · Instalación reproducible y versiones publicadas.
 
 ## Recolección (fase 1)
 
@@ -97,7 +96,7 @@ No hay bugs abiertos. Lo siguiente:
 | Notificaciones de `sync` por Telegram y correo | en curso | F-050 |
 | Resumen de lo nuevo y de los totales en las notificaciones | hecho | F-052 |
 | Aviso si falla la réplica en S3 | hecho | F-053 |
-| Aviso si un dato guardado no coincide con lo que dice la web | en curso | F-058 |
+| Aviso si un dato guardado no coincide con lo que dice la web | hecho | F-058 |
 | Integración continua (tests y lint en cada push) | descartado: se comprueba en local con `scripts/check.sh` | F-042 |
 | Lock portable (Windows) | descartado: Linux (y macOS) es el objetivo | F-019 |
 | Avisar también de los fallos que hoy pasan en silencio | hecho | F-054 |
@@ -112,7 +111,7 @@ No hay bugs abiertos. Lo siguiente:
 | Roadmap, TODO e historial por separado | hecho | F-045 |
 | Guía de iniciación para quien no conoce la aplicación | hecho | F-046 |
 | Renombrar el proyecto | descartado: el nombre forma parte del contrato de datos | F-008 |
-| Instalación reproducible y versiones publicadas | pendiente (8) | F-057 |
+| Instalación reproducible y versiones publicadas | hecho | F-057 |
 
 Las entradas `dividida` (F-005, F-007, F-012, F-014, F-018, F-024, F-029,
 F-030) se refinaron en otras: sus herederas aparecen arriba y el reparto

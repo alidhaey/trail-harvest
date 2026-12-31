@@ -13,7 +13,7 @@ de git (`v0.7.0`).
   anteriores, tras pasar las pruebas de cada uno. Su `pyproject.toml` sigue
   diciendo `0.1.0`: lo que vale es la etiqueta.
 
-## Sin publicar
+## 0.8.0 · 2026-12-31
 
 Esquema de la BD: 4.
 

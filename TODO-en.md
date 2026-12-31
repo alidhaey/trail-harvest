@@ -69,20 +69,6 @@ is something new or a failure (configurable).
 - [x] Try it with a real bot: Telegram, 2026-12-29 (test message and `sync` notifications).
 - [ ] Try it with a real email account.
 
-### F-058 · Notify when stored data does not match what the website says
-- Status: in progress · Created: 2026-12-31 · Origin: conversation (B-022) · Branch: `feature/F-058-datos-distintos`, `feature/F-058-garmin-strava`
-
-A section of its own in the `sync` notification (Telegram and email), separate
-from the failures. Decided (2026-12-31): it is sent even if there is nothing
-new, only once per difference, and does not count as a failure. What is stored
-is always kept.
-- [x] Chess.com, Lichess and FICS games, only those requested again.
-- [x] Chess.com: the monthly file must not change a stored game either.
-- [x] Garmin and Strava: date, distance and duration, with a notice. The name and
-      the sport are updated without one: they are corrected on the website. Each source is
-      only compared with itself, linked or not. Health data is left out.
-- [ ] Merge into `main`.
-
 ### F-039 · Evidence and confidence of cross-source links
 - Status: idea · Created: 2026-12-23 · Origin: external technical review (B-008, B-009)
 
@@ -201,20 +187,6 @@ Garmin account export (ZIP) could bring them all.
       what format.
 - [ ] Decide how to store it next to `garmin/health/` without mixing it with
       the API responses.
-
-### F-057 · Reproducible installation and published versions
-- Status: in progress · Created: 2026-12-31 · Origin: audit (R-15) · Branch: `docs/changelog`, `feature/F-057-instalacion-y-comprobacion`
-
-Dependencies only have a minimum version and there are no tags or releases.
-The CI part is in F-042.
-- [x] `constraints.txt`, with the tested versions of the dependencies.
-- [x] Tags `v0.1.0` to `v0.7.0` on the commits of each stage, and
-      `CHANGELOG-en.md`. Rule: `0.x.y`, `x` with a new feature or a schema
-      change, `y` with fixes only.
-- [ ] Merge into `main` and publish `v0.8.0` (with its number in
-      `pyproject.toml`) after a real run with everything together.
-- [x] `scripts/check.sh`: linter, types and tests; with `--clean`, installing
-      first in a new environment.
 
 ## Bugs
 

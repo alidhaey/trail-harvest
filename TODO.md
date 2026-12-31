@@ -64,20 +64,6 @@ novedades o fallos (configurable).
 - [x] Probar con un bot real: Telegram, 2026-12-29 (prueba y avisos de `sync`).
 - [ ] Probar con una cuenta de correo real.
 
-### F-058 · Avisar si un dato guardado no coincide con lo que dice la web
-- Estado: en curso · Creada: 2026-12-31 · Origen: conversación (B-022) · Rama: `feature/F-058-datos-distintos`, `feature/F-058-garmin-strava`
-
-Un apartado propio en el aviso de `sync` (Telegram y correo), separado de los
-fallos. Decidido (2026-12-31): se envía aunque no haya novedades, una sola vez
-por diferencia, y no cuenta como fallo. Se conserva siempre lo guardado.
-- [x] Partidas de Chess.com, Lichess y FICS, solo las que se vuelven a pedir.
-- [x] Chess.com: que el fichero del mes tampoco cambie una partida guardada.
-- [x] Garmin y Strava: fecha, distancia y duración, con aviso. El nombre y el
-      deporte se actualizan sin avisar: se corrigen en la web. Cada fuente se
-      compara solo consigo misma, esté o no enlazada. Los datos de salud
-      quedan fuera.
-- [ ] Integrar en `main`.
-
 ### F-039 · Evidencias y confianza de los enlaces entre fuentes
 - Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa (B-008, B-009)
 
@@ -198,20 +184,6 @@ cuenta de Garmin (ZIP) podría traerlas todas.
 - [ ] Pedir la exportación y comprobar si trae el pulso diario y en qué formato.
 - [ ] Decidir cómo guardarlo junto a `garmin/health/` sin mezclarlo con las
       respuestas de la API.
-
-### F-057 · Instalación reproducible y versiones publicadas
-- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-15) · Rama: `docs/changelog`, `feature/F-057-instalacion-y-comprobacion`
-
-Las dependencias solo tienen versión mínima y no hay etiquetas ni versiones
-publicadas. La parte de CI está en F-042.
-- [x] `constraints.txt`, con las versiones probadas de las dependencias.
-- [x] Etiquetas `v0.1.0` a `v0.7.0` sobre los commits de cada etapa, y
-      `CHANGELOG.md`. Regla: `0.x.y`, `x` con función nueva o cambio de
-      esquema, `y` solo con arreglos.
-- [ ] Integrar en `main` y publicar `v0.8.0` (con su número en
-      `pyproject.toml`) tras una ejecución real con todo junto.
-- [x] `scripts/check.sh`: linter, tipos y pruebas; con `--clean`, instalando
-      antes en un entorno nuevo.
 
 ## Bugs
 

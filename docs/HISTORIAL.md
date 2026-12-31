@@ -1037,6 +1037,36 @@ CLI. Permisos mínimos, sin secretos ni red hacia los proveedores. Antes,
 medir la cobertura de partida (sin umbral impuesto). GitHub es un espejo
 que se actualiza a mano (`origin` es el servidor propio).
 
+### F-058 · Avisar si un dato guardado no coincide con lo que dice la web
+- Estado: implementada · Creada: 2026-12-31 · Origen: conversación (B-022)
+- Cerrada: 2026-12-31 · Rama: `feature/F-058-datos-distintos`, `feature/F-058-garmin-strava` · Commit: `653846d`, `51fb9dd`, `6b5ea2f`
+
+Un apartado propio en el aviso de `sync` (Telegram y correo), separado de los
+fallos. Decidido (2026-12-31): se envía aunque no haya novedades, una sola vez
+por diferencia, y no cuenta como fallo. Se conserva siempre lo guardado.
+- [x] Partidas de Chess.com, Lichess y FICS, solo las que se vuelven a pedir.
+- [x] Chess.com: que el fichero del mes tampoco cambie una partida guardada.
+- [x] Garmin y Strava: fecha, distancia y duración, con aviso. El nombre y el
+      deporte se actualizan sin avisar: se corrigen en la web. Cada fuente se
+      compara solo consigo misma, esté o no enlazada. Los datos de salud
+      quedan fuera.
+- [x] Integrar en `main`.
+
+### F-057 · Instalación reproducible y versiones publicadas
+- Estado: implementada · Creada: 2026-12-31 · Origen: auditoría (R-15)
+- Cerrada: 2026-12-31 · Rama: `docs/changelog`, `feature/F-057-instalacion-y-comprobacion` · Commit: `49feff1`, `3d7c38d`
+
+Las dependencias solo tienen versión mínima y no hay etiquetas ni versiones
+publicadas. La parte de CI está en F-042.
+- [x] `constraints.txt`, con las versiones probadas de las dependencias.
+- [x] Etiquetas `v0.1.0` a `v0.7.0` sobre los commits de cada etapa, y
+      `CHANGELOG.md`. Regla: `0.x.y`, `x` con función nueva o cambio de
+      esquema, `y` solo con arreglos.
+- [x] Integrar en `main` y publicar `v0.8.0` (con su número en
+      `pyproject.toml`) tras una ejecución real con todo junto.
+- [x] `scripts/check.sh`: linter, tipos y pruebas; con `--clean`, instalando
+      antes en un entorno nuevo.
+
 ## Bugs
 
 Detectados y corregidos durante el desarrollo, antes del commit indicado.

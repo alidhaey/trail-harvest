@@ -31,7 +31,6 @@ There are no open bugs. Next:
 6. F-047 · New base URL of the Strava API (on hold: it cannot be done until
    Strava announces that it is available).
 7. F-049 · Old health detail from the Garmin account export.
-8. F-057 · Reproducible installation and published versions.
 
 ## Collection (phase 1)
 
@@ -101,7 +100,7 @@ There are no open bugs. Next:
 | `sync` notifications by Telegram and email | in progress | F-050 |
 | Summary of what is new and of the totals in the notifications | done | F-052 |
 | Notification when the S3 replica fails | done | F-053 |
-| Notification when stored data does not match what the website says | in progress | F-058 |
+| Notification when stored data does not match what the website says | done | F-058 |
 | Continuous integration (tests and lint on every push) | discarded: checked locally with `scripts/check.sh` | F-042 |
 | Portable lock (Windows) | discarded: Linux (and macOS) is the target | F-019 |
 | Also notify the failures that go unnoticed today | done | F-054 |
@@ -116,7 +115,7 @@ There are no open bugs. Next:
 | Separate roadmap, TODO and history | done | F-045 |
 | Getting started guide for anyone new to the application | done | F-046 |
 | Rename the project | discarded: the name is part of the data contract | F-008 |
-| Reproducible installation and published versions | pending (8) | F-057 |
+| Reproducible installation and published versions | done | F-057 |
 
 The `split` entries (F-005, F-007, F-012, F-014, F-018, F-024, F-029,
 F-030) were refined into others: their successors appear above and the

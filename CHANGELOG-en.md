@@ -12,7 +12,7 @@ schema, and `y` when there are only fixes. Each one has a git tag (`v0.7.0`).
   passing each one's own tests. Their `pyproject.toml` still says `0.1.0`: the tag
   is what counts.
 
-## Unreleased
+## 0.8.0 · 2026-12-31
 
 Database schema: 4.
 
