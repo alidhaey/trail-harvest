@@ -1022,6 +1022,21 @@ optional (`summary = true` in `[notify]`) and off by default.
 - [x] Merge into `main`, enable it and check a real notification: 2026-12-31,
       with one new game (no new activities yet).
 
+### F-054 · Also notify the failures that go unnoticed today
+- Status: implemented · Created: 2026-12-31 · Origin: audit (R-08)
+- Closed: 2026-12-31 · Branch: `feature/F-054-avisos-en-silencio` · Commit: `2442a47`
+
+Today only `sync` and `s3` notify. If `consolidate` fails or refuses, or if
+`config.toml` is not valid, it only stays in the log. Nor is it noticed if
+trail-harvest stops running.
+- [x] Notify if `consolidate` fails.
+- [x] Notify if the configuration is not valid, by the channels with credentials.
+- [x] Remind in the notice that `verify` has not been run for more than 30 days
+      (`verify_days`). It is not run by itself.
+- Out of scope (user's decision): checking that trail-harvest runs and that
+  notices themselves work.
+- [x] Merge into `main`.
+
 ## Bugs
 
 Found and fixed during development, before the commit indicated.

@@ -987,6 +987,21 @@ por partida o actividad; sin datos de salud, por privacidad; opcional
 - [x] Integrar en `main`, activarlo y comprobar un aviso real: 2026-12-31, con
       una partida nueva (aún sin actividades nuevas).
 
+### F-054 · Avisar también de los fallos que hoy pasan en silencio
+- Estado: implementada · Creada: 2026-12-31 · Origen: auditoría (R-08)
+- Cerrada: 2026-12-31 · Rama: `feature/F-054-avisos-en-silencio` · Commit: `2442a47`
+
+Hoy solo avisan `sync` y `s3`. Si `consolidate` falla o se niega, o si
+`config.toml` no es válido, solo queda en el log. Tampoco se nota si
+trail-harvest deja de ejecutarse.
+- [x] Aviso si falla `consolidate`.
+- [x] Aviso si la configuración no es válida, por los canales con credenciales.
+- [x] Recordar en el aviso que hace más de 30 días (`verify_days`) que no se
+      pasa `verify`. No se lanza solo.
+- Fuera del alcance (decisión del usuario): vigilar que trail-harvest se
+  ejecute y que el propio aviso funcione.
+- [x] Integrar en `main`.
+
 ## Bugs
 
 Detectados y corregidos durante el desarrollo, antes del commit indicado.
