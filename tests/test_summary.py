@@ -153,7 +153,7 @@ class Downloads(FakeCollectors):
 @pytest.mark.parametrize("enabled", [True, False])
 def test_sync_message(data_dir: Path, telegram: FakeTelegram, enabled: bool) -> None:  # noqa: F811
     notify.save_credentials("telegram", TELEGRAM)
-    config = Config(notify=NotifyConfig(summary=enabled))
+    config = Config(notify=NotifyConfig(summary=enabled, verify_days=0))
     _run(["sync", "garmin", "chesscom", "fics", "--data-dir", str(data_dir)], config, Downloads(data_dir))
     lines = telegram.sent[0].splitlines()[2:]
     if enabled:
@@ -182,7 +182,7 @@ def test_a_broken_summary_does_not_stop_the_notification(
 
     monkeypatch.setattr(cli, broken, fail)
     notify.save_credentials("telegram", TELEGRAM)
-    config = Config(notify=NotifyConfig(summary=True))
+    config = Config(notify=NotifyConfig(summary=True, verify_days=0))
     assert _run(["sync", "chesscom", "--data-dir", str(data_dir)], config, Downloads(data_dir)) == 0
     assert telegram.sent[0].splitlines()[2:] == ["✓ chesscom: ok · 1 nuevas, 1 descargadas"]
 

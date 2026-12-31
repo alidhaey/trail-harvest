@@ -1292,6 +1292,13 @@ es opcional:
 | `channels` | `["telegram", "email"]`; por defecto, los que estén configurados. |
 | `ignore_new` | Fuentes cuyas novedades no bastan para avisar (sus fallos sí). `garmin-health` trae datos nuevos casi a diario: con `["garmin-health"]` solo avisan las actividades y partidas. |
 | `summary` | `true`: añade a cada fuente con novedades lo nuevo y sus totales. Por defecto, `false`. |
+| `verify_days` | `30` por defecto: si hace más días que no se pasa un `verify` completo, el aviso lo recuerda. Solo se añade a un aviso que ya se iba a enviar. `0`: nunca. |
+
+**Otros fallos que avisan**, con cualquier valor de `when`: la réplica en S3,
+`consolidate` (se niega o falla) y, en `sync --all`, un `config.toml` con
+errores. En este último caso no se puede leer `[notify]`, así que se usan todos
+los canales con credenciales. Que trail-harvest se ejecute, y que el propio
+aviso funcione, le toca vigilarlo a quien administra el equipo.
 
 **Resumen (`summary = true`):**
 
@@ -1548,7 +1555,10 @@ Si tus credenciales están en un perfil, añade `--profile <perfil>` a los dos `
 
 Comprueba que la BD y lo descargado están completos y coinciden (F-040).
 **Solo lee:** no escribe nada en la carpeta de datos (ni log, ni lock, ni
-`-wal`/`-shm`), no repara nada, no usa la red y no toca `~/.config`. Con tus
+`-wal`/`-shm`), no repara nada, no usa la red y no toca `~/.config`. Una
+comprobación de todo (sin `--quick` ni `--source`) anota su fecha en
+`~/.local/state/trail-harvest/verify.json`, para el recordatorio de los avisos
+(`verify_days`). Con tus
 datos tarda unos segundos (hay que leer ~330 MB para el sha256).
 
 | Qué | Comprobación |

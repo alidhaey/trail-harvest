@@ -15,6 +15,7 @@ las notificaciones (F-050) y ``s3`` (F-051).
     [notify]                      # F-050
     when = "changes"              # changes | always | failures
     summary = true                # F-052: lo nuevo y los totales
+    verify_days = 30              # F-054: recordar `verify`; 0: nunca
 
     [s3]                          # F-051
     bucket = "mi-bucket"
@@ -67,6 +68,7 @@ class NotifyConfig:
     channels: tuple[str, ...] | None = None  # None: los que tengan credenciales
     ignore_new: tuple[str, ...] = ()  # fuentes cuyas novedades no bastan para avisar
     summary: bool = False  # lo nuevo y los totales de cada fuente (F-052)
+    verify_days: int = 30  # recordar `verify` si hace más días que no se pasa; 0: nunca (F-054)
 
 
 @dataclass(frozen=True)
@@ -134,7 +136,7 @@ def _section(data: dict[str, Any], name: str, keys: tuple[str, ...], where: str)
 
 
 def _parse_notify(data: dict[str, Any], where: str) -> NotifyConfig:
-    section = _section(data, "notify", ("when", "channels", "ignore_new", "summary"), where)
+    section = _section(data, "notify", ("when", "channels", "ignore_new", "summary", "verify_days"), where)
     when = section.get("when", "changes")
     if when not in NOTIFY_WHEN:
         raise ConfigError(f"{where}[notify] when debe ser uno de: {', '.join(NOTIFY_WHEN)}")
@@ -148,7 +150,10 @@ def _parse_notify(data: dict[str, Any], where: str) -> NotifyConfig:
     summary = section.get("summary", False)
     if not isinstance(summary, bool):
         raise ConfigError(f"{where}[notify] summary debe ser true o false")
-    return NotifyConfig(when, lists.get("channels"), lists.get("ignore_new", ()), summary)
+    verify_days = section.get("verify_days", 30)
+    if not isinstance(verify_days, int) or isinstance(verify_days, bool) or verify_days < 0:
+        raise ConfigError(f"{where}[notify] verify_days debe ser un número de días (0: no recordarlo)")
+    return NotifyConfig(when, lists.get("channels"), lists.get("ignore_new", ()), summary, verify_days)
 
 
 def _parse_s3(data: dict[str, Any], where: str) -> S3Config | None:

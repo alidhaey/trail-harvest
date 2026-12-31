@@ -1327,6 +1327,13 @@ is optional:
 | `channels` | `["telegram", "email"]`; by default, the ones that are set up. |
 | `ignore_new` | Sources whose new items are not enough to notify (their failures are). `garmin-health` brings new data almost every day: with `["garmin-health"]` only activities and games notify. |
 | `summary` | `true`: adds to each source with something new what is new and its totals. By default, `false`. |
+| `verify_days` | `30` by default: if a complete `verify` has not been run for more days than that, the notice says so. It is only added to a notice that was going to be sent anyway. `0`: never. |
+
+**Other failures that send a notice**, whatever the value of `when`: the S3
+replica, `consolidate` (it refuses or fails) and, in `sync --all`, a
+`config.toml` with errors. In this last case `[notify]` cannot be read, so every
+channel with credentials is used. Checking that trail-harvest runs, and that
+notices themselves work, is up to whoever manages the computer.
 
 **Summary (`summary = true`)**, with the text in Spanish, like the rest of the message:
 
@@ -1596,7 +1603,9 @@ If your credentials are in a profile, add `--profile <profile>` to both `aws` co
 Checks that the database and the downloads are complete and consistent
 (F-040). **Read-only:** it writes nothing in the data folder (no log, no
 lock, no `-wal`/`-shm`), repairs nothing, does not use the network and does
-not touch `~/.config`. With the author's data it takes a few seconds (it has
+not touch `~/.config`. A complete check (without `--quick` or `--source`) notes
+its date in `~/.local/state/trail-harvest/verify.json`, for the reminder in the
+notices (`verify_days`). With the author's data it takes a few seconds (it has
 to read ~330 MB for the sha256).
 
 | What | Check |

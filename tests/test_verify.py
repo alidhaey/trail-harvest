@@ -443,3 +443,11 @@ def test_held_lock_without_proc_locks(data: Path, monkeypatch: pytest.MonkeyPatc
     assert verify.held_locks(data) == []
     with RunLock(data / ".lock"):
         assert verify.held_locks(data) == [data / ".lock"]
+
+
+@pytest.mark.parametrize(
+    ("extra", "recorded"), [([], True), (["--full"], True), (["--quick"], False), (["--source", "garmin"], False)]
+)
+def test_only_a_complete_check_is_recorded(data: Path, extra: list[str], recorded: bool) -> None:
+    run(data, *extra)
+    assert (verify.last_verified(data) is not None) == recorded

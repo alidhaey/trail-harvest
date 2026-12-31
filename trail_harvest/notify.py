@@ -1,7 +1,8 @@
-"""Notificaciones por Telegram y correo: de ``sync`` (F-050) y de los fallos de ``s3`` (F-053).
+"""Notificaciones por Telegram y correo: de ``sync`` (F-050) y de los fallos de ``s3``
+(F-053), de ``consolidate`` y de la configuración (F-054).
 
 Al terminar ``python -m trail_harvest sync`` se envía un resumen por los
-canales configurados; ``s3`` solo avisa si falla. Las credenciales las guarda ``notify telegram`` /
+canales configurados; ``s3`` y ``consolidate`` solo avisan si fallan. Las credenciales las guarda ``notify telegram`` /
 ``notify email`` en ``~/.config/trail-harvest/`` (0600), fuera de
 ``config.toml``; la sección ``[notify]`` solo dice cuándo avisar y por dónde.
 
@@ -21,6 +22,7 @@ import stat
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from pathlib import Path
@@ -175,7 +177,21 @@ def send_all(channels: Sequence[str], subject: str, body: str) -> list[str]:
 # --------------------------------------------------------------------------- #
 
 
-def build_message(outcomes: Sequence[SourceOutcome]) -> tuple[str, str]:
+def verify_reminder(config: NotifyConfig, last: datetime | None, now: datetime | None = None) -> str:
+    """Recordatorio de ``verify`` si toca (F-054); vacío si no."""
+    if not config.verify_days:
+        return ""
+    if last is None:
+        why = "Aún no consta ninguna comprobación completa de los datos"
+    else:
+        days = ((now or datetime.now(UTC)) - last).days
+        if days <= config.verify_days:
+            return ""
+        why = f"Hace {days} días que no se comprueban los datos"
+    return f"ℹ {why}: python -m trail_harvest verify"
+
+
+def build_message(outcomes: Sequence[SourceOutcome], reminder: str = "") -> tuple[str, str]:
     new = sum(o.downloaded for o in outcomes)
     failed = [o.source for o in outcomes if o.code not in NOT_FAILURES]
     subject = f"trail-harvest: {new} descargadas" if new else "trail-harvest: sin novedades"
@@ -189,6 +205,8 @@ def build_message(outcomes: Sequence[SourceOutcome]) -> tuple[str, str]:
         lines.append(f"{'✗' if o.code not in NOT_FAILURES else '✓'} {o.source}: {o.text}")
         lines += [f"   {line}" for line in o.detail]
         lines += [f"   {line}" for line in _difference_lines(o.differences)]
+    if reminder:
+        lines += ["", reminder]
     return subject, "\n".join(lines)
 
 
@@ -209,16 +227,16 @@ def should_notify(config: NotifyConfig, outcomes: Sequence[SourceOutcome]) -> bo
     return config.when == "changes" and any(o.downloaded for o in outcomes if o.source not in config.ignore_new)
 
 
-def notify_sync(config: NotifyConfig, outcomes: Sequence[SourceOutcome]) -> bool:
-    """Devuelve si el aviso ha salido por algún canal."""
+def notify_sync(config: NotifyConfig, outcomes: Sequence[SourceOutcome], reminder: str = "") -> bool:
+    """Devuelve si el aviso ha salido por algún canal. ``reminder`` se añade, pero no basta para avisar."""
     channels = active_channels(config)
     if not channels or not should_notify(config, outcomes):
         return False
-    return len(send_all(channels, *build_message(outcomes))) < len(channels)
+    return len(send_all(channels, *build_message(outcomes, reminder))) < len(channels)
 
 
 # --------------------------------------------------------------------------- #
-# Fallos de la réplica en S3 (F-053)
+# Fallos de la réplica en S3 (F-053), de la consolidación y de la configuración (F-054)
 # --------------------------------------------------------------------------- #
 
 MAX_ERRORS = 5
@@ -243,22 +261,47 @@ class ErrorCollector(logging.Handler):
         logging.getLogger().removeHandler(self)
 
 
-def build_s3_message(errors: Sequence[str]) -> tuple[str, str]:
+def _error_lines(errors: Sequence[str]) -> list[str]:
     lines = [e if len(e) <= MAX_ERROR_CHARS else e[: MAX_ERROR_CHARS - 1] + "…" for e in errors]
     if len(lines) > MAX_ERRORS:  # el último es el resumen
         hidden = len(lines) - MAX_ERRORS
         lines = [*lines[: MAX_ERRORS - 1], f"… y {hidden} más (ver el log)", lines[-1]]
-    lines = lines or ["Sin detalle: ver el log"]
-    return "trail-harvest: fallos en la copia en S3", "\n".join(
-        [*lines, "", "No se ha borrado nada. La próxima ejecución lo volverá a intentar."]
-    )
+    return lines or ["Sin detalle: ver el log"]
 
 
-def notify_s3(config: NotifyConfig, code: int, errors: Sequence[str]) -> None:
+def build_s3_message(errors: Sequence[str]) -> tuple[str, str]:
+    footer = "No se ha borrado nada. La próxima ejecución lo volverá a intentar."
+    return "trail-harvest: fallos en la copia en S3", "\n".join([*_error_lines(errors), "", footer])
+
+
+def build_consolidate_message(errors: Sequence[str]) -> tuple[str, str]:
+    footer = "Lo descargado no se toca, y el fichero consolidado anterior se conserva."
+    return "trail-harvest: fallos en la consolidación", "\n".join([*_error_lines(errors), "", footer])
+
+
+def build_config_message(error: str) -> tuple[str, str]:
+    footer = "No se ha sincronizado nada, y así seguirá hasta que se corrija."
+    return "trail-harvest: error en la configuración", "\n".join([*_error_lines([redact(error)]), "", footer])
+
+
+def _notify_failure(config: NotifyConfig, code: int, message: tuple[str, str]) -> None:
     """Avisa solo si falla, sea cual sea ``when``: todos sus valores incluyen los fallos."""
     channels = active_channels(config)
     if channels and code not in NOT_FAILURES:
-        send_all(channels, *build_s3_message(errors))
+        send_all(channels, *message)
+
+
+def notify_s3(config: NotifyConfig, code: int, errors: Sequence[str]) -> None:
+    _notify_failure(config, code, build_s3_message(errors))
+
+
+def notify_consolidate(config: NotifyConfig, code: int, errors: Sequence[str]) -> None:
+    _notify_failure(config, code, build_consolidate_message(errors))
+
+
+def notify_config_error(error: str, config: NotifyConfig | None = None) -> None:
+    """Sin una configuración que se pueda leer, por todos los canales con credenciales."""
+    _notify_failure(config or NotifyConfig(), EXIT_USAGE, build_config_message(error))
 
 
 # --------------------------------------------------------------------------- #

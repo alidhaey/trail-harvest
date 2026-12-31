@@ -3,7 +3,9 @@
 Solo lee. No escribe en la carpeta de datos (ni log, ni lock, ni ``-wal``),
 no repara nada, no usa la red y no toca ``~/.config``. El informe va a la
 salida estándar y, con ``--report``, a un fichero fuera de la carpeta de
-datos.
+datos. Al terminar una comprobación de todo (sin ``--quick`` ni ``--source``)
+anota la fecha en ``~/.local/state/trail-harvest/``, para que ``sync`` pueda
+recordar que toca otra (F-054).
 
 Comprueba:
 
@@ -709,6 +711,31 @@ def _resolve_report(data_dir: Path, report_path: Path) -> Path:
     return path
 
 
+STATE_FILE = Path("~/.local/state/trail-harvest/verify.json")
+
+
+def _load_state() -> dict[str, str]:
+    try:
+        state = json.loads(STATE_FILE.expanduser().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def record_verified(data_dir: Path, now: datetime | None = None) -> None:
+    stamp = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    state = _load_state() | {str(data_dir.resolve()): stamp}
+    atomic_write_bytes(STATE_FILE.expanduser(), (json.dumps(state, ensure_ascii=False, indent=1) + "\n").encode(), mode=0o600)
+
+
+def last_verified(data_dir: Path) -> datetime | None:
+    """Cuándo se comprobó todo por última vez esa carpeta; ``None`` si no consta."""
+    try:
+        return datetime.fromisoformat(_load_state()[str(data_dir.resolve())]).astimezone(UTC)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def run_verify(
     data_dir: Path,
     *,
@@ -734,6 +761,11 @@ def run_verify(
     except KeyboardInterrupt:
         err.write("verify: interrumpido\n")
         return EXIT_INTERRUPTED
+    if not quick and not sources:  # con problemas también cuenta: ya se han visto
+        try:
+            record_verified(data_dir)
+        except OSError as e:
+            err.write(f"verify: no se ha podido anotar la fecha en {STATE_FILE}: {e}\n")
     doc = report.to_json()
     text = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
     if as_json:

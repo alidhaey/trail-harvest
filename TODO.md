@@ -76,16 +76,18 @@ por diferencia, y no cuenta como fallo. Se conserva siempre lo guardado.
       el nombre o el deporte es normal). Los datos de salud quedan fuera.
 
 ### F-054 · Avisar también de los fallos que hoy pasan en silencio
-- Estado: idea · Creada: 2026-12-31 · Origen: auditoría (R-08)
+- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-08) · Rama: `feature/F-054-avisos-en-silencio`
 
 Hoy solo avisan `sync` y `s3`. Si `consolidate` falla o se niega, o si
 `config.toml` no es válido, solo queda en el log. Tampoco se nota si
 trail-harvest deja de ejecutarse.
-- [ ] Aviso si falla `consolidate`.
-- [ ] Aviso si la configuración no es válida: no puede depender de
-      `config.toml`.
-- [ ] Decidir cómo avisar de que lleva días sin ejecutarse, y si `verify` debe
-      lanzarse solo de vez en cuando.
+- [x] Aviso si falla `consolidate`.
+- [x] Aviso si la configuración no es válida, por los canales con credenciales.
+- [x] Recordar en el aviso que hace más de 30 días (`verify_days`) que no se
+      pasa `verify`. No se lanza solo.
+- Fuera del alcance (decisión del usuario): vigilar que trail-harvest se
+  ejecute y que el propio aviso funcione.
+- [ ] Integrar en `main`.
 
 ### F-042 · Integración continua (GitHub Actions)
 - Estado: idea · Creada: 2026-12-23 · Origen: revisión técnica externa

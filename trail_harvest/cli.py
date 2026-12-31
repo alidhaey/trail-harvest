@@ -37,7 +37,15 @@ from .common.runner import (
     counts_text,
 )
 from .config import DATA_SOURCES, DEFAULT_CONFIG_FILE, KNOWN_SOURCES, Config, ConfigError, load_config
-from .notify import ErrorCollector, SourceOutcome, notify_s3, notify_sync
+from .notify import (
+    ErrorCollector,
+    SourceOutcome,
+    notify_config_error,
+    notify_consolidate,
+    notify_s3,
+    notify_sync,
+    verify_reminder,
+)
 from .summary import known_ids, summarize
 
 log = logging.getLogger("trail_harvest.all")
@@ -245,19 +253,32 @@ def _replicate(args: argparse.Namespace, config: Config, data_dir: Path | None) 
 
 
 def run_consolidate(args: argparse.Namespace, config: Config) -> int:
+    data_dir = args.data_dir.expanduser() if args.data_dir else config.data_dir
+    # Antes que ErrorCollector: setup_logging quita los handlers que haya.
+    setup_logging(
+        verbose=args.verbose,
+        log_dir=data_dir / "logs" if data_dir and data_dir.is_dir() and not args.dry_run else None,
+        name="consolidate",
+    )
+    if args.dry_run:
+        return _consolidate(args, config, data_dir)
+    with ErrorCollector() as errors:
+        try:
+            code = _consolidate(args, config, data_dir)
+        except Exception as e:  # noqa: BLE001 - también se avisa de lo inesperado (F-054)
+            log.exception("Error inesperado en la consolidación: %s: %s", type(e).__name__, e)
+            code = EXIT_ITEMS_FAILED
+    notify_consolidate(config.notify, code, errors.messages)
+    return code
+
+
+def _consolidate(args: argparse.Namespace, config: Config, data_dir: Path | None) -> int:
     from .consolidate.run import ConsolidateDirError, resolve_dir
     from .consolidate.run import run_consolidate as run
 
-    data_dir = args.data_dir.expanduser() if args.data_dir else config.data_dir
     if data_dir is None:
-        setup_logging(verbose=args.verbose, log_dir=None, name="consolidate")
         log.error("falta la carpeta de datos: --data-dir o data_dir en el fichero de configuración")
         return EXIT_USAGE
-    setup_logging(
-        verbose=args.verbose,
-        log_dir=None if args.dry_run or not data_dir.is_dir() else data_dir / "logs",
-        name="consolidate",
-    )
     try:
         out_dir = resolve_dir(data_dir, config.consolidate_dir)
     except ConsolidateDirError as e:
@@ -372,6 +393,12 @@ def _own_logging(args: argparse.Namespace, data_dir: Path) -> None:
     setup_logging(verbose=args.verbose, log_dir=None if args.dry_run else data_dir / "logs", name="all")
 
 
+def _notify_bad_config(args: argparse.Namespace, error: str, config: Config | None = None) -> None:
+    """Solo en ``sync --all``, lo que se lanza sin nadie delante; los demás comandos ya lo dicen en la terminal (F-054)."""
+    if args.all and not args.dry_run:
+        notify_config_error(error, config.notify if config else None)
+
+
 def run_all(
     args: argparse.Namespace,
     config: Config,
@@ -382,6 +409,7 @@ def run_all(
     except ConfigError as e:
         setup_logging(verbose=args.verbose, log_dir=None, name="all")
         log.error("%s", e)
+        _notify_bad_config(args, str(e), config)
         return EXIT_USAGE
     collectors = collectors if collectors is not None else _collectors()
     _own_logging(args, data_dir)
@@ -398,6 +426,7 @@ def run_all(
             collectors[source][1](argv)
         except SystemExit:
             log.error("Opciones no válidas para %s (sección [%s] del fichero): %s", source, source, " ".join(argv[3:]))
+            _notify_bad_config(args, f"Opciones no válidas en la sección [{source}]: {' '.join(argv[3:])}", config)
             return EXIT_USAGE
 
     results: list[tuple[str, int, RunCounts | None]] = []
@@ -431,7 +460,7 @@ def run_all(
         outcomes = [
             replace(_outcome(s, c, n, details[s]), differences=tuple(different[s].values())) for s, c, n in results
         ]
-        if notify_sync(config.notify, outcomes):
+        if notify_sync(config.notify, outcomes, _reminder(config, data_dir)):
             _mark_notified(data_dir, different)
     return code
 
@@ -484,6 +513,12 @@ def _run_counts(data_dir: Path, source: str, after_id: int | None) -> RunCounts 
     except sqlite3.Error:
         return None
     return RunCounts(int(row[0]), int(row[1]), int(row[2]), types) if row else None
+
+
+def _reminder(config: Config, data_dir: Path) -> str:
+    from .verify import last_verified
+
+    return verify_reminder(config.notify, last_verified(data_dir))
 
 
 def _differences(data_dir: Path, source: str) -> dict[str, str]:
@@ -586,6 +621,7 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as e:
         setup_logging(verbose=args.verbose, log_dir=None, name="all")
         log.error("%s", e)
+        _notify_bad_config(args, str(e))
         return EXIT_USAGE
     signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
     try:
