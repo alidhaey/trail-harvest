@@ -16,7 +16,7 @@ Estados: **hecho** · **pendiente** (con su orden en el TODO) · **descartado**.
 
 Orden de [TODO.md](TODO.md); lo decide el usuario.
 
-Primero, los bugs abiertos, en el orden del TODO: B-023. Después:
+No hay bugs abiertos. Lo siguiente:
 
 1. F-054 · Avisar también de los fallos que hoy pasan en silencio.
 2. F-042 · Integración continua (GitHub Actions).
@@ -105,7 +105,7 @@ Primero, los bugs abiertos, en el orden del TODO: B-023. Después:
 | Integración continua (tests y lint en cada push) | pendiente (2) | F-042 |
 | Lock portable (Windows) | descartado: Linux (y macOS) es el objetivo | F-019 |
 | Avisar también de los fallos que hoy pasan en silencio | pendiente (1) | F-054 |
-| Dos recolectores a la vez no pueden crear o migrar la BD | pendiente (bug) | B-023 |
+| Dos recolectores a la vez no pueden crear o migrar la BD | hecho | B-023 |
 
 ## Proyecto
 

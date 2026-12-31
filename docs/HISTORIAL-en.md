@@ -1309,3 +1309,17 @@ Found and fixed during development, before the commit indicated.
   the log (decided 2026-12-31); GameBot ones are still replaced by the website
   ones. `verify` compares the content (`chess.raw_differs`). 2 new tests. The
   Telegram and email notice, in F-058.
+
+### B-023 · Two collectors at once cannot create or migrate the DB
+- Closed: 2026-12-31 · Branch: `fix/B-023-crear-bd-a-la-vez` · Commit: `6756768`
+
+- Symptom: one fails with "table activities already exists". No data is
+  damaged, and `sync --all` is not affected because it runs in order.
+- How to reproduce it: launch two collectors by hand on a new DB or one with
+  an earlier schema.
+- Cause: each collector has its own lock, and `migrate` reads the version
+  before opening the transaction.
+- Also: `database is locked` when switching to WAL at the same time.
+- Fix: `BEGIN IMMEDIATE` and reading the version again inside; the switch to WAL
+  is retried. With four processes at once, from 42 failures in 60 attempts to 0
+  in 240. 3 new tests.

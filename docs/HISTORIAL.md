@@ -1275,3 +1275,17 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
   aviso en el log (decidido 2026-12-31); las de GameBot se siguen sustituyendo
   por las de la web. `verify` compara el contenido (`chess.raw_differs`). 2
   tests nuevos. El aviso por Telegram y correo, en F-058.
+
+### B-023 · Dos recolectores a la vez no pueden crear o migrar la BD
+- Cerrada: 2026-12-31 · Rama: `fix/B-023-crear-bd-a-la-vez` · Commit: `6756768`
+
+- Síntoma: uno falla con «table activities already exists». No se dañan datos,
+  y `sync --all` no lo sufre porque va en orden.
+- Cómo reproducirlo: lanzar a mano dos recolectores sobre una BD nueva o de un
+  esquema anterior.
+- Causa: cada recolector tiene su lock, y `migrate` lee la versión antes de
+  abrir la transacción.
+- También: `database is locked` al pasar a WAL a la vez.
+- Corrección: `BEGIN IMMEDIATE` y volver a leer la versión dentro; el paso a
+  WAL se reintenta. Con cuatro procesos a la vez, de 42 fallos en 60 intentos a
+  0 en 240. 3 tests nuevos.

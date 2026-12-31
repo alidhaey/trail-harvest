@@ -20,7 +20,7 @@ Statuses: **done** · **pending** (with its position in the TODO) ·
 
 Order of [TODO-en.md](TODO-en.md); the user decides it.
 
-First, the open bugs, in the order of the TODO: B-023. Then:
+There are no open bugs. Next:
 
 1. F-054 · Also notify the failures that go unnoticed today.
 2. F-042 · Continuous integration (GitHub Actions).
@@ -109,7 +109,7 @@ First, the open bugs, in the order of the TODO: B-023. Then:
 | Continuous integration (tests and lint on every push) | pending (2) | F-042 |
 | Portable lock (Windows) | discarded: Linux (and macOS) is the target | F-019 |
 | Also notify the failures that go unnoticed today | pending (1) | F-054 |
-| Two collectors at once cannot create or migrate the DB | pending (bug) | B-023 |
+| Two collectors at once cannot create or migrate the DB | done | B-023 |
 
 ## Project
 
