@@ -20,7 +20,7 @@ Statuses: **done** · **pending** (with its position in the TODO) ·
 
 Order of [TODO-en.md](TODO-en.md); the user decides it.
 
-First, the open bugs, in the order of the TODO: B-022 and B-023. Then:
+First, the open bugs, in the order of the TODO: B-023. Then:
 
 1. F-054 · Also notify the failures that go unnoticed today.
 2. F-042 · Continuous integration (GitHub Actions).
@@ -57,7 +57,7 @@ First, the open bugs, in the order of the TODO: B-022 and B-023. Then:
 | The incremental listing misses old activities uploaded late | done | B-014 |
 | A bad Chess.com response replaces the good monthly file | done | B-017 |
 | An old health day with no answer is never requested again | done | B-021 |
-| FICS: the file and the DB may have different moves | pending (bug) | B-022 |
+| FICS: the file and the DB may have different moves | done | B-022 |
 
 ## Links and duplicates
 
@@ -105,6 +105,7 @@ First, the open bugs, in the order of the TODO: B-022 and B-023. Then:
 | `sync` notifications by Telegram and email | in progress | F-050 |
 | Summary of what is new and of the totals in the notifications | done | F-052 |
 | Notification when the S3 replica fails | done | F-053 |
+| Notification when stored data does not match what the website says | in progress | F-058 |
 | Continuous integration (tests and lint on every push) | pending (2) | F-042 |
 | Portable lock (Windows) | discarded: Linux (and macOS) is the target | F-019 |
 | Also notify the failures that go unnoticed today | pending (1) | F-054 |

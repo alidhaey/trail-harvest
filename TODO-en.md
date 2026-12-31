@@ -69,6 +69,18 @@ is something new or a failure (configurable).
 - [x] Try it with a real bot: Telegram, 2026-12-29 (test message and `sync` notifications).
 - [ ] Try it with a real email account.
 
+### F-058 · Notify when stored data does not match what the website says
+- Status: in progress · Created: 2026-12-31 · Origin: conversation (B-022) · Branch: `feature/F-058-datos-distintos`
+
+A section of its own in the `sync` notification (Telegram and email), separate
+from the failures. Decided (2026-12-31): it is sent even if there is nothing
+new, only once per difference, and does not count as a failure. What is stored
+is always kept.
+- [ ] Chess.com, Lichess and FICS games, only those requested again.
+- [ ] Chess.com: the monthly file must not change a stored game either.
+- [ ] Later, Garmin and Strava: choose which fields deserve a notice (changing
+      the name or the sport is normal). Health data is left out.
+
 ### F-054 · Also notify the failures that go unnoticed today
 - Status: idea · Created: 2026-12-31 · Origin: audit (R-08)
 
@@ -232,20 +244,6 @@ The CI part is in F-042.
       it later.
 
 ## Bugs
-
-### B-022 · FICS: the file and the DB may have different moves
-- Status: in progress · Created: 2026-12-31 · Origin: audit (R-12) · Branch: `fix/B-022-fics-jugadas`
-
-- Symptom: the monthly PGN has the new version of a game and the DB, the
-  previous one. `verify` does not see it.
-- How to reproduce it: have ficsgames.org return the same game with other
-  moves.
-- Cause: `merge_pgn` replaces by identifier and the DB ignores known games;
-  `verify` only compares identifiers.
-- [x] The stored version prevails, with a warning (decided 2026-12-31), except
-      one that came from GameBot, still replaced by the website one.
-- [x] Have `verify` compare the content too.
-- [ ] Merge into `main`.
 
 ### B-023 · Two collectors at once cannot create or migrate the DB
 - Status: refined · Created: 2026-12-31 · Origin: audit (R-13)

@@ -64,6 +64,17 @@ novedades o fallos (configurable).
 - [x] Probar con un bot real: Telegram, 2026-12-29 (prueba y avisos de `sync`).
 - [ ] Probar con una cuenta de correo real.
 
+### F-058 · Avisar si un dato guardado no coincide con lo que dice la web
+- Estado: en curso · Creada: 2026-12-31 · Origen: conversación (B-022) · Rama: `feature/F-058-datos-distintos`
+
+Un apartado propio en el aviso de `sync` (Telegram y correo), separado de los
+fallos. Decidido (2026-12-31): se envía aunque no haya novedades, una sola vez
+por diferencia, y no cuenta como fallo. Se conserva siempre lo guardado.
+- [ ] Partidas de Chess.com, Lichess y FICS, solo las que se vuelven a pedir.
+- [ ] Chess.com: que el fichero del mes tampoco cambie una partida guardada.
+- [ ] Más adelante, Garmin y Strava: elegir qué campos merecen aviso (cambiar
+      el nombre o el deporte es normal). Los datos de salud quedan fuera.
+
 ### F-054 · Avisar también de los fallos que hoy pasan en silencio
 - Estado: idea · Creada: 2026-12-31 · Origen: auditoría (R-08)
 
@@ -230,20 +241,6 @@ publicadas. La parte de CI está en F-042.
       F-042.
 
 ## Bugs
-
-### B-022 · FICS: el fichero y la BD pueden tener jugadas distintas
-- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-12) · Rama: `fix/B-022-fics-jugadas`
-
-- Síntoma: el PGN mensual tiene la versión nueva de una partida y la BD, la
-  anterior. `verify` no lo ve.
-- Cómo reproducirlo: que ficsgames.org devuelva la misma partida con otras
-  jugadas.
-- Causa: `merge_pgn` sustituye por identificador y la BD ignora las conocidas;
-  `verify` solo compara identificadores.
-- [x] Manda la versión guardada y se avisa (decidido 2026-12-31), salvo la que
-      vino de GameBot, que se sigue sustituyendo por la de la web.
-- [x] Que `verify` compare también el contenido.
-- [ ] Integrar en `main`.
 
 ### B-023 · Dos recolectores a la vez no pueden crear o migrar la BD
 - Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-13)

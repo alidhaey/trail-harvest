@@ -1295,3 +1295,17 @@ Found and fixed during development, before the commit indicated.
   back empty (`no_data`) is still final (decided 2026-12-31): it is not an
   error, and the real days are from before having the watch (2015–2019). 1 new
   test.
+
+### B-022 · FICS: the file and the DB may have different moves
+- Closed: 2026-12-31 · Branch: `fix/B-022-fics-jugadas` · Commit: `e2e4e76`
+
+- Symptom: the monthly PGN has the new version of a game and the DB, the
+  previous one. `verify` does not see it.
+- How to reproduce it: have ficsgames.org return the same game with other
+  moves.
+- Cause: `merge_pgn` replaces by identifier and the DB ignores known games;
+  `verify` only compares identifiers.
+- Fix: the stored version prevails, in the DB and in the file, with a warning in
+  the log (decided 2026-12-31); GameBot ones are still replaced by the website
+  ones. `verify` compares the content (`chess.raw_differs`). 2 new tests. The
+  Telegram and email notice, in F-058.

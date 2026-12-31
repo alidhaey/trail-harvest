@@ -1261,3 +1261,17 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
   vacío (`no_data`) sigue siendo definitivo (decidido 2026-12-31): no es un
   error, y los días reales son de antes de tener el reloj (2015–2019). 1 test
   nuevo.
+
+### B-022 · FICS: el fichero y la BD pueden tener jugadas distintas
+- Cerrada: 2026-12-31 · Rama: `fix/B-022-fics-jugadas` · Commit: `e2e4e76`
+
+- Síntoma: el PGN mensual tiene la versión nueva de una partida y la BD, la
+  anterior. `verify` no lo ve.
+- Cómo reproducirlo: que ficsgames.org devuelva la misma partida con otras
+  jugadas.
+- Causa: `merge_pgn` sustituye por identificador y la BD ignora las conocidas;
+  `verify` solo compara identificadores.
+- Corrección: manda la versión guardada, en la BD y en el fichero, y queda un
+  aviso en el log (decidido 2026-12-31); las de GameBot se siguen sustituyendo
+  por las de la web. `verify` compara el contenido (`chess.raw_differs`). 2
+  tests nuevos. El aviso por Telegram y correo, en F-058.

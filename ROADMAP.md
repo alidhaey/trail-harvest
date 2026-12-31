@@ -16,7 +16,7 @@ Estados: **hecho** · **pendiente** (con su orden en el TODO) · **descartado**.
 
 Orden de [TODO.md](TODO.md); lo decide el usuario.
 
-Primero, los bugs abiertos, en el orden del TODO: B-022 y B-023. Después:
+Primero, los bugs abiertos, en el orden del TODO: B-023. Después:
 
 1. F-054 · Avisar también de los fallos que hoy pasan en silencio.
 2. F-042 · Integración continua (GitHub Actions).
@@ -53,7 +53,7 @@ Primero, los bugs abiertos, en el orden del TODO: B-022 y B-023. Después:
 | El listado incremental no ve actividades antiguas subidas tarde | hecho | B-014 |
 | Una respuesta mala de Chess.com sustituye el fichero mensual bueno | hecho | B-017 |
 | Un día de salud antiguo sin respuesta no se vuelve a pedir | hecho | B-021 |
-| FICS: el fichero y la BD pueden tener jugadas distintas | pendiente (bug) | B-022 |
+| FICS: el fichero y la BD pueden tener jugadas distintas | hecho | B-022 |
 
 ## Enlaces y duplicados
 
@@ -101,6 +101,7 @@ Primero, los bugs abiertos, en el orden del TODO: B-022 y B-023. Después:
 | Notificaciones de `sync` por Telegram y correo | en curso | F-050 |
 | Resumen de lo nuevo y de los totales en las notificaciones | hecho | F-052 |
 | Aviso si falla la réplica en S3 | hecho | F-053 |
+| Aviso si un dato guardado no coincide con lo que dice la web | en curso | F-058 |
 | Integración continua (tests y lint en cada push) | pendiente (2) | F-042 |
 | Lock portable (Windows) | descartado: Linux (y macOS) es el objetivo | F-019 |
 | Avisar también de los fallos que hoy pasan en silencio | pendiente (1) | F-054 |
