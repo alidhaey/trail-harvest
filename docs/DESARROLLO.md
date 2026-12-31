@@ -198,6 +198,7 @@ FICS (`collectors/fics/`) es igual, por años, con dos clientes debajo:
 | `collectors/fics/models.py` | `FicsGame` (partida PGN → `ChessGameRecord`, `via`), `server_time_to_utc`/`utc_to_server_time` (Este/Pacífico), `gamebot_start_to_utc`, `gamebot_pgn`, `speed_from_time_control`, `move_times` (`%emt`), `SyncOptions`, `SyncResult`. |
 | `collectors/fics/sync.py` | `FicsCollector`: años del actual hacia atrás, `year_settled`, años hechos, límite de 12 h para el abierto, parada por `finger`, `oldest`, ficheros por mes con `merge_pgn`, recuento, respaldo por GameBot y sustitución por la web. |
 | `common/pacing.py` | `Pacer` (pausas), `RetryingCaller` (reintentos), `TransientError`, políticas. |
+| `common/differences.py` | Partidas guardadas que no coinciden con la web (F-058): `check` compara, `record` lo anota en `sync_state` (`differences`), y `cli.run_all` avisa con `pending` y `mark_notified`. |
 | `common/overlap.py` | `OverlapWindow`: hasta dónde llega el listado incremental de Garmin y Strava (B-014). |
 | `common/fsutil.py` | `atomic_write_bytes/json`, limpieza de temporales, `RunLock` (`flock`). |
 | `common/logging_setup.py` | Consola + fichero diario, filtro que elimina tokens, claves y contraseñas. |
@@ -757,7 +758,7 @@ Garmin:
 | FICS: parada de la vuelta atrás por `finger` y `oldest` | La web no dice desde qué año hay partidas; pedir desde 1999 son ~28 peticiones, la mitad vacías. `oldest` evita además un `finger` (telnet) en cada arranque. Coste: amistosas anteriores a la primera puntuable no entrarían (`--full` las trae). |
 | FICS: fichero por mes UTC de inicio y `merge_pgn` (sustituir por id) | Mismo layout que Lichess. El año de la web es el de fin (aplazadas), así que un fichero por año no daría la fecha. Sustituir permite completar después una partida traída sin tiempos (F-032). |
 | FICS: GameBot solo trae novedades y solo si ya hay partidas (F-032) | Es un respaldo para no quedarse sin las partidas recientes mientras la web cae; el histórico entero por GameBot serían horas y sin tiempos. Una partida a la vez, 3–8 s entre ellas, como mucho 100 por ejecución. No ante un 429: la web responde, solo pide calma. |
-| FICS: si la web da otra versión de una partida guardada, manda la guardada (B-022) | Una partida terminada no cambia, y así el fichero y la BD son iguales. Se avisa en el log, sin contar como fallo. `_keep_stored` pasa a `merge_pgn` el PGN de la BD, así que también corrige un fichero que ya fuera distinto. `verify` lo comprueba (`chess.raw_differs`). |
+| FICS: si la web da otra versión de una partida guardada, manda la guardada (B-022) | Una partida terminada no cambia, y así el fichero y la BD son iguales. Se avisa (F-058), sin contar como fallo. `_different` pasa a `merge_pgn` el PGN de la BD, así que también corrige un fichero que ya fuera distinto. `verify` lo comprueba (`chess.raw_differs`). |
 | FICS: la partida de GameBot se sustituye entera por la de la web | Sin `%emt`, RD ni relojes, la de GameBot es un subconjunto; probado con datos reales (2026-12-14): mismas jugadas y cabecera. Excepción a «una partida terminada no cambia». |
 | FICS: telnet en *block mode* | Separa la respuesta de cada comando de los mensajes sueltos sin silenciar canales ni heurísticas de prompt. |
 | `chess_games.raw_path` (no estaba en el diseño inicial de F-009) | Como `activities.local_path`: la app sabe en qué fichero está cada partida sin recalcular la ruta. |
@@ -799,6 +800,7 @@ Piezas de `tests/conftest.py`:
 | `test_extract_originals.py` | `extract-originals` (F-020) sobre actividades descargadas como antes de F-020: candidatas, extracción y registro sin tocar el resto de `files` ni la actividad, segunda ejecución sin cambios, dry-run sin escrituras, corte entre escribir y registrar, fichero a medias, zip que falta o con otro hash, FIT sin registrar, solo `done`, lock compartido con `sync`, CLI (log y códigos 0/2/4). |
 | `test_client.py` | Traducción de excepciones de `garminconnect` y adaptador. |
 | `test_personal_api.py` | Clave, caché del token, renovación, 401/403/429/5xx, sync completo sobre la Personal API, subcomando `api-key`. |
+| `test_differences.py` | F-058: qué se compara, Chess.com, FICS y Lichess, un solo aviso por diferencia, reintento si no llega. |
 | `test_overlap.py` | Ventana de solape (B-014): desde la primera conocida, sin fecha y con fecha futura. |
 | `test_common.py` | Migraciones, BD de solo lectura, escritura atómica, lock, redacción. |
 | `test_garmin_health.py` | Qué cuenta como dato, reparto por días, rangos, repetición de los recientes, `--recheck`, respuestas más pobres, errores por tipo, cortes, permisos, `verify`/`backup`/`status`; tipo denegado que se recupera al volver el acceso (B-021). |
@@ -918,6 +920,8 @@ editor marca `garminconnect` como no instalado.
 | Resumen: totales y variación, no una línea por partida o actividad (F-052) | Decisión del usuario: ocupa lo mismo con 3 partidas que con 300 y no enseña nombres ni lugares. Sin datos de salud, por privacidad. Desactivado por defecto. |
 | `s3` avisa solo si falla, con los errores del log (F-053) | Decisión del usuario: si va bien no aporta nada. `ErrorCollector` recoge lo que ya se anota, así que cualquier fallo, también uno nuevo, lleva su motivo. |
 | Resumen: comparar los identificadores de antes y después (F-052) | Las fechas de descarga cambian con `--full`; los identificadores, no. |
+| Datos distintos: aviso aparte, una vez por diferencia (F-058) | Decisión del usuario. Se anota en `sync_state`, sin migración, y se marca solo si el aviso ha salido por algún canal. Sin nombres ni apertura, que cambian de forma normal. Comprobado con el histórico real de Chess.com y Lichess (2026-12-31): 1.664 partidas, ninguna diferencia. |
+| Chess.com: el fichero del mes lleva la versión guardada de una partida que cambia (F-058) | Si no, el fichero y la BD dirían cosas distintas, como en FICS (B-022). Solo entonces deja de ser la respuesta tal cual. |
 | Resumen: puntuación final según la plataforma (F-052) | `my_rating` es la de después de la partida en Chess.com y la de antes en Lichess (se suma `ratingDiff`) y FICS (no da la final: se omite). |
 | `s3`: lee la carpeta de datos, no el destino de `backup` (F-051) | Decisión del usuario: el USB no siempre está conectado. Incluye también lo consolidado. |
 | `s3`: índice propio en el bucket (F-051) | El `ETag` no siempre es el MD5 y pedir el sha256 de cada objeto serían miles de peticiones. El listado confirma que lo indexado sigue ahí con su tamaño. |

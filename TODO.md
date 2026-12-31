@@ -70,8 +70,8 @@ novedades o fallos (configurable).
 Un apartado propio en el aviso de `sync` (Telegram y correo), separado de los
 fallos. Decidido (2026-12-31): se envía aunque no haya novedades, una sola vez
 por diferencia, y no cuenta como fallo. Se conserva siempre lo guardado.
-- [ ] Partidas de Chess.com, Lichess y FICS, solo las que se vuelven a pedir.
-- [ ] Chess.com: que el fichero del mes tampoco cambie una partida guardada.
+- [x] Partidas de Chess.com, Lichess y FICS, solo las que se vuelven a pedir.
+- [x] Chess.com: que el fichero del mes tampoco cambie una partida guardada.
 - [ ] Más adelante, Garmin y Strava: elegir qué campos merecen aviso (cambiar
       el nombre o el deporte es normal). Los datos de salud quedan fuera.
 

@@ -1266,6 +1266,22 @@ por los dos. Se configura una vez, en una terminal:
 - Un fallo al notificar se anota en el log y no cambia el código de `sync`.
   Con `--dry-run` o Ctrl+C no se notifica.
 - La [réplica en S3](#réplica-en-s3-s3) avisa por los mismos canales, solo si falla.
+- **Datos que no coinciden con lo guardado.** Si Chess.com, Lichess o FICS dan
+  otra versión de una partida que ya tienes (jugadas, resultado, fecha, ritmo,
+  si es puntuable, variante o puntuaciones), se conserva la tuya y el aviso lo
+  dice, sea cual sea `when` y sin contarlo como fallo:
+
+  ```
+  ⚠ No coincide con lo guardado (se conserva lo tuyo):
+    partida live/123 (2026-12-20) · cambios: el resultado
+  ```
+
+  Se avisa una vez por diferencia, y otra si la web la vuelve a cambiar. Solo
+  se comparan las partidas que se vuelven a pedir: en Chess.com, el mes
+  abierto; en FICS, el año abierto; en Lichess, casi ninguna. Para repasarlas
+  todas, `sync --full` del recolector; el aviso sale en el siguiente `sync` de
+  esa fuente con `python -m trail_harvest`. No se comparan los nombres (cambian
+  si alguien renombra o cierra su cuenta) ni la apertura.
 
 La sección `[notify]` del [fichero de configuración](#fichero-de-configuración-opcional)
 es opcional:

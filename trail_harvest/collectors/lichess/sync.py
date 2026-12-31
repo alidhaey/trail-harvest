@@ -31,7 +31,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from typing import Any
 
-from ...common import chess, db, runner
+from ...common import chess, db, differences, runner
 from ...common.pacing import Pacer, RetryingCaller, SleepFn
 from ...common.runner import (  # noqa: F401 - API pública del módulo
     EXIT_AUTH,
@@ -147,6 +147,8 @@ class LichessCollector(runner.Collector):
                     log.warning("  ✗ línea ilegible en la exportación (%s); se ignora", e)
 
             known = db.known_game_ids(conn, SOURCE, [g.game_id for g in games]) if conn is not None else set()
+            again = [g for g in games if g.game_id in known]
+            different = differences.check(conn, SOURCE, "Lichess", again, account) if conn is not None else {}
             new: list[LichessGame] = []
             next_since = since
             limited = False
@@ -167,6 +169,8 @@ class LichessCollector(runner.Collector):
             if write:
                 assert conn is not None
                 self._store(conn, account, new, key, cursor, result)
+                with conn:
+                    differences.record(conn, SOURCE, known, different)
             else:
                 result.found += len(new)
                 result.would_sync.extend(new)

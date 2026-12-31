@@ -38,6 +38,7 @@ log = logging.getLogger("trail_harvest.notify")
 CREDENTIALS_DIR = Path("~/.config/trail-harvest")
 TELEGRAM_API = "https://api.telegram.org"
 TIMEOUT_S = 20
+MAX_DIFFERENCES = 5  # por fuente, en el mensaje
 # Ni un lock ocupado (otra sync ya está en ello) ni un Ctrl+C son fallos de la fuente.
 NOT_FAILURES = (EXIT_OK, EXIT_LOCKED, EXIT_INTERRUPTED)
 
@@ -60,6 +61,7 @@ class SourceOutcome:
     downloaded: int
     text: str
     detail: tuple[str, ...] = ()  # líneas del resumen (F-052)
+    differences: tuple[str, ...] = ()  # lo guardado que no coincide con la web (F-058)
 
 
 # --------------------------------------------------------------------------- #
@@ -179,25 +181,40 @@ def build_message(outcomes: Sequence[SourceOutcome]) -> tuple[str, str]:
     subject = f"trail-harvest: {new} descargadas" if new else "trail-harvest: sin novedades"
     if failed:
         subject += f", fallos en {', '.join(failed)}"
+    different = [o.source for o in outcomes if o.differences]
+    if different:
+        subject += f", datos distintos en {', '.join(different)}"
     lines = []
     for o in outcomes:
         lines.append(f"{'✗' if o.code not in NOT_FAILURES else '✓'} {o.source}: {o.text}")
         lines += [f"   {line}" for line in o.detail]
+        lines += [f"   {line}" for line in _difference_lines(o.differences)]
     return subject, "\n".join(lines)
+
+
+def _difference_lines(texts: Sequence[str]) -> list[str]:
+    if not texts:
+        return []
+    lines = ["⚠ No coincide con lo guardado (se conserva lo tuyo):", *(f"  {t}" for t in texts[:MAX_DIFFERENCES])]
+    if len(texts) > MAX_DIFFERENCES:
+        lines.append(f"  … y {len(texts) - MAX_DIFFERENCES} más (ver el log)")
+    return lines
 
 
 def should_notify(config: NotifyConfig, outcomes: Sequence[SourceOutcome]) -> bool:
     if any(o.code == EXIT_INTERRUPTED for o in outcomes):
         return False  # la ha cortado el usuario (o el apagado)
-    if config.when == "always" or any(o.code not in NOT_FAILURES for o in outcomes):
+    if config.when == "always" or any(o.code not in NOT_FAILURES or o.differences for o in outcomes):
         return True
     return config.when == "changes" and any(o.downloaded for o in outcomes if o.source not in config.ignore_new)
 
 
-def notify_sync(config: NotifyConfig, outcomes: Sequence[SourceOutcome]) -> None:
+def notify_sync(config: NotifyConfig, outcomes: Sequence[SourceOutcome]) -> bool:
+    """Devuelve si el aviso ha salido por algún canal."""
     channels = active_channels(config)
-    if channels and should_notify(config, outcomes):
-        send_all(channels, *build_message(outcomes))
+    if not channels or not should_notify(config, outcomes):
+        return False
+    return len(send_all(channels, *build_message(outcomes))) < len(channels)
 
 
 # --------------------------------------------------------------------------- #

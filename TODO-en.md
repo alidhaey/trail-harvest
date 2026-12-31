@@ -76,8 +76,8 @@ A section of its own in the `sync` notification (Telegram and email), separate
 from the failures. Decided (2026-12-31): it is sent even if there is nothing
 new, only once per difference, and does not count as a failure. What is stored
 is always kept.
-- [ ] Chess.com, Lichess and FICS games, only those requested again.
-- [ ] Chess.com: the monthly file must not change a stored game either.
+- [x] Chess.com, Lichess and FICS games, only those requested again.
+- [x] Chess.com: the monthly file must not change a stored game either.
 - [ ] Later, Garmin and Strava: choose which fields deserve a notice (changing
       the name or the sport is normal). Health data is left out.
 

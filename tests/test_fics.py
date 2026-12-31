@@ -287,7 +287,7 @@ def test_another_version_of_a_stored_game_is_not_mixed(data_dir: Path, caplog: p
     result = run_fics(data_dir, source, now="2026-03-17T12:00:00Z")
 
     assert (result.exit_code, result.found) == (EXIT_OK, 1)
-    assert "otra versión de 1 partidas ya guardadas (1)" in caplog.text
+    assert "partida 1 (2026-03-10) · cambios: las jugadas (según ficsgames.org)" in caplog.text
     assert "Nc6" in _rows(data_dir)["1"]["pgn"]
     assert month.read_bytes().startswith(before.rstrip()) and b"d6" not in month.read_bytes()
 

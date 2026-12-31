@@ -19,11 +19,12 @@ import signal
 import sqlite3
 import sys
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from types import FrameType
 from typing import NamedTuple
 
-from .common import db
+from .common import db, differences
 from .common.logging_setup import setup_logging
 from .common.runner import (
     EXIT_AUTH,
@@ -426,10 +427,12 @@ def run_all(
     _own_logging(args, data_dir)
     code = report(results, [s for s, _ in runs])
     if not args.dry_run:
-        notify_sync(
-            config.notify,
-            [_outcome(s, c, n, details[s]) for s, c, n in results],
-        )
+        different = {s: _differences(data_dir, s) for s, _, _ in results}
+        outcomes = [
+            replace(_outcome(s, c, n, details[s]), differences=tuple(different[s].values())) for s, c, n in results
+        ]
+        if notify_sync(config.notify, outcomes):
+            _mark_notified(data_dir, different)
     return code
 
 
@@ -481,6 +484,36 @@ def _run_counts(data_dir: Path, source: str, after_id: int | None) -> RunCounts 
     except sqlite3.Error:
         return None
     return RunCounts(int(row[0]), int(row[1]), int(row[2]), types) if row else None
+
+
+def _differences(data_dir: Path, source: str) -> dict[str, str]:
+    """Lo guardado que no coincide con la web y aún no se ha avisado (F-058)."""
+    path = db.db_path(data_dir)
+    if not path.is_file():
+        return {}
+    try:
+        conn = db.connect(path, readonly=True)
+        try:
+            return differences.pending(conn, source)
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return {}
+
+
+def _mark_notified(data_dir: Path, different: dict[str, dict[str, str]]) -> None:
+    if not any(different.values()):
+        return
+    try:
+        conn = db.connect(db.db_path(data_dir))
+        try:
+            with conn:
+                for source, found in different.items():
+                    differences.mark_notified(conn, source, found)
+        finally:
+            conn.close()
+    except sqlite3.Error as e:  # se repetirá el aviso: mejor dos veces que ninguna
+        log.warning("No se ha podido anotar lo ya avisado: %s", e)
 
 
 def _known_ids(data_dir: Path, source: str) -> frozenset[str] | None:

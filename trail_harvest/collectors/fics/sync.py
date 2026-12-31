@@ -49,7 +49,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from ...common import chess, db, runner
+from ...common import chess, db, differences, runner
 from ...common.pacing import Pacer, RetriesExhaustedError, RetryingCaller, SleepFn, TransientError
 from ...common.runner import (  # noqa: F401 - API pública del módulo
     EXIT_AUTH,
@@ -241,8 +241,9 @@ class FicsCollector(runner.Collector):
         games, bad = self._parse(text or "", year, result)
         known = db.known_game_ids(conn, SOURCE, [g.game_id for g in games]) if conn is not None else set()
         via_gamebot = self._via_gamebot(conn, known) if conn is not None else set()
+        different: dict[str, differences.Difference] = {}
         if conn is not None:
-            games = self._keep_stored(conn, games, known - via_gamebot, year)
+            games, different = self._different(conn, games, known - via_gamebot, account)
         new = [g for g in games if g.game_id not in known]
         result.received += len(games)
 
@@ -253,6 +254,8 @@ class FicsCollector(runner.Collector):
                 conn, account, year, games, new + upgrade, settled=settled and not bad, now=now, result=result,
                 replace=via_gamebot,
             )  # fmt: skip
+            with conn:
+                differences.record(conn, SOURCE, known, different)
         else:
             written = self._would_write(account, games)
             result.found += len(new)
@@ -279,26 +282,26 @@ class FicsCollector(runner.Collector):
         return games, bad
 
     @staticmethod
-    def _keep_stored(conn: sqlite3.Connection, games: list[FicsGame], ids: set[str], year: int) -> list[FicsGame]:
-        """``games`` con las partidas ya guardadas (``ids``) tal como están en la BD.
+    def _different(
+        conn: sqlite3.Connection, games: list[FicsGame], ids: set[str], account: str
+    ) -> tuple[list[FicsGame], dict[str, differences.Difference]]:
+        """``games`` con las ya guardadas (``ids``) tal como están en la BD, y cuáles eran distintas.
 
-        Una partida terminada no cambia: si la web da otra versión se avisa, y
-        el fichero y la BD siguen teniendo la misma (B-022)."""
-        stored = {
-            r["game_id"]: r["pgn"].strip()
-            for r in conn.execute("SELECT game_id, pgn FROM chess_games WHERE source = ? AND pgn IS NOT NULL", (SOURCE,))
-            if r["game_id"] in ids
-        }
-        changed = [g.game_id for g in games if stored.get(g.game_id, g.pgn) != g.pgn]
-        if changed:
-            log.warning(
-                "  %d: ficsgames.org da otra versión de %d partidas ya guardadas (%s%s); se conserva la guardada",
-                year,
-                len(changed),
-                ", ".join(changed[:3]),
-                "…" if len(changed) > 3 else "",
-            )
-        return [FicsGame.parse(stored[g.game_id]) if g.game_id in changed else g for g in games]
+        Una partida terminada no cambia: si la web da otra versión se avisa
+        (F-058), y el fichero y la BD siguen teniendo la misma (B-022)."""
+        again = [g for g in games if g.game_id in ids]
+        found = differences.check(conn, SOURCE, "ficsgames.org", again, account)
+        query = "SELECT game_id, pgn, played_at_utc FROM chess_games WHERE source = ? AND pgn IS NOT NULL"
+        stored = {r["game_id"]: r for r in db.select_by_ids(conn, query, SOURCE, [g.game_id for g in again])}
+        changed = [g for g in again if g.game_id in stored and stored[g.game_id]["pgn"].strip() != g.pgn]
+        others = {}
+        for g in changed:
+            if g.game_id not in found:  # ni las jugadas ni lo demás que se compara
+                text = differences.game_text(g.game_id, stored[g.game_id]["played_at_utc"], ["otro dato del PGN"])
+                others[g.game_id] = differences.Difference(differences.fingerprint(g.pgn), text)
+        differences.log_found(others, "ficsgames.org")
+        keep = {g.game_id: FicsGame.parse(stored[g.game_id]["pgn"]) for g in changed}
+        return [keep.get(g.game_id, g) for g in games], found | others
 
     def _by_file(self, account: str, games: list[FicsGame]) -> dict[str, dict[str, str]]:
         files: dict[str, dict[str, str]] = defaultdict(dict)

@@ -1301,6 +1301,22 @@ both. It is set up once, in a terminal:
 - A failed notification is logged and does not change `sync`'s exit code.
   Nothing is sent with `--dry-run` or after Ctrl+C.
 - The [S3 replica](#s3-replica-s3) uses the same channels, only when it fails.
+- **Data that does not match what is stored.** If Chess.com, Lichess or FICS
+  give another version of a game you already have (moves, result, date, time
+  control, rated or not, variant or ratings), yours is kept and the
+  notification says so, whatever `when` is and without counting as a failure:
+
+  ```
+  ⚠ No coincide con lo guardado (se conserva lo tuyo):
+    partida live/123 (2026-12-20) · cambios: el resultado
+  ```
+
+  It is reported once per difference, and again if the website changes it
+  again. Only the games requested again are compared: in Chess.com, the open
+  month; in FICS, the open year; in Lichess, hardly any. To review them all, the
+  collector's `sync --full`; the notification comes with the next `sync` of that
+  source through `python -m trail_harvest`. Names (they change if someone
+  renames or closes the account) and openings are not compared.
 
 The `[notify]` section of the [configuration file](#configuration-file-optional)
 is optional:

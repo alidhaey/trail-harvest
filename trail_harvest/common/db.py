@@ -623,6 +623,16 @@ def replace_chess_games(
     return insert_chess_games(conn, records, now)
 
 
+def select_by_ids(conn: sqlite3.Connection, query: str, source: str, ids: Sequence[str]) -> list[sqlite3.Row]:
+    """Filas de ``chess_games`` con esos ids. ``query`` acaba en ``WHERE source = ?``."""
+    rows: list[sqlite3.Row] = []
+    for i in range(0, len(ids), 500):
+        chunk = list(ids[i : i + 500])
+        marks = ", ".join("?" * len(chunk))
+        rows += conn.execute(f"{query} AND game_id IN ({marks})", (source, *chunk)).fetchall()
+    return rows
+
+
 def known_game_ids(conn: sqlite3.Connection, source: str, ids: Sequence[str]) -> set[str]:
     """Subconjunto de ``ids`` que ya está en ``chess_games``."""
     if not ids:

@@ -19,7 +19,8 @@ en el archivo cuando terminan, en el mes en que terminan.
 **Ficheros.** ``chess/chesscom/<cuenta>/YYYY/MM.json`` es la respuesta del
 mes tal cual. Se reescribe (de forma atómica) solo si ha cambiado, y nunca con
 una respuesta ilegible o sin alguna partida que el fichero ya tenía (B-017).
-En la BD, una partida ya guardada no se modifica.
+Una partida ya guardada no se modifica, ni en la BD ni en el fichero: si
+Chess.com da otra versión, se avisa y en el fichero va la guardada (F-058).
 
 **Comprobación.** Al terminar se compara la suma de ``record`` (victorias,
 derrotas y tablas) de ``/stats`` con las partidas puntuables de la BD. Solo
@@ -38,7 +39,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from ...common import db, runner
+from ...common import db, differences, runner
 from ...common.fsutil import atomic_write_bytes
 from ...common.pacing import Pacer, RetriesExhaustedError, RetryingCaller, SleepFn
 from ...common.runner import (  # noqa: F401 - API pública del módulo
@@ -170,6 +171,15 @@ class ChesscomCollector(runner.Collector):
                 )
             known = db.known_game_ids(conn, SOURCE, [g.game_id for g in games]) if conn is not None else set()
             new = [g for g in games if g.game_id not in known]
+            different: dict[str, differences.Difference] = {}
+            if conn is not None:
+                again = [g for g in games if g.game_id in known]
+                different = differences.check(conn, SOURCE, "Chess.com", again, account)
+                if different:
+                    body = self._with_stored(conn, body, month, set(different))
+            if lost:
+                text = f"{month}: faltan {len(lost)} partidas que ya tenías"
+                different[f"mes {month}"] = differences.Difference(differences.fingerprint(sorted(lost)), text)
             result.months += 1
             result.received += len(games)
 
@@ -181,6 +191,9 @@ class ChesscomCollector(runner.Collector):
                 changed = self._store(
                     conn, account, month, None if keep_file else body, new, key, pin or next_month(month), result
                 )
+                if not (keep_file and not lost):  # una respuesta ilegible no dice nada de lo guardado
+                    with conn:
+                        differences.record(conn, SOURCE, [*known, f"mes {month}"], different)
             else:
                 changed = not keep_file and self._would_change(account, month, body)
                 result.found += len(new)
@@ -222,6 +235,17 @@ class ChesscomCollector(runner.Collector):
                 bad = True
                 log.warning("  ✗ %s: partida ilegible (%s); queda en el fichero en bruto", month, e)
         return games, bad
+
+    @staticmethod
+    def _with_stored(conn: sqlite3.Connection, body: bytes, month: str, ids: set[str]) -> bytes:
+        """La respuesta del mes con las partidas ``ids`` tal como están guardadas en la BD."""
+        rows = db.select_by_ids(conn, "SELECT game_id, raw_json FROM chess_games WHERE source = ?", SOURCE, sorted(ids))
+        stored = {r["game_id"]: json.loads(r["raw_json"]) for r in rows}
+        data = json.loads(body)
+        for i, item in enumerate(data["games"]):
+            with contextlib.suppress(ValueError):
+                data["games"][i] = stored.get(ChesscomGame.parse(item, month).game_id, item)
+        return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
 
     def _saved_ids(self, account: str, month: str) -> set[str]:
         """Partidas legibles del fichero del mes; ninguna si no existe o no se lee."""
