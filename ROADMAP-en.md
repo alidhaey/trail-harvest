@@ -20,7 +20,7 @@ Statuses: **done** · **pending** (with its position in the TODO) ·
 
 Order of [TODO-en.md](TODO-en.md); the user decides it.
 
-First, the open bugs, in the order of the TODO: B-014 to B-023. Then:
+First, the open bugs, in the order of the TODO: B-015 to B-023. Then:
 
 1. F-054 · Also notify the failures that go unnoticed today.
 2. F-042 · Continuous integration (GitHub Actions).
@@ -54,7 +54,7 @@ First, the open bugs, in the order of the TODO: B-014 to B-023. Then:
 | Polar, Runtastic (adidas Running) | discarded: no account any more / service shut down | F-015, F-021 |
 | Tune the pacing with real data | discarded: there were no blocks | F-017 |
 | Several accounts per platform | discarded: personal system (the layout would already allow it) | F-027 |
-| The incremental listing misses old activities uploaded late | pending (bug) | B-014 |
+| The incremental listing misses old activities uploaded late | done | B-014 |
 | A bad Chess.com response replaces the good monthly file | pending (bug) | B-017 |
 | An old health day with no answer is never requested again | pending (bug) | B-021 |
 | FICS: the file and the DB may have different moves | pending (bug) | B-022 |

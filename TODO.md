@@ -231,22 +231,6 @@ publicadas. La parte de CI está en F-042.
 
 ## Bugs
 
-### B-014 · El listado incremental no ve actividades antiguas subidas tarde
-- Estado: en curso · Creada: 2026-12-31 · Origen: auditoría (R-04) · Rama: `fix/B-014-actividades-subidas-tarde`
-
-- Síntoma: una actividad anterior a la última conocida no se descarga, y nada
-  lo avisa.
-- Cómo reproducirlo: sincronizar; subir después a Garmin o a Strava una
-  actividad más antigua (un reloj que sincroniza tarde, una importación) →
-  `sync` encuentra 0 nuevas. `sync --full` sí la trae.
-- Causa: sin `--full`, el listado de Garmin y el de Strava paran en la primera
-  actividad conocida.
-- [x] Volver a listar siempre los 30 días anteriores a la última conocida
-      (decidido 2026-12-31).
-- [ ] Decidir si además conviene un `--full` periódico para lo más antiguo.
-- [x] Explicarlo en el README.
-- [ ] Integrar en `main`.
-
 ### B-015 · La BD copiada puede citar ficheros que no están en la copia
 - Estado: refinada · Creada: 2026-12-31 · Origen: auditoría (R-02)
 

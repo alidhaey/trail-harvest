@@ -1185,3 +1185,19 @@ Found and fixed during development, before the commit indicated.
 - Out of scope for trail-harvest (decided 2026-12-30): managing the bucket
   (versioning, lifecycle policy, storage class). That belongs to whoever
   administers it.
+
+### B-014 · The incremental listing misses old activities uploaded late
+- Closed: 2026-12-31 · Branch: `fix/B-014-actividades-subidas-tarde` · Commit: `da44a51`
+
+- Symptom: an activity older than the last known one is not downloaded, and
+  nothing says so.
+- How to reproduce it: sync; then upload an older activity to Garmin or Strava
+  (a watch that syncs late, an import) → `sync` finds 0 new ones. `sync
+  --full` does bring it.
+- Cause: without `--full`, both the Garmin and the Strava listing stop at the
+  first known activity.
+- Fix: Garmin and Strava look again at the 30 days before the last known
+  activity (`OverlapWindow`), and stop when leaving that window even if they do
+  not know the activity. They count from the last known one, not from today.
+  With a longer delay `--full` is still needed; it is in the README. 9 new
+  tests.

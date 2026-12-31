@@ -233,22 +233,6 @@ The CI part is in F-042.
 
 ## Bugs
 
-### B-014 · The incremental listing misses old activities uploaded late
-- Status: in progress · Created: 2026-12-31 · Origin: audit (R-04) · Branch: `fix/B-014-actividades-subidas-tarde`
-
-- Symptom: an activity older than the last known one is not downloaded, and
-  nothing says so.
-- How to reproduce it: sync; then upload an older activity to Garmin or Strava
-  (a watch that syncs late, an import) → `sync` finds 0 new ones. `sync
-  --full` does bring it.
-- Cause: without `--full`, both the Garmin and the Strava listing stop at the
-  first known activity.
-- [x] Always list again the 30 days before the last known activity (decided
-      2026-12-31).
-- [ ] Decide whether a periodic `--full` is also worthwhile, for older ones.
-- [x] Explain it in the README.
-- [ ] Merge into `main`.
-
 ### B-015 · The copied DB may refer to files that are not in the copy
 - Status: refined · Created: 2026-12-31 · Origin: audit (R-02)
 

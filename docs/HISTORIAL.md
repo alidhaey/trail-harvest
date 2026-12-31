@@ -1148,3 +1148,19 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
 - Fuera del alcance de trail-harvest (decidido 2026-12-30): la gestión del
   bucket (versionado, política de ciclo de vida, clase de almacenamiento). Es
   de quien lo administra.
+
+### B-014 · El listado incremental no ve actividades antiguas subidas tarde
+- Cerrada: 2026-12-31 · Rama: `fix/B-014-actividades-subidas-tarde` · Commit: `da44a51`
+
+- Síntoma: una actividad anterior a la última conocida no se descarga, y nada
+  lo avisa.
+- Cómo reproducirlo: sincronizar; subir después a Garmin o a Strava una
+  actividad más antigua (un reloj que sincroniza tarde, una importación) →
+  `sync` encuentra 0 nuevas. `sync --full` sí la trae.
+- Causa: sin `--full`, el listado de Garmin y el de Strava paran en la primera
+  actividad conocida.
+- Corrección: Garmin y Strava vuelven a mirar los 30 días anteriores a la
+  última actividad conocida (`OverlapWindow`), y paran al salir de esa
+  ventana aunque no conozcan la actividad. Se cuentan desde la última
+  conocida, no desde hoy. Con más retraso sigue haciendo falta `--full`; está
+  en el README. 9 tests nuevos.
