@@ -16,7 +16,13 @@ from trail_harvest import status
 from trail_harvest.backup import registered_hashes
 from trail_harvest.collectors.garmin.client import AuthRequiredError, NotAvailableError, SourceError
 from trail_harvest.collectors.garmin_health import cli
-from trail_harvest.collectors.garmin_health.metrics import METRICS, UnsplittableError, has_data, loses_data, split_by_day
+from trail_harvest.collectors.garmin_health.metrics import (
+    METRICS,
+    UnsplittableError,
+    has_data,
+    loses_data,
+    split_by_day,
+)
 from trail_harvest.collectors.garmin_health.sync import SyncOptions, SyncResult, run_sync
 from trail_harvest.common import db
 from trail_harvest.common.pacing import TransientError

@@ -13,6 +13,7 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from typing import Any, TypeVar
 
 from ...common import db
@@ -78,7 +79,7 @@ def list_new_activities(
     window = OverlapWindow()
     while True:
         batch = call(
-            lambda c=cursor: source.list_activities(c, per_page),
+            partial(source.list_activities, cursor, per_page),
             f"listado (página {result.pages + 1})",
         )
         result.pages += 1

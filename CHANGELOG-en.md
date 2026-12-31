@@ -20,6 +20,8 @@ Database schema: 4.
 - `s3 --verify` downloads the copy and checks that it can be recovered.
 - Notices remind you of `verify` (30 days) and `s3 --verify` (180 days).
 - The data folder is created for its user only.
+- `constraints.txt` pins the tested versions of the dependencies, and
+  `scripts/check.sh` checks the code.
 - Ten fixes from the audit (B-014 to B-023): activities uploaded late, more robust copies, links and chess.
 
 ## 0.7.0 · 2026-12-31

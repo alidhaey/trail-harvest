@@ -43,15 +43,15 @@ Requisitos: Python 3.12 o superior, Linux o macOS (el lock usa `fcntl`).
 ```bash
 git clone <repo> trail-harvest && cd trail-harvest
 python3 -m venv .venv
-.venv/bin/pip install -e '.[dev]'
+.venv/bin/pip install -c constraints.txt -e '.[dev]'
 ```
 
 > En Debian/Ubuntu sin `python3-venv`, puedes crear el venv sin pip y usar el pip del sistema:
-> `python3 -m venv --without-pip .venv && pip --python .venv/bin/python install -e '.[dev]'`
+> `python3 -m venv --without-pip .venv && pip --python .venv/bin/python install -c constraints.txt -e '.[dev]'`
 
 Dependencias: `garminconnect` (serie 0.3.x, ≥ 0.3.22), `curl_cffi` y
 `requests` (que ya instala `garminconnect`). Nada más, salvo `boto3` si usas
-la [réplica en S3](#réplica-en-s3-s3) (`pip install -e '.[s3]'`).
+la [réplica en S3](#réplica-en-s3-s3) (`pip install -c constraints.txt -e '.[s3]'`).
 
 Tests (sin red: los clientes de Garmin, Strava, Lichess, Chess.com y FICS se sustituyen por unos falsos):
 
@@ -1473,13 +1473,13 @@ cp "$B/snapshots/<la más reciente>/trail-harvest.db" "$R/"
 ## Réplica en S3 (`s3`)
 
 ```bash
-.venv/bin/pip install -e '.[s3]'                      # boto3, solo la primera vez
+.venv/bin/pip install -c constraints.txt -e '.[s3]'   # boto3, solo la primera vez
 .venv/bin/python -m trail_harvest s3 --dry-run        # qué subiría
 .venv/bin/python -m trail_harvest s3
 .venv/bin/python -m trail_harvest s3 --verify         # comprueba la copia (la descarga entera)
 ```
 
-> Si el venv no tiene pip: `pip --python .venv/bin/python install -e '.[s3]'`
+> Si el venv no tiene pip: `pip --python .venv/bin/python install -c constraints.txt -e '.[s3]'`
 
 Sube a un bucket los originales, los logs, lo consolidado y una instantánea
 validada de la BD (F-051). Es incremental: solo sube lo nuevo o cambiado.

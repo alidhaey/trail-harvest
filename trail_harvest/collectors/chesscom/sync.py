@@ -37,6 +37,7 @@ import sqlite3
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 from ...common import db, differences, runner
@@ -154,7 +155,7 @@ class ChesscomCollector(runner.Collector):
         for i, month in enumerate(todo):
             if i:
                 caller.pacer.between_items()
-            body = caller(lambda m=month: source.month(account, m), f"partidas de {month}")
+            body = caller(partial(source.month, account, month), f"partidas de {month}")
             games, bad = self._parse(body, month, result)
             keep_file = games is None  # ilegible: ni sustituye al fichero ni lo crea
             games = games or []

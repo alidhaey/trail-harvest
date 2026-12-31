@@ -41,8 +41,8 @@ import json
 import logging
 import sqlite3
 import tempfile
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -159,7 +159,7 @@ class BotoStore:
 
     def versioned(self) -> bool | None:
         try:
-            return self._client.get_bucket_versioning(Bucket=self._bucket).get("Status") == "Enabled"
+            return bool(self._client.get_bucket_versioning(Bucket=self._bucket).get("Status") == "Enabled")
         except self._errors:
             return None  # sin permiso para saberlo
 

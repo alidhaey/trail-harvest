@@ -49,7 +49,8 @@ def load_day(data_dir: Path, day: str) -> dict[str, Any]:
         or not isinstance(doc.get("metrics"), dict)
     ):
         raise DayFileError(f"{rel_path(day)} no tiene el formato esperado; no se modifica")
-    return doc["metrics"]
+    metrics: dict[str, Any] = doc["metrics"]
+    return metrics
 
 
 def _private_dirs(data_dir: Path, day: str) -> Path:

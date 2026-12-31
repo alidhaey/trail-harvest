@@ -103,8 +103,8 @@ class ChesscomGame:
         white_name, black_name = white.get("username"), black.get("username")
         color = chess.my_color(account, white_name, black_name)
         result = _result(tags, white, black)
-        rules = d.get("rules")
-        time_class = d.get("time_class")
+        rules: Any = d.get("rules")
+        time_class: Any = d.get("time_class")
         return ChessGameRecord(
             source=SOURCE,
             game_id=self.game_id,

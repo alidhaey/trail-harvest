@@ -66,7 +66,7 @@ entrenamientos. Es el almacén. Lo que guarda está en formatos abiertos
 git clone https://github.com/alidhaey/trail-harvest.git
 cd trail-harvest
 python3 -m venv .venv
-.venv/bin/pip install -e .
+.venv/bin/pip install -c constraints.txt -e .
 ```
 
 (Si `.venv/bin/pip` no existe, el README explica la alternativa en

@@ -408,9 +408,10 @@ def set_origin(conn: sqlite3.Connection, source: str, activity_id: str, origin: 
 
 
 def find_by_id(conn: sqlite3.Connection, source: str, activity_id: str) -> sqlite3.Row | None:
-    return conn.execute(
+    row: sqlite3.Row | None = conn.execute(
         "SELECT * FROM activities WHERE source = ? AND activity_id = ?", (source, activity_id)
     ).fetchone()
+    return row
 
 
 def has_done_file(
@@ -697,7 +698,8 @@ def chess_game_count(
     conn: sqlite3.Connection, source: str, account: str | None = None, *, rated: bool | None = None
 ) -> int:
     """Partidas de ``source`` (y de ``account``; solo puntuables o amistosas con ``rated``)."""
-    sql, params = "SELECT COUNT(*) FROM chess_games WHERE source = ?", [source]
+    sql = "SELECT COUNT(*) FROM chess_games WHERE source = ?"
+    params: list[str | int] = [source]
     if account is not None:
         sql += " AND account = ?"
         params.append(account)

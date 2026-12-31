@@ -768,7 +768,9 @@ Garmin:
 ## 8. Tests
 
 ```bash
-.venv/bin/python -m pytest          # ~3 s, sin red
+.venv/bin/python -m pytest          # solo las pruebas, sin red
+scripts/check.sh                    # linter, tipos y pruebas a la vez (~25 s)
+scripts/check.sh --clean            # lo mismo, instalando antes en un entorno nuevo (usa PyPI)
 ```
 
 Piezas de `tests/conftest.py`:
@@ -894,9 +896,9 @@ Lichess y Chess.com, para fuentes cuyo listado ya trae el dato entero (ajedrez):
 ## 10. Entorno de desarrollo
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+python3 -m venv .venv && .venv/bin/pip install -c constraints.txt -e '.[dev]'
 # Sin python3-venv (Debian): venv sin pip + pip del sistema
-python3 -m venv --without-pip .venv && pip --python .venv/bin/python install -e '.[dev]'
+python3 -m venv --without-pip .venv && pip --python .venv/bin/python install -c constraints.txt -e '.[dev]'
 ```
 
 En VS Code, selecciona `.venv/bin/python` como intérprete. Si no, el
@@ -925,6 +927,8 @@ editor marca `garminconnect` como no instalado.
 | `verify` no se lanza solo: el aviso lo recuerda a los 30 días (F-054) | Decisión del usuario. Se añade a un aviso que ya sale, no lo provoca. La fecha va en `~/.local/state`, porque `verify` no escribe en los datos ni en `~/.config`; solo cuenta una comprobación de todo, con o sin problemas. |
 | Cambios en el bucket: por el ETag del listado, un aviso por cambio (F-056) | El listado ya se pide, así que no cuesta nada. Pedir el sha256 de cada objeto (`HEAD`) aportaba poco más por ~8.500 peticiones. Si no se puede reponer, el índice guarda `notified` con el ETag avisado; se compara también con el fichero local (MD5), por si se subió y no dio tiempo a anotarlo. Los logs crecen siempre: no avisan (decisión del usuario). |
 | `s3 --verify` va en `s3`, no en `verify` (F-056) | `verify` solo mira lo local: sin red, credenciales ni `boto3`. Se lanza a mano, y el aviso lo recuerda a los 180 días (decisión del usuario). |
+| Versiones exactas en `constraints.txt`, no en `pyproject.toml` (F-057) | `pyproject.toml` dice qué es compatible; `constraints.txt`, qué se ha probado. Un solo fichero vale para todos los extras. `scripts/check.sh --clean` falla si se instala algo que no está fijado. |
+| Comprobación local con `scripts/check.sh` (F-057) | GitHub es una copia (F-042): se comprueba aquí antes de fusionar. Reglas en `pyproject.toml`: Ruff sin formato ni longitud de línea, y mypy estricto en `trail_harvest/`. |
 | Resumen: comparar los identificadores de antes y después (F-052) | Las fechas de descarga cambian con `--full`; los identificadores, no. |
 | Datos distintos: aviso aparte, una vez por diferencia (F-058) | Decisión del usuario. Se anota en `sync_state`, sin migración, y se marca solo si el aviso ha salido por algún canal. Sin nombres ni apertura, que cambian de forma normal. Comprobado con el histórico real de Chess.com y Lichess (2026-12-31): 1.664 partidas, ninguna diferencia. |
 | Chess.com: el fichero del mes lleva la versión guardada de una partida que cambia (F-058) | Si no, el fichero y la BD dirían cosas distintas, como en FICS (B-022). Solo entonces deja de ser la respuesta tal cual. |

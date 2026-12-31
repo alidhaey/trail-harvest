@@ -207,18 +207,18 @@ Garmin account export (ZIP) could bring them all.
       the API responses.
 
 ### F-057 · Reproducible installation and published versions
-- Status: in progress · Created: 2026-12-31 · Origin: audit (R-15) · Branch: `docs/changelog`
+- Status: in progress · Created: 2026-12-31 · Origin: audit (R-15) · Branch: `docs/changelog`, `feature/F-057-instalacion-y-comprobacion`
 
 Dependencies only have a minimum version and there are no tags or releases.
 The CI part is in F-042.
-- [ ] A file with the tested versions of the dependencies.
+- [x] `constraints.txt`, with the tested versions of the dependencies.
 - [x] Tags `v0.1.0` to `v0.7.0` on the commits of each stage, and
       `CHANGELOG-en.md`. Rule: `0.x.y`, `x` with a new feature or a schema
       change, `y` with fixes only.
 - [ ] Merge into `main` and publish `v0.8.0` (with its number in
       `pyproject.toml`) after a real run with everything together.
-- [ ] A local script with tests, linter and types, whether or not F-042 uses
-      it later.
+- [x] `scripts/check.sh`: linter, types and tests; with `--clean`, installing
+      first in a new environment.
 
 ## Bugs
 

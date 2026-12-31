@@ -29,6 +29,7 @@ import sqlite3
 import time
 from collections import defaultdict
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from ...common import chess, db, differences, runner
@@ -137,7 +138,7 @@ class LichessCollector(runner.Collector):
             if not first:
                 caller.pacer.between_items()
             first = False
-            lines = caller(lambda s=since: source.export_games(account, s, o.batch_size), "exportación")
+            lines = caller(partial(source.export_games, account, since, o.batch_size), "exportación")
             games: list[LichessGame] = []
             for line in lines:
                 try:

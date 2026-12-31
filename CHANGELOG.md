@@ -21,6 +21,8 @@ Esquema de la BD: 4.
 - `s3 --verify` descarga la copia y comprueba que se puede recuperar.
 - Los avisos recuerdan `verify` (30 días) y `s3 --verify` (180 días).
 - La carpeta de datos se crea solo para su usuario.
+- `constraints.txt` fija las versiones probadas de las dependencias, y
+  `scripts/check.sh` comprueba el código.
 - Diez arreglos de la auditoría (B-014 a B-023): actividades subidas tarde, copias más robustas, enlaces y ajedrez.
 
 ## 0.7.0 · 2026-12-31

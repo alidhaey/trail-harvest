@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import socket
 from collections import defaultdict, deque
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-
-from collections.abc import Callable
 
 from trail_harvest.collectors.fics.client import Finger, GameBotEntry, GameBotGame, UserNotFoundError
 from trail_harvest.collectors.fics.models import SyncOptions, SyncResult
@@ -156,7 +154,7 @@ class FakeTelnetServer:
 
     def recv(self, bufsize: int) -> bytes:
         if not self.out:
-            raise TimeoutError("sin datos") if self.silent else socket.timeout("sin datos")
+            raise TimeoutError("sin datos") if self.silent else TimeoutError("sin datos")
         data, self.out = self.out[: self.chunk], self.out[self.chunk :]
         return data
 

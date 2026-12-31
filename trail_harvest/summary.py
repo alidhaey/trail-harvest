@@ -111,8 +111,9 @@ def _results(rows: list[sqlite3.Row], new: list[sqlite3.Row] | None = None) -> s
 
 def _rating_after(source: str, row: sqlite3.Row) -> int | None:
     """Puntuación tras la partida: ``my_rating`` es la de antes en Lichess y FICS, y la de después en Chess.com."""
-    if source == "chesscom" or row["my_rating"] is None:
-        return row["my_rating"]
+    rating: int | None = row["my_rating"]
+    if source == "chesscom" or rating is None:
+        return rating
     if source == "lichess":
         diff = json.loads(row["raw_json"]).get("players", {}).get(row["my_color"], {}).get("ratingDiff")
         return row["my_rating"] + diff if isinstance(diff, int) else None

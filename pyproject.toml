@@ -22,7 +22,7 @@ dependencies = [
 [project.optional-dependencies]
 # Solo para la réplica en un bucket S3 (`python -m trail_harvest s3`)
 s3 = ["boto3>=1.36"]
-dev = ["pytest>=8", "boto3>=1.36"]
+dev = ["pytest>=8", "boto3>=1.36", "ruff>=0.17", "mypy>=2.5"]
 
 [project.scripts]
 trail-harvest = "trail_harvest.cli:main"
@@ -38,3 +38,24 @@ include = ["trail_harvest*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+# Lo que comprueba scripts/check.sh (F-057)
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# Errores y descuidos; sin reglas de formato ni de longitud (E501).
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "BLE", "C4"]
+ignore = ["E501", "UP047"]
+
+[tool.mypy]
+packages = ["trail_harvest"]
+python_version = "3.12"
+strict = true
+implicit_reexport = true
+disallow_untyped_calls = false  # boto3 no tiene tipos
+
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]  # sin tipos
+ignore_missing_imports = true
+follow_untyped_imports = true

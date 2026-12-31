@@ -70,7 +70,7 @@ that you can open with other programs.
 git clone https://github.com/alidhaey/trail-harvest.git
 cd trail-harvest
 python3 -m venv .venv
-.venv/bin/pip install -e .
+.venv/bin/pip install -c constraints.txt -e .
 ```
 
 (If `.venv/bin/pip` does not exist, the README explains the alternative

@@ -272,7 +272,9 @@ def exchange_code(session: requests.Session, client_id: str, client_secret: str,
 
 
 def tokens_from_exchange(client_id: str, client_secret: str, scope: str, body: dict[str, Any]) -> dict[str, Any]:
-    athlete = body.get("athlete") if isinstance(body.get("athlete"), dict) else {}
+    athlete = body.get("athlete")
+    if not isinstance(athlete, dict):
+        athlete = {}
     return {
         "client_id": client_id,
         "client_secret": client_secret,

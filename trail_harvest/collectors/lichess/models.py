@@ -57,7 +57,7 @@ class LichessGame:
         white, black = _player_name(d, "white"), _player_name(d, "black")
         color = chess.my_color(account, white, black)
         result = _result(d)
-        opening = d.get("opening") if isinstance(d.get("opening"), dict) else {}
+        opening: Any = d.get("opening") if isinstance(d.get("opening"), dict) else {}
         variant = d.get("variant")
         if isinstance(variant, dict):  # formato antiguo: {"key": ..., "name": ...}
             variant = variant.get("key")

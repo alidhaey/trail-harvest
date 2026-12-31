@@ -383,9 +383,8 @@ def test_finger_errors() -> None:
     silent = FakeTelnetServer()
     silent.silent = True
     silent.out = b""
-    with pytest.raises(ServerError):
-        with FicsTelnet(lambda: silent, timeout=0.05):
-            pass
+    with pytest.raises(ServerError), FicsTelnet(lambda: silent, timeout=0.05):
+        pass
 
     def refuse() -> Any:
         raise ConnectionRefusedError

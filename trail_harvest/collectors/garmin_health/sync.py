@@ -27,7 +27,18 @@ from ...common import db, runner
 from ...common.pacing import Pacer, RetriesExhaustedError, RetryingCaller, SleepFn
 from ..garmin.client import AuthRequiredError, NotAvailableError, SourceError
 from ..garmin.models import AuthMode
-from .metrics import DAILY, METRICS, RANGE, RANGE_DAYS, SNAPSHOT, Metric, UnsplittableError, has_data, loses_data, split_by_day
+from .metrics import (
+    DAILY,
+    METRICS,
+    RANGE,
+    RANGE_DAYS,
+    SNAPSHOT,
+    Metric,
+    UnsplittableError,
+    has_data,
+    loses_data,
+    split_by_day,
+)
 from .store import SOURCE, DayFileError, checked_at, denied, load_day, write_day
 
 log = logging.getLogger(__name__)

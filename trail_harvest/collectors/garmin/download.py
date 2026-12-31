@@ -31,6 +31,7 @@ import zipfile
 import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -194,7 +195,7 @@ def download_activity(
                 w.record(kind, cached)
                 continue
             try:
-                data = call(lambda f=fmt: source.download(activity_id, f), f"{kind} {activity_id}")
+                data = call(partial(source.download, activity_id, fmt), f"{kind} {activity_id}")
             except NotAvailableError:
                 log.info("  %s no disponible para %s", kind, activity_id)
                 w.unavailable(kind)

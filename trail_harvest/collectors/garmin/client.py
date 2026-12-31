@@ -126,7 +126,7 @@ def translate_exception(exc: BaseException) -> Exception:
     import garminconnect as gc
 
     if isinstance(exc, SourceError | TransientError):
-        return exc  # type: ignore[return-value]
+        return exc
     msg = str(exc)
     if isinstance(exc, gc.GarminConnectTooManyRequestsError):
         return RateLimitedError(msg, retry_after=_retry_after(exc))

@@ -253,7 +253,7 @@ class FicsWebClient:
             "month": "0",
             "movetimes": "1",
         }
-        for attempt in range(2):
+        for _ in range(2):
             if VISITOR_COOKIE not in self._session.cookies:
                 self._visitor_cookie()
             resp = self._request("/download/games", what, params)

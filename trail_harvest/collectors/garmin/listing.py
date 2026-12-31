@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
+from functools import partial
 from typing import Any, TypeVar
 
 from ...common.overlap import OverlapWindow
@@ -59,7 +60,7 @@ def list_new_activities(
     offset = start
     for _ in range(MAX_PAGES):
         page = call(
-            lambda o=offset: source.list_activities(o, page_size, since, until),
+            partial(source.list_activities, offset, page_size, since, until),
             f"listado (desde {offset})",
         )
         result.pages += 1

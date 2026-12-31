@@ -13,6 +13,7 @@ las opciones no valen.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -121,10 +122,8 @@ def _state(conn: sqlite3.Connection, source: str) -> dict[str, Any]:
     values = dict(conn.execute("SELECT key, value FROM sync_state WHERE source = ?", (source,)).fetchall())
     state: dict[str, Any] = {}
     if "pace_factor" in values:
-        try:
+        with contextlib.suppress(TypeError, ValueError):
             state["pace_factor"] = float(values["pace_factor"])
-        except (TypeError, ValueError):
-            pass
     if source == "garmin":
         state["backfill_complete"] = values.get("backfill_complete") == "1"
     if source == "fics":
@@ -252,10 +251,8 @@ def _tree_size(root: Path) -> int:
     total = 0
     for dirpath, _, filenames in os.walk(root):
         for name in filenames:
-            try:
+            with contextlib.suppress(OSError):
                 total += os.lstat(os.path.join(dirpath, name)).st_size
-            except OSError:
-                pass
     return total
 
 
@@ -384,7 +381,7 @@ def collect(
                     status["sources"][source] = info
             if version >= 4 and (selected is None or "garmin" in selected):
                 name = "garmin-health"
-                health = {
+                health: dict[str, Any] = {
                     "kind": "health",
                     "health": _health(conn),
                     "runs": _runs(conn, name, f".lock-{name}" in status["running"]),

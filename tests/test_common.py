@@ -65,9 +65,8 @@ def test_remove_stale_tmp(tmp_path: Path) -> None:
 
 
 def test_run_lock_is_exclusive(tmp_path: Path) -> None:
-    with RunLock(tmp_path / ".lock"):
-        with pytest.raises(AlreadyRunningError):
-            RunLock(tmp_path / ".lock").acquire()
+    with RunLock(tmp_path / ".lock"), pytest.raises(AlreadyRunningError):
+        RunLock(tmp_path / ".lock").acquire()
     with RunLock(tmp_path / ".lock"):
         pass  # liberado: se puede volver a coger
 
