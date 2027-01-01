@@ -16,7 +16,7 @@ Estados: **hecho** · **pendiente** (con su orden en el TODO) · **descartado**.
 
 Orden de [TODO.md](TODO.md); lo decide el usuario.
 
-No hay bugs abiertos. Lo siguiente:
+Primero, el bug abierto: B-024. Después:
 
 1. F-039 · Evidencias y confianza de los enlaces entre fuentes (requiere
    decidir una migración v4).
@@ -82,6 +82,7 @@ No hay bugs abiertos. Lo siguiente:
 | `backup` y `s3` no avisan si falta un original registrado | hecho | B-016 |
 | `s3` sube la BD aunque un fichero local no se haya podido leer | hecho | B-019 |
 | Un disco lleno puede dejar el espejo de `backup` sin un fichero | hecho | B-020 |
+| Un fichero de ajedrez dañado sustituye al bueno en las copias | pendiente (primero) | B-024 |
 | Carpeta de datos legible solo por su usuario | hecho | F-055 |
 | Comprobar el contenido de la réplica en S3 | hecho | F-056 |
 

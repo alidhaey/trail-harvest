@@ -190,4 +190,15 @@ Garmin account export (ZIP) could bring them all.
 
 ## Bugs
 
-_(None open.)_
+### B-024 · A damaged chess file replaces the good one in the copies
+- Status: refined · Created: 2027-01-01 · Origin: audit follow-up (R-01)
+
+- Symptom: `s3` and `backup` copy a damaged monthly chess file over the good
+  one, with code 0 and no notice. The games are still in the DB; the good file
+  stays in `versions/` and, if the bucket has versioning, in the bucket.
+- How to reproduce: a correct copy; empty or cut a file in `chess/` → `s3` or
+  `backup`. `verify` does see it, but it does not run on its own.
+- Cause: those files change with every game and have no sha256 in the DB, so
+  the damage looks like a normal change. B-013 only protected the DB.
+- [ ] Before copying it, check that it has the games the DB assigns to it. If
+      not, keep the good one, name it and exit with code 1.

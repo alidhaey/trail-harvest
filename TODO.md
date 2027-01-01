@@ -187,4 +187,15 @@ cuenta de Garmin (ZIP) podría traerlas todas.
 
 ## Bugs
 
-_(Ninguno abierto.)_
+### B-024 · Un fichero de ajedrez dañado sustituye al bueno en las copias
+- Estado: refinada · Creada: 2027-01-01 · Origen: seguimiento de la auditoría (R-01)
+
+- Síntoma: `s3` y `backup` copian un fichero mensual de ajedrez dañado encima
+  del bueno, con código 0 y sin avisar. Las partidas siguen en la BD; el
+  fichero bueno queda en `versions/` y, si el bucket tiene versionado, en él.
+- Cómo reproducirlo: una copia correcta; vaciar o cortar un fichero de
+  `chess/` → `s3` o `backup`. `verify` sí lo ve, pero no se lanza solo.
+- Causa: esos ficheros cambian con cada partida y no tienen sha256 en la BD,
+  así que el daño parece un cambio normal. B-013 solo protegió la BD.
+- [ ] Comprobar, antes de copiarlo, que tiene las partidas que la BD le
+      asigna. Si no, conservar el bueno, nombrarlo y salir con código 1.
