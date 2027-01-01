@@ -58,6 +58,7 @@ from typing import Any
 from .common import db
 from .common.fsutil import TMP_SUFFIX, AlreadyRunningError, RunLock, atomic_write_bytes, sha256_bytes
 from .common.runner import EXIT_INTERRUPTED, EXIT_ITEMS_FAILED, EXIT_LOCKED, EXIT_OK, EXIT_USAGE
+from .verify import fics_games, raw_game_ids
 
 log = logging.getLogger("trail_harvest.backup")
 
@@ -149,6 +150,7 @@ class Plan:
     retained: list[str] = field(default_factory=list)  # en el espejo, ya no en los datos
     missing: list[str] = field(default_factory=list)  # los cita la BD y no están en los datos
     unreadable: dict[str, str] = field(default_factory=dict)  # fichero → motivo
+    damaged: dict[str, str] = field(default_factory=dict)  # de ajedrez → qué le pasa (acción 'corrupt')
     skipped: list[str] = field(default_factory=list)  # enlaces simbólicos u otros
     excluded: dict[str, str] = field(default_factory=dict)
 
@@ -223,6 +225,56 @@ def cited_files(conn: sqlite3.Connection) -> set[str]:
     return cited
 
 
+def damaged_chess(conn: sqlite3.Connection, data_dir: Path) -> dict[str, str]:
+    """Ficheros mensuales de ajedrez sin todas las partidas que les asigna la BD → qué les pasa (B-024).
+
+    No tienen sha256 en la BD porque cambian con cada partida. ``sync`` escribe
+    el fichero antes que la BD: con una BD leída antes que los ficheros, a uno
+    sano nunca le falta ninguna. Los que no están o no se leen se informan aparte.
+    """
+    if not {"raw_path", "raw_json", "pgn"} <= {r[1] for r in conn.execute("PRAGMA table_info(chess_games)")}:
+        return {}
+    assigned: dict[tuple[str, str], dict[str, str | None]] = {}
+    # Un PGN de FICS cortado conserva su id: se compara entero, como en verify.
+    # Los de GameBot no: la web los sustituye después.
+    rows = conn.execute(
+        "SELECT source, raw_path, game_id, CASE WHEN source = 'fics' "
+        "AND COALESCE(json_extract(raw_json, '$.via'), '') <> 'gamebot' THEN pgn END "
+        "FROM chess_games WHERE raw_path IS NOT NULL ORDER BY raw_path"
+    )
+    for source, rel, game_id, pgn in rows:
+        assigned.setdefault((source, rel), {})[game_id] = pgn
+    damaged: dict[str, str] = {}
+    for (source, rel), games in assigned.items():
+        path = data_dir / rel
+        try:
+            lost = len(games.keys() - set(raw_game_ids(source, path)))
+            if not lost and any(games.values()):
+                found = fics_games(path)
+                lost = sum(1 for gid, pgn in games.items() if pgn and found[gid] != pgn.strip())
+        except OSError:
+            continue
+        except ValueError:
+            damaged[rel] = "no se entiende su contenido"
+            continue
+        if lost:
+            damaged[rel] = f"le faltan o no coinciden {lost} de las {len(games)} partidas que tiene en la BD"
+    return damaged
+
+
+def report_damaged(damaged: dict[str, str], in_copy: Callable[[str], bool], same: Callable[[str], bool]) -> None:
+    for rel, why in list(damaged.items())[:MAX_MISSING]:
+        if same(rel):
+            where = "en la copia está igual: busca una versión anterior"
+        elif in_copy(rel):
+            where = "no se copia, y la copia conserva la versión anterior"
+        else:
+            where = "no se copia, y tampoco está en la copia"
+        log.error("  ✗ %s: fichero de ajedrez dañado, %s; %s", rel, why, where)
+    if len(damaged) > MAX_MISSING:
+        log.error("  ✗ Hay %d ficheros de ajedrez dañados en total: mira `verify`", len(damaged))
+
+
 def why_unreadable(e: OSError) -> str:
     return e.strerror or type(e).__name__
 
@@ -248,8 +300,8 @@ def report_missing(missing: list[str], copied: Callable[[str], bool], unreadable
         log.error("  ✗ Faltan %d ficheros en total (%d tampoco están en la copia): mira `verify`", len(missing), lost)
 
 
-def make_plan(data_dir: Path, dest: Path, registered: dict[str, str], cited: set[str]) -> Plan:
-    plan = Plan()
+def make_plan(data_dir: Path, dest: Path, registered: dict[str, str], cited: set[str], damaged: dict[str, str]) -> Plan:
+    plan = Plan(damaged=damaged)
     mirror = dest / FILES
     seen: set[str] = set()
     for entry in sorted(data_dir.iterdir()):
@@ -279,7 +331,7 @@ def make_plan(data_dir: Path, dest: Path, registered: dict[str, str], cited: set
                 continue
             expected = registered.get(rel)
             target = mirror / rel
-            if expected is not None and expected != digest:
+            if rel in damaged or (expected is not None and expected != digest):
                 action = "corrupt"
             elif not target.exists():
                 action = "copy"
@@ -457,7 +509,7 @@ def _log_plan(plan: Plan, db_size: int, dest: Path) -> None:
         _human(db_size),
     )
     for item in plan.items:
-        if item.action == "corrupt":
+        if item.action == "corrupt" and item.rel not in plan.damaged:
             log.error(
                 "  ✗ %s: su sha256 ya no coincide con el registrado en la BD (posible corrupción); "
                 "no se copia sobre la copia anterior",
@@ -467,7 +519,14 @@ def _log_plan(plan: Plan, db_size: int, dest: Path) -> None:
             log.info("  ~ %s: ha cambiado; la versión anterior del espejo pasa a %s/", item.rel, VERSIONS)
         elif item.action == "copy":
             log.debug("  + %s", item.rel)
-    report_missing(plan.missing, lambda rel: (dest / FILES / rel).is_file(), plan.unreadable)
+    mirror = dest / FILES
+    digests = {i.rel: i.sha256 for i in plan.items}
+    report_damaged(
+        plan.damaged,
+        lambda rel: (mirror / rel).is_file(),
+        lambda rel: (mirror / rel).is_file() and _hash_file(mirror / rel)[1] == digests.get(rel),
+    )
+    report_missing(plan.missing, lambda rel: (mirror / rel).is_file(), plan.unreadable)
     if plan.retained:
         log.info("En el espejo y ya no en los datos (se conservan): %d", len(plan.retained))
         for rel in plan.retained:
@@ -519,10 +578,10 @@ def _readonly_plan(data_dir: Path, dest: Path, path: Path) -> Plan:
     """Plan según la BD de ``path``: la instantánea o, en dry-run, la de los datos."""
     conn = db.connect(path, readonly=True)
     try:
-        registered, cited = registered_hashes(conn), cited_files(conn)
+        registered, cited, damaged = registered_hashes(conn), cited_files(conn), damaged_chess(conn, data_dir)
     finally:
         conn.close()
-    return make_plan(data_dir, dest, registered, cited)
+    return make_plan(data_dir, dest, registered, cited, damaged)
 
 
 def _dry_run(data_dir: Path, dest: Path, path: Path) -> int:
@@ -573,7 +632,7 @@ def _run(data_dir: Path, dest: Path, path: Path, disk: dict[str, Any]) -> Backup
         copied, replaced = [], []
         for item in plan.items:
             if item.action == "corrupt":
-                result.errors.append(f"{item.rel}: sha256 distinto del registrado")
+                result.errors.append(f"{item.rel}: {plan.damaged.get(item.rel, 'sha256 distinto del registrado')}")
                 continue
             if item.action in ("same", "unreadable"):
                 continue

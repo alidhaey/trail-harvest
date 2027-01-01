@@ -12,6 +12,7 @@ Garantías:
 - Solo lee la carpeta de datos (salvo su log) y nunca borra nada del bucket.
 - Un original cuyo sha256 ya no coincide con el registrado en la BD no se
   sube sobre la copia buena: se informa y el código es 1.
+- Tampoco un fichero de ajedrez al que le faltan partidas de la BD (B-024).
 - S3 comprueba el sha256 de cada subida, y la BD va la última: si se corta, la
   que hay en el bucket solo cita ficheros ya subidos. Se copia antes de mirar los
   ficheros, así que lo que añada una sync mientras tanto no la descuadra (B-015).
@@ -56,7 +57,9 @@ from .backup import (
     _human,
     _walk,
     cited_files,
+    damaged_chess,
     registered_hashes,
+    report_damaged,
     report_missing,
     snapshot_db,
     table_counts,
@@ -178,6 +181,8 @@ class Plan:
     upload: list[Item] = field(default_factory=list)
     same: int = 0
     corrupt: list[str] = field(default_factory=list)
+    damaged: dict[str, str] = field(default_factory=dict)  # de ajedrez → qué le pasa
+    damaged_same: set[str] = field(default_factory=set)  # de ellos, los que están igual en el bucket
     missing: list[str] = field(default_factory=list)  # los cita la BD y no están en los datos
     unreadable: dict[str, str] = field(default_factory=dict)  # fichero → motivo
 
@@ -279,8 +284,9 @@ def make_plan(
     registered: dict[str, str],
     known: dict[str, str],
     cited: set[str],
+    damaged: dict[str, str],
 ) -> Plan:
-    plan = Plan()
+    plan = Plan(damaged=damaged)
     seen: set[str] = set()
     roots = [(name, data_dir / name) for name in MIRROR_DIRS]
     if consolidate_dir is not None:
@@ -301,6 +307,9 @@ def make_plan(
             expected = registered.get(rel)
             if expected is not None and expected != digest:
                 plan.corrupt.append(rel)
+            elif rel in damaged:
+                if known.get(key) == digest:
+                    plan.damaged_same.add(rel)
             elif known.get(key) == digest:
                 plan.same += 1
             else:
@@ -436,11 +445,12 @@ def _replicate(data_dir: Path, consolidate_dir: Path | None, store: Store, *, dr
         conn = db.connect(source, readonly=True)
         try:
             registered, cited, counts = registered_hashes(conn), cited_files(conn), table_counts(conn)
+            damaged = damaged_chess(conn, data_dir)
         finally:
             conn.close()
     db_sha = sha256_bytes(db_bytes)
 
-    plan = make_plan(data_dir, consolidate_dir, registered, known, cited)
+    plan = make_plan(data_dir, consolidate_dir, registered, known, cited, damaged)
     done = {k: _entry(remote[k].size, sha, remote[k].etag) for k, sha in known.items()}
     _adopt_uploaded(index, plan, remote, done, db_bytes)
     log.info(
@@ -451,6 +461,7 @@ def _replicate(data_dir: Path, consolidate_dir: Path | None, store: Store, *, dr
     )
     for rel in plan.corrupt:
         log.error("  ✗ %s: su sha256 ya no coincide con el registrado en la BD (posible corrupción); no se sube", rel)
+    report_damaged(plan.damaged, lambda rel: f"{FILES}/{rel}" in remote, plan.damaged_same.__contains__)
     report_missing(plan.missing, lambda rel: f"{FILES}/{rel}" in remote, plan.unreadable)
     losses = find_losses(old_counts or {}, counts)
     refused = bool(losses) and not allow_shrink
@@ -464,7 +475,8 @@ def _replicate(data_dir: Path, consolidate_dir: Path | None, store: Store, *, dr
         for item in plan.upload:
             log.debug("  + %s", item.key)
         log.info("[dry-run] No se ha escrito nada.")
-        return EXIT_ITEMS_FAILED if plan.corrupt or plan.missing or plan.unreadable or refused or reported else EXIT_OK
+        failed = plan.corrupt or plan.damaged or plan.missing or plan.unreadable or refused or reported
+        return EXIT_ITEMS_FAILED if failed else EXIT_OK
 
     for key in index.altered:  # si se sube ahora, se sustituye
         done[key] = index.entries[key] | ({} if key in to_upload else {"notified": remote[key].etag})
@@ -488,7 +500,7 @@ def _replicate(data_dir: Path, consolidate_dir: Path | None, store: Store, *, dr
                 new_index["db_counts"] = saved_counts
             data = (json.dumps(new_index, indent=1, ensure_ascii=False, sort_keys=True) + "\n").encode()
             store.put(INDEX_KEY, data, sha256_bytes(data))
-    problems = len(plan.corrupt) + len(plan.missing) + len(plan.unreadable) + len(errors) + refused + reported
+    problems = len(plan.corrupt) + len(plan.damaged) + len(plan.missing) + len(plan.unreadable) + len(errors) + refused + reported
     if problems:
         log.error("Réplica hecha con %d problema(s): ver arriba", problems)
         return EXIT_ITEMS_FAILED

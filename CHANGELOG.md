@@ -13,6 +13,10 @@ de git (`v0.7.0`).
   anteriores, tras pasar las pruebas de cada uno. Su `pyproject.toml` sigue
   diciendo `0.1.0`: lo que vale es la etiqueta.
 
+## Sin publicar
+
+- `backup` y `s3` no copian un fichero de ajedrez dañado sobre el bueno, y avisan (B-024).
+
 ## 0.8.0 · 2026-12-31
 
 Esquema de la BD: 4.

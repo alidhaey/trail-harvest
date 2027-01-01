@@ -1475,7 +1475,8 @@ trail-harvest exists to keep a copy of what is in the original sources;
   grow, are replaced).
 - **It does not copy a damaged original over the good copy:** if a file's
   sha256 no longer matches the one recorded in the database, it leaves the
-  mirror as it was, records it in the manifest and exits with code 1.
+  mirror as it was, records it in the manifest and exits with code 1. The same
+  goes for a chess file that lacks games present in the database.
 - **It reports a missing file** that the database considers saved, **or one it
   cannot read** (e.g. a bad sector): it names
   it, says whether the copy has it (to recover it from `files/`) and exits
@@ -1570,7 +1571,8 @@ Permissions needed: `s3:ListBucket` on the bucket, and `s3:GetObject` and
 optional: it is only used to warn when versioning is off.
 
 - **It never deletes anything from the bucket**, and does not upload a damaged
-  original (sha256 different from the recorded one) over the good copy: it
+  original (sha256 different from the recorded one, or a chess file that lacks
+  games present in the database) over the good copy: it
   reports it and exits with code 1.
 - **It reports a file missing on your computer** that the database considers
   saved, **or one it cannot read**, and says whether the bucket has it: it exits with code 1 on every run

@@ -1431,7 +1431,8 @@ originales; `backup` protege esa copia. Hace siempre las dos cosas (F-041):
   se guarda antes en `versions/` (los logs, que solo crecen, se sustituyen).
 - **No copia un original dañado sobre la copia buena:** si el sha256 de un
   fichero ya no coincide con el registrado en la BD, lo deja como estaba en
-  el espejo, lo anota en el manifiesto y sale con código 1.
+  el espejo, lo anota en el manifiesto y sale con código 1. Lo mismo con un
+  fichero de ajedrez al que le faltan partidas que están en la BD.
 - **Avisa si falta un fichero** que la BD da por guardado, **o si no se puede
   leer** (p. ej. un sector dañado): lo nombra, dice si
   la copia lo tiene (para recuperarlo de `files/`) y sale con código 1. Lo
@@ -1523,7 +1524,8 @@ Permisos necesarios: `s3:ListBucket` sobre el bucket, y `s3:GetObject` y
 es opcional: solo sirve para avisar si falta el versionado.
 
 - **Nunca borra nada del bucket**, y no sube un original dañado (sha256
-  distinto del registrado) sobre la copia buena: avisa y sale con código 1.
+  distinto del registrado, o un fichero de ajedrez al que le faltan partidas
+  que están en la BD) sobre la copia buena: avisa y sale con código 1.
 - **Avisa si falta en tu equipo un fichero** que la BD da por guardado, **o si
   no se puede leer**, y dice
   si el bucket lo tiene: sale con código 1 en cada ejecución hasta que lo
