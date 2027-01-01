@@ -1369,3 +1369,17 @@ Detectados y corregidos durante el desarrollo, antes del commit indicado.
 - Corrección: `BEGIN IMMEDIATE` y volver a leer la versión dentro; el paso a
   WAL se reintenta. Con cuatro procesos a la vez, de 42 fallos en 60 intentos a
   0 en 240. 3 tests nuevos.
+
+### B-024 · Un fichero de ajedrez dañado sustituye al bueno en las copias
+- Cerrada: 2027-01-01 · Rama: `fix/B-024-ajedrez-copias` · Commit: `d9a6808`
+
+- Síntoma: `s3` y `backup` copian un fichero mensual de ajedrez dañado encima
+  del bueno, con código 0 y sin avisar. Las partidas siguen en la BD; el
+  fichero bueno queda en `versions/` y, si el bucket tiene versionado, en él.
+- Cómo reproducirlo: una copia correcta; vaciar o cortar un fichero de
+  `chess/` → `s3` o `backup`. `verify` sí lo ve, pero no se lanza solo.
+- Causa: esos ficheros cambian con cada partida y no tienen sha256 en la BD,
+  así que el daño parece un cambio normal. B-013 solo protegió la BD.
+- Corrección: antes de copiarlo se comprueba que tiene las partidas que la BD
+  le asigna (de FICS, también su PGN). Si no, se conserva el bueno, se nombra
+  en cada copia hasta que se arregle y el código es 1. 33 tests nuevos.

@@ -1404,3 +1404,17 @@ Found and fixed during development, before the commit indicated.
 - Fix: `BEGIN IMMEDIATE` and reading the version again inside; the switch to WAL
   is retried. With four processes at once, from 42 failures in 60 attempts to 0
   in 240. 3 new tests.
+
+### B-024 · A damaged chess file replaces the good one in the copies
+- Closed: 2027-01-01 · Branch: `fix/B-024-ajedrez-copias` · Commit: `d9a6808`
+
+- Symptom: `s3` and `backup` copy a damaged monthly chess file over the good
+  one, with code 0 and no notice. The games are still in the DB; the good file
+  stays in `versions/` and, if the bucket has versioning, in the bucket.
+- How to reproduce: a correct copy; empty or cut a file in `chess/` → `s3` or
+  `backup`. `verify` does see it, but it does not run on its own.
+- Cause: those files change with every game and have no sha256 in the DB, so
+  the damage looks like a normal change. B-013 only protected the DB.
+- Fix: before copying it, it is checked that it has the games the DB assigns
+  to it (for FICS, also their PGN). If not, the good one is kept, it is named
+  on every copy until it is fixed and the code is 1. 33 new tests.

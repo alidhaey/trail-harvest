@@ -20,7 +20,7 @@ Statuses: **done** · **pending** (with its position in the TODO) ·
 
 Order of [TODO-en.md](TODO-en.md); the user decides it.
 
-First, the open bug: B-024. Then:
+There are no open bugs. Next:
 
 1. F-039 · Evidence and confidence of cross-source links (needs a decision
    on a v4 migration).
@@ -86,7 +86,7 @@ First, the open bug: B-024. Then:
 | `backup` and `s3` do not report a missing recorded original | done | B-016 |
 | `s3` uploads the DB even if a local file could not be read | done | B-019 |
 | A full disk can leave the `backup` mirror without a file | done | B-020 |
-| A damaged chess file replaces the good one in the copies | pending (first) | B-024 |
+| A damaged chess file replaces the good one in the copies | done | B-024 |
 | Data folder readable only by its user | done | F-055 |
 | Check the content of the S3 replica | done | F-056 |
 
