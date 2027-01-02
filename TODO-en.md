@@ -188,6 +188,28 @@ Garmin account export (ZIP) could bring them all.
 - [ ] Decide how to store it next to `garmin/health/` without mixing it with
       the API responses.
 
+### F-059 · Option to download from Strava what is already in Garmin
+- Status: idea · Created: 2027-01-02 · Origin: conversation
+
+Today a Strava activity linked to a Garmin one that already has its original
+is not downloaded: only its listing summary and the link are stored. A
+configuration option, **off by default**, would allow downloading it too, for
+example for the segments and the description, which are only in the Strava
+detail.
+
+Proposal, not decided:
+- `download_linked = false` in a `[strava]` section of `config.toml`.
+- The link is kept: it does not count twice in the totals or notifications.
+- Exclusives first, so that these copies do not use up their budget.
+- If it is turned off later, what was downloaded is kept.
+
+To be decided:
+- [ ] Whether it is needed or today's behaviour is enough.
+- [ ] What to download: only the detail (1 read per activity) or everything (3).
+- [ ] Whether turning it on downloads only what is new, with a separate
+      command for the old ones. On 2027-01-02 there are 867 linked activities
+      without files: about 3 days with everything, around 1 with only the detail.
+
 ## Bugs
 
 _(None open.)_

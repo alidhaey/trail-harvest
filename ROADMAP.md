@@ -27,6 +27,7 @@ No hay bugs abiertos. Lo siguiente:
 6. F-047 · Nueva URL base de la API de Strava (en espera: no se puede hacer
    hasta que Strava avise de que está disponible).
 7. F-049 · Detalle de salud antiguo desde la exportación de Garmin.
+8. F-059 · Opción para descargar de Strava lo que ya está en Garmin.
 
 ## Recolección (fase 1)
 
@@ -37,6 +38,7 @@ No hay bugs abiertos. Lo siguiente:
 | Garmin: datos diarios de salud (pasos, pulsaciones, sueño…) | hecho | F-048, B-011, B-012 |
 | Garmin: detalle de salud antiguo desde la exportación de la cuenta | pendiente (7) | F-049 |
 | Strava (API v3): solo se descarga lo que no está ya en Garmin | hecho | F-013 |
+| Strava: opción para descargar también lo que ya está en Garmin | pendiente (8) | F-059 |
 | Lichess, Chess.com | hecho | F-009, F-010, F-011 |
 | FICS: ficsgames.org con tiempos por jugada, y GameBot si la web no responde | hecho | F-031, F-032 |
 | Strava: nueva URL base de la API | pendiente (6), en espera del aviso de Strava | F-047 |

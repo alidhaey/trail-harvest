@@ -185,6 +185,28 @@ cuenta de Garmin (ZIP) podría traerlas todas.
 - [ ] Decidir cómo guardarlo junto a `garmin/health/` sin mezclarlo con las
       respuestas de la API.
 
+### F-059 · Opción para descargar de Strava lo que ya está en Garmin
+- Estado: idea · Creada: 2027-01-02 · Origen: conversación
+
+Hoy una actividad de Strava enlazada con una de Garmin que ya tiene su
+original no se descarga: solo se guardan su ficha del listado y el enlace.
+Una opción de configuración, **apagada por defecto**, permitiría bajarla
+también, por ejemplo por los segmentos y la descripción, que solo están en
+el detalle de Strava.
+
+Propuesta, sin decidir:
+- `download_linked = false` en una sección `[strava]` de `config.toml`.
+- El enlace se mantiene: no cuenta dos veces en los totales ni en los avisos.
+- Primero las exclusivas, para que estas copias no les quiten presupuesto.
+- Si se apaga después, lo descargado se conserva.
+
+Por decidir:
+- [ ] Si hace falta o basta con lo que hay hoy.
+- [ ] Qué se baja: solo el detalle (1 lectura por actividad) o todo (3).
+- [ ] Si al encenderla se baja solo lo nuevo, y lo antiguo con una orden
+      aparte. A 2027-01-02 hay 867 enlazadas sin ficheros: unos 3 días con
+      todo, alrededor de 1 solo con el detalle.
+
 ## Bugs
 
 _(Ninguno abierto.)_
